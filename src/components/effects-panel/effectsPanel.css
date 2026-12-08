@@ -1,0 +1,111 @@
+/* src/components/effects-panel/effectsPanel.css
+   「播放特效」浮层：和歌曲信息面板同一副玻璃，钉在窗口左下角、让开底部胶囊。 */
+
+.effects-panel {
+    position: fixed;
+    left: 22px;
+    z-index: 46;
+    display: flex;
+    flex-direction: column;
+    width: min(360px, calc(100vw - 44px));
+    /* 三个选择器改成行内选项后内容变高，面板整体也拉高一档。 */
+    height: min(80vh, 780px);
+    max-height: min(80vh, 780px);
+    overflow: hidden;
+    border-radius: 18px;
+    background: var(--pn-glass, rgba(20, 18, 26, 0.92));
+    color: #f2eff8;
+    box-shadow:
+        0 18px 48px rgba(0, 0, 0, 0.46),
+        inset 0 0 0 1px rgba(255, 255, 255, 0.09);
+}
+
+.effects-panel[data-glass='off'] {
+    backdrop-filter: blur(20px) saturate(1.1);
+    -webkit-backdrop-filter: blur(20px) saturate(1.1);
+}
+
+.effects-panel[data-daylight='true'] {
+    color: #2b2620;
+    box-shadow:
+        0 18px 48px rgba(60, 48, 36, 0.18),
+        inset 0 0 0 1px rgba(60, 48, 36, 0.12);
+}
+
+.effects-panel__head {
+    display: flex;
+    flex: 0 0 auto;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+    padding: 13px 14px 9px 16px;
+}
+
+.effects-panel__title {
+    display: inline-flex;
+    align-items: center;
+    gap: 7px;
+    font-size: 13px;
+    font-weight: 600;
+    letter-spacing: 0.01em;
+    opacity: 0.92;
+}
+
+/* 右上角两颗（详情、关闭）自成一组，否则 space-between 会把它们拆到两头。 */
+.effects-panel__actions {
+    display: flex;
+    flex: 0 0 auto;
+    align-items: center;
+    gap: 4px;
+    margin-left: auto;
+}
+
+.effects-panel__close {
+    display: grid;
+    flex: 0 0 auto;
+    width: 24px;
+    height: 24px;
+    place-items: center;
+    border: 0;
+    border-radius: 8px;
+    background: transparent;
+    color: inherit;
+    opacity: 0.62;
+    cursor: pointer;
+}
+
+.effects-panel__close:hover,
+.effects-panel__close:focus-visible {
+    background: rgba(255, 255, 255, 0.08);
+    opacity: 1;
+}
+
+.effects-panel[data-daylight='true'] .effects-panel__close:hover,
+.effects-panel[data-daylight='true'] .effects-panel__close:focus-visible {
+}
+
+.effects-panel__body {
+    flex: 1 1 auto;
+    min-height: 0;
+    overflow-y: auto;
+    padding: 0 14px 14px;
+    overscroll-behavior: contain;
+}
+
+.effects-panel__body::-webkit-scrollbar {
+    width: 6px;
+}
+
+.effects-panel__body::-webkit-scrollbar-thumb {
+    border-radius: 3px;
+    background: rgba(255, 255, 255, 0.14);
+}
+
+@media (max-width: 720px) {
+    .effects-panel {
+        left: 12px;
+        bottom: 84px;
+        width: calc(100vw - 24px);
+        max-height: 64vh;
+    }
+}

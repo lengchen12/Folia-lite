@@ -1,0 +1,13 @@
+/* test/ui/helpers/hideDevOverlays.css
+ * 截图基线只拍应用本身：开发版专用的浮层（Library 的 suite 切换）不进基线。
+ * 生产构建里它根本不存在；P3.4 起它在首页上也出现，不藏的话三张首页基线都会多出它。 */
+[data-testid="dev-library-renderer-switch"] {
+    visibility: hidden !important;
+}
+
+/* 截图基线不拍随时间变的东西：中栏那句问候随时段（早上好 / 晚上好呀）并带时钟，
+ * 下面的短句每天换一条。藏掉文字，留下版面。 */
+.mb-hero__greet,
+.mb-hero__quote {
+    visibility: hidden !important;
+}

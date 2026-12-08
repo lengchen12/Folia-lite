@@ -1,0 +1,79 @@
+/* src/components/wall/WallToolsButton.css — 海报墙右下角的命令面板按钮（WallToolsButton），Lattice 与 bravais 共用。
+   齿轮那一半与玻璃面板已删（capsule-slot-bar §2.1）：.lattice-tools* 只剩定位与那一颗圆钮；
+   面板/快捷排/音量/条目/帮助的类名（.lattice-tools-panel、.lattice-tools-action、.lattice-tools-quick*、
+   .lattice-tools-slider*、.lattice-tools-heading、.lattice-tools-help*、.lattice-tools-stack）随面板一起删掉。 */
+
+.lattice-tools {
+    position: absolute;
+    right: 24px;
+    bottom: 24px;
+    z-index: 30;
+    color: var(--text-primary, #f7f4ee);
+}
+
+/* 按钮上方还有一样东西（`above`，Lattice / bravais 的定位按钮：40px 高）时，二者排成一列，与集合页的右下角一样。 */
+.lattice-tools.has-above {
+    display: flex;
+    flex-direction: column;
+    align-items: flex-end;
+    gap: 12px;
+}
+
+/* 一颗圆钮（原来左滑半边的滑轨与齿轮半边都没了）：与旧的按钮同一个尺寸与质感，紧凑档缩到 40px、去掉自己的底色。 */
+.lattice-tools-button {
+    display: flex;
+    width: 48px;
+    height: 48px;
+    align-items: center;
+    justify-content: center;
+    padding: 0;
+    border: 0;
+    border-radius: 999px;
+    background: rgb(0 0 0 / 40%);
+    color: #ffffff;
+    box-shadow: 0 10px 30px rgb(0 0 0 / 32%);
+    cursor: pointer;
+    transition: background-color 160ms ease, color 160ms ease, transform 160ms ease;
+}
+
+.lattice-tools-button:hover { transform: scale(1.05); }
+.lattice-tools-button:active { transform: scale(0.96); }
+
+.lattice-tools-button:focus-visible {
+    outline: 2px solid var(--text-accent, currentColor);
+    outline-offset: 2px;
+}
+
+.lattice-tools.is-daylight .lattice-tools-button {
+    background: rgb(255 255 255 / 70%);
+    color: #18181b;
+}
+
+/* 挂在紧凑档进度条胶囊右端时：胶囊的玻璃就是它的底；48 的盒子缩成 40（origin 右边，与原来 SlideActionButton 的 docked
+   外观一致，中心不挪——bottomDock.css 只负责平移根节点）。 */
+.lattice-tools.is-docked .lattice-tools-button {
+    background: transparent;
+    color: #ffffff;
+    box-shadow: none;
+    backdrop-filter: none;
+    transform: scale(0.8333);
+    transform-origin: right center;
+}
+
+.lattice-tools.is-docked.is-daylight .lattice-tools-button { color: #18181b; }
+.lattice-tools.is-docked .lattice-tools-button:hover {
+    background: rgb(255 255 255 / 10%);
+    transform: scale(0.8333);
+}
+
+.lattice-tools.is-docked.is-daylight .lattice-tools-button:hover { background: rgb(0 0 0 / 5%); }
+
+@media (prefers-reduced-motion: reduce) {
+    .lattice-tools-button { transition: background-color 160ms ease, color 160ms ease; }
+    .lattice-tools:not(.is-docked) .lattice-tools-button:hover,
+    .lattice-tools:not(.is-docked) .lattice-tools-button:active { transform: none; }
+}
+
+@media (max-width: 640px) {
+    .lattice-tools { right: 16px; bottom: 16px; }
+}

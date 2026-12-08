@@ -1,0 +1,425 @@
+/* src/components/app/overlays/queue-panel/queuePanel.css
+   播放队列浮层：与历史「某一天」浮层同一套节奏（遮罩 + 居中玻璃卡），但更高更宽——
+   默认一屏十首，超出在列表里滚。 */
+
+.qp__scrim {
+    position: fixed;
+    inset: 0;
+    z-index: 78;
+    background: rgba(8, 7, 12, 0.44);
+    backdrop-filter: blur(2px);
+}
+
+/* 玻璃开着时，遮罩不能再糊：它会把整页压成一片均匀的暗色，
+   面板背后的 backdrop 于是没有可折射的东西，看起来就和旧的毛玻璃一样。 */
+.qp__scrim[data-glass='on'] {
+    background: rgba(8, 7, 12, 0.26);
+    backdrop-filter: none;
+    -webkit-backdrop-filter: none;
+}
+
+.qp {
+    position: fixed;
+    left: 50%;
+    top: 50%;
+    /* 水平与垂直都居中；高度由组件按胶囊位置写行内 max-height，避免压到播放条。 */
+    z-index: 79;
+    display: flex;
+    flex-direction: column;
+    width: min(760px, calc(100vw - 56px));
+    max-height: min(80vh, 760px); /* 兜底；实际由行内 maxHeight 覆盖 */
+    padding: 6px 0 10px;
+    border-radius: 20px;
+    border: 1px solid transparent;
+    /* 与侧边面板同一块玻璃（panelTokens 给的 --pn-glass），不再自立一套偏紫的深色。 */
+    background: var(--pn-glass, rgba(28, 28, 31, 0.8));
+    box-shadow: 0 24px 70px rgba(0, 0, 0, 0.5), inset 0 1px 0 rgba(255, 255, 255, 0.08);
+    transform: translate(-50%, -50%);
+    color: rgba(255, 255, 255, 0.92);
+    outline: none;
+}
+
+.qp[data-glass='off'] {
+    backdrop-filter: blur(22px) saturate(1.1);
+    -webkit-backdrop-filter: blur(22px) saturate(1.1);
+}
+
+.qp:focus-visible {
+    outline: none;
+}
+
+.qp__head {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    padding: 10px 12px 8px 16px;
+    color: rgba(255, 255, 255, 0.6);
+}
+
+.qp__title {
+    min-width: 0;
+    flex: 1 1 auto;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    font-size: 13px;
+    font-weight: 600;
+    color: rgba(255, 255, 255, 0.86);
+}
+
+.qp__count {
+    margin-left: 7px;
+    font-weight: 400;
+    color: rgba(255, 255, 255, 0.45);
+}
+
+.qp__button {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    flex: 0 0 auto;
+    height: 24px;
+    min-width: 24px;
+    padding: 0 4px;
+    border: none;
+    border-radius: 7px;
+    background: transparent;
+    color: rgba(255, 255, 255, 0.62);
+    cursor: pointer;
+    transition: background-color 140ms ease, color 140ms ease;
+}
+
+.qp__button:hover {
+    background: rgba(255, 255, 255, 0.08);
+    color: rgba(255, 255, 255, 0.95);
+}
+
+.qp__button--text {
+    padding: 0 8px;
+    font-size: 11.5px;
+}
+
+.qp__list {
+    flex: 1 1 auto;
+    margin: 0;
+    padding: 0 8px 2px;
+    overflow-x: hidden;
+    overflow-y: auto;
+    list-style: none;
+    scrollbar-width: thin;
+    scrollbar-color: rgba(255, 255, 255, 0.18) transparent;
+}
+
+/* 滚动条与玻璃同一套语言：细、圆头、只在悬停时提亮，轨道完全透明。 */
+.qp__list::-webkit-scrollbar {
+    width: 8px;
+    height: 8px;
+}
+
+.qp__list::-webkit-scrollbar-track {
+    background: transparent;
+}
+
+.qp__list::-webkit-scrollbar-thumb {
+    border: 2px solid transparent;
+    border-radius: 999px;
+    background: rgba(255, 255, 255, 0.16);
+    background-clip: content-box;
+}
+
+.qp__list::-webkit-scrollbar-thumb:hover {
+    background: rgba(255, 255, 255, 0.3);
+    background-clip: content-box;
+}
+
+.qp[data-daylight='true'] .qp__list {
+    scrollbar-color: rgba(36, 29, 24, 0.2) transparent;
+}
+
+.qp[data-daylight='true'] .qp__list::-webkit-scrollbar-thumb {
+    background: rgba(36, 29, 24, 0.18);
+    background-clip: content-box;
+}
+
+.qp[data-daylight='true'] .qp__list::-webkit-scrollbar-thumb:hover {
+    background: rgba(36, 29, 24, 0.32);
+    background-clip: content-box;
+}
+
+.qp__row {
+    position: relative;
+    display: grid;
+    grid-template-columns: 14px 2.2em minmax(0, 1fr) auto;
+    align-items: center;
+    gap: 6px;
+    padding: 0 8px 0 4px;
+    border-radius: 9px;
+    cursor: pointer;
+    transition: background-color 130ms ease;
+}
+
+.qp__row:hover,
+.qp__row[data-cursor='true'] {
+    background: rgba(255, 255, 255, 0.06);
+}
+
+.qp__row[data-active='true'] {
+    background: rgba(255, 255, 255, 0.1);
+}
+
+.qp__row[data-active='true']::before {
+    content: '';
+    position: absolute;
+    left: 0;
+    top: 12px;
+    bottom: 12px;
+    width: 3px;
+    border-radius: 0 2px 2px 0;
+    background: color-mix(in srgb, var(--text-accent, #a99bff) 72%, white);
+}
+
+.qp__row[data-drop-target='true'] {
+    box-shadow: inset 0 2px 0 color-mix(in srgb, var(--text-accent, #a99bff) 80%, white);
+}
+
+.qp__list[data-dragging='true'] .qp__row {
+    cursor: grabbing;
+}
+
+.qp__grip {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    color: rgba(255, 255, 255, 0.22);
+    cursor: grab;
+}
+
+.qp__index {
+    font-size: 11px;
+    font-variant-numeric: tabular-nums;
+    text-align: right;
+    color: rgba(255, 255, 255, 0.36);
+}
+
+/* 标题、歌手、专辑同排：中部不再空着，一行读完。 */
+.qp__text {
+    display: flex;
+    min-width: 0;
+    align-items: baseline;
+    gap: 9px;
+}
+
+.qp__text.is-unavailable {
+    opacity: 0.55;
+}
+
+.qp__name {
+    display: flex;
+    flex: 0 1 auto;
+    min-width: 0;
+    max-width: 62%;
+    align-items: baseline;
+    gap: 6px;
+    overflow: hidden;
+    white-space: nowrap;
+    font-size: 13.5px;
+    font-weight: 600;
+    line-height: 18px;
+    letter-spacing: 0.01em;
+}
+
+.qp__label {
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+.qp__tag {
+    flex: 0 0 auto;
+    padding: 0 5px;
+    border-radius: 4px;
+    background: rgba(255, 255, 255, 0.09);
+    font-size: 10.5px;
+    line-height: 15px;
+    color: rgba(255, 255, 255, 0.6);
+}
+
+.qp__meta {
+    flex: 1 1 auto;
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    font-size: 11px;
+    line-height: 16px;
+    font-weight: 400;
+    letter-spacing: 0.01em;
+    color: rgba(255, 255, 255, 0.52);
+}
+
+.qp__album {
+    margin-left: 5px;
+    color: rgba(255, 255, 255, 0.34);
+}
+
+.qp__actions {
+    display: flex;
+    flex: 0 0 auto;
+    align-items: center;
+    gap: 1px;
+}
+
+.qp__icon {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    width: 26px;
+    height: 26px;
+    border: none;
+    border-radius: 7px;
+    background: transparent;
+    color: rgba(255, 255, 255, 0.5);
+    cursor: pointer;
+    transition: background-color 130ms ease, color 130ms ease, opacity 130ms ease;
+}
+
+.qp__icon:hover {
+    background: rgba(255, 255, 255, 0.1);
+    color: rgba(255, 255, 255, 0.95);
+}
+
+.qp__icon.is-on {
+    color: color-mix(in srgb, var(--text-accent, #ff6b8a) 88%, white);
+}
+
+.qp__icon.is-on svg {
+    fill: currentColor;
+}
+
+/* 三颗搬队列的按钮：指针不在行上时让位给歌名。 */
+.qp__icon--quiet {
+    opacity: 0;
+}
+
+.qp__row:hover .qp__icon--quiet,
+.qp__row[data-cursor='true'] .qp__icon--quiet,
+.qp__icon--quiet:focus-visible {
+    opacity: 1;
+}
+
+.qp__empty {
+    margin: 8px 16px 22px;
+    font-size: 12.5px;
+    color: rgba(255, 255, 255, 0.52);
+}
+
+/* 亮色主题 */
+.qp[data-daylight='true'] {
+    border-color: rgba(36, 29, 24, 0.12);
+    background: var(--pn-glass, rgba(252, 249, 244, 0.94));
+    box-shadow: 0 24px 70px rgba(40, 30, 20, 0.24), inset 0 1px 0 rgba(255, 255, 255, 0.7);
+    color: rgba(38, 30, 24, 0.92);
+}
+
+.qp[data-daylight='true'] .qp__head,
+.qp[data-daylight='true'] .qp__button {
+    color: rgba(38, 30, 24, 0.56);
+}
+
+.qp[data-daylight='true'] .qp__title {
+    color: rgba(38, 30, 24, 0.9);
+}
+
+.qp[data-daylight='true'] .qp__count,
+.qp[data-daylight='true'] .qp__index,
+.qp[data-daylight='true'] .qp__album {
+    color: rgba(38, 30, 24, 0.42);
+}
+
+.qp[data-daylight='true'] .qp__row:hover,
+.qp[data-daylight='true'] .qp__row[data-cursor='true'] {
+    background: rgba(38, 30, 24, 0.07);
+}
+
+.qp[data-daylight='true'] .qp__row[data-active='true'] {
+    background: rgba(38, 30, 24, 0.1);
+}
+
+.qp[data-daylight='true'] .qp__meta {
+    color: rgba(38, 30, 24, 0.5);
+}
+
+.qp[data-daylight='true'] .qp__icon {
+    color: rgba(38, 30, 24, 0.5);
+}
+
+.qp[data-daylight='true'] .qp__icon:hover {
+    background: rgba(38, 30, 24, 0.09);
+    color: rgba(38, 30, 24, 0.92);
+}
+
+.qp[data-daylight='true'] .qp__grip {
+    color: rgba(38, 30, 24, 0.2);
+}
+
+.qp[data-daylight='true'] .qp__empty {
+    color: rgba(38, 30, 24, 0.52);
+}
+
+/* 图标按钮的提示：浮层不在设置页的主题上下文里，所以自带一套（data-tip 提供文字、
+   data-tip-side="bottom" 把标签放到下方——顶栏那几颗上面没空间）。 */
+.qp [data-tip] {
+    position: relative;
+}
+
+.qp [data-tip]::after {
+    content: attr(data-tip);
+    position: absolute;
+    left: 50%;
+    bottom: calc(100% + 7px);
+    z-index: 4;
+    padding: 4px 8px;
+    border-radius: 6px;
+    border: 1px solid rgba(255, 255, 255, 0.09);
+    background: rgba(16, 14, 22, 0.97);
+    box-shadow: 0 8px 22px rgba(0, 0, 0, 0.42);
+    color: rgba(255, 255, 255, 0.92);
+    font-size: 11px;
+    line-height: 15px;
+    white-space: nowrap;
+    transform: translate(-50%, 3px);
+    opacity: 0;
+    pointer-events: none;
+    transition: opacity 120ms ease, transform 120ms ease;
+}
+
+.qp [data-tip]:hover::after,
+.qp [data-tip]:focus-visible::after {
+    opacity: 1;
+    transform: translate(-50%, 0);
+}
+
+.qp [data-tip-side='bottom']::after {
+    bottom: auto;
+    top: calc(100% + 7px);
+    transform: translate(-50%, -3px);
+}
+
+.qp [data-tip-side='bottom']:hover::after,
+.qp [data-tip-side='bottom']:focus-visible::after {
+    transform: translate(-50%, 0);
+}
+
+.qp[data-daylight='true'] [data-tip]::after {
+    border-color: rgba(36, 29, 24, 0.12);
+    background: rgba(252, 250, 246, 0.98);
+    box-shadow: 0 8px 22px rgba(36, 29, 24, 0.16);
+    color: rgba(36, 29, 24, 0.92);
+}
+
+@media (prefers-reduced-motion: reduce) {
+    .qp [data-tip]::after {
+        transition: none;
+    }
+}

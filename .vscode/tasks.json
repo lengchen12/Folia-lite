@@ -1,0 +1,44 @@
+{
+    "version": "2.0.0",
+    "tasks": [
+        {
+            "label": "启动桌面版（vite + Electron）",
+            "detail": "等同 tools\\start-dev.cmd；端口 3000 被占用时先关掉旧实例",
+            "type": "shell",
+            "command": "cmd /c tools\\start-dev.cmd",
+            "options": {
+                "cwd": "${workspaceFolder}"
+            },
+            "problemMatcher": [],
+            "group": {
+                "kind": "build",
+                "isDefault": true
+            },
+            "presentation": {
+                "reveal": "always",
+                "panel": "dedicated",
+                "clear": true
+            }
+        },
+        {
+            "label": "安装依赖（npm ci）",
+            "detail": "等同 tools\\install.cmd；换机器或依赖变更后跑",
+            "type": "shell",
+            "command": "cmd /c tools\\install.cmd",
+            "options": {
+                "cwd": "${workspaceFolder}"
+            },
+            "problemMatcher": []
+        },
+        {
+            "label": "只启动 vite（浏览器里看）",
+            "detail": "不起 Electron；浏览器打开 http://localhost:3000",
+            "type": "shell",
+            "command": "cmd /c tools\\start-vite.cmd",
+            "options": {
+                "cwd": "${workspaceFolder}"
+            },
+            "problemMatcher": []
+        }
+    ]
+}

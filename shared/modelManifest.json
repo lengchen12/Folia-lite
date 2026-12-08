@@ -1,0 +1,223 @@
+{
+  "_comment": [
+    "The analysis model weights the installer ships: what they are, where a build gets them, and how to",
+    "know a copy is intact. Read by build/fetchModels.mjs, which puts them in models/ (by hand, and from",
+    "build/beforePack.cjs when packaging); electron-builder's extraResources takes them from there. The",
+    "app reads them from its own resources/models and downloads nothing (electron/analysis/modelPaths.cjs).",
+    "",
+    "The hash is the point of this file, not the URLs. 'Downloaded successfully' and 'usable' are",
+    "different claims, and four separate times in this project a publisher's weights arrived intact",
+    "and still would not load. A truncated or mirror-substituted model does not fail loudly - it",
+    "loads and answers confidently and wrongly, which for a beat grid means every transition lands",
+    "off the beat with nothing in the log to say why. A file already in models/ with this hash is",
+    "used as it is; a build machine without one tries the mirrors in order, first match wins.",
+    "",
+    "Both models are MIT, which is what makes shipping and hosting our own copies allowed at all. A",
+    "CC-BY-NC model could never be listed here while Folia is AGPL-3.0 - see the licence field.",
+    "",
+    "Two files, each read by both runtimes: the renderer's WebGPU path and the analysis worker's MNN",
+    "(native/folia-mnn, built into the app), which builds each network over the same tensors. The",
+    "files earlier versions downloaded - the ONNX models, htdemucs-v3.mnn, the Python runtime - stay",
+    "on the mirrors for those versions; this one deletes any copy left in userData/models",
+    "(electron/analysis/modelPaths.cjs LEGACY_FILES).",
+    "",
+    "The first mirror is this repo's own models-v1 release (a prerelease, never 'latest', so the stable",
+    "updater's releases/latest is untouched); it is the one CI builds fetch from. The others follow it.",
+    "",
+    "A model is one of two shapes. No \"kind\" (the installer's two): one file, its bytes and sha256. \"kind\": \"directory\": a directory of files, each with its own bytes and sha256, downloaded as one archive and placed under models/<dir>. build/modelFiles.mjs reads both shapes once, for the fetcher and for its tests.",
+    "",
+    "The two directory-shaped entries are the forced-alignment models. They are NOT packaged (the installer's extraResources lists only the two -wgsl.bin files above): the user brings them, and a plain `npm run models` therefore fetches only the shipped files. `npm run models:align` fetches these two into models/align-en and models/align-zh for a checkout that runs the aligner. Nothing is ever downloaded at runtime."
+  ],
+  "mirrors": [
+    "https://github.com/chthollyphile/folia-major/releases/download/models-v1/{file}",
+    "https://hf-mirror.com/HUAI4236/folia-models/resolve/main/{file}",
+    "https://huggingface.co/HUAI4236/folia-models/resolve/main/{file}",
+    "https://github.com/AZURE-HUAI/folia-models/releases/download/weights-v1/{file}"
+  ],
+  "models": [
+    {
+      "name": "beat_this",
+      "file": "beat_this-wgsl.bin",
+      "bytes": 41102271,
+      "sha256": "6365ae5ba2e42922772da01fbfd0bde8dd20b7362a679018e78a5f251fe8a967",
+      "enables": "beatGrid",
+      "license": "MIT",
+      "upstream": "https://github.com/CPJKU/beat_this",
+      "note": "Beat This! (CPJKU, ISMIR 2024), the authors' own final0 checkpoint exported by build/beat_this_wgsl/export_weights.py --f16: BatchNorms and RMSNorm gammas folded, matmul weights fp16, everything else fp32, the tensor manifest packed into the same file. One file for both runtimes: the WebGPU path in the renderer (src/services/analysis/beatThisWgsl), for automix and 智能动感模式 alike, and the CPU fallback in the analysis worker, which builds the network over these tensors in MNN (native/folia-mnn/folia_beat_this.cpp). Beat and downbeat lists identical to the onnxruntime export on the seven test tracks, on both."
+    },
+    {
+      "name": "htdemucs",
+      "file": "htdemucs-wgsl.bin",
+      "bytes": 91838176,
+      "sha256": "27d5331a74a4e23b18172b3d59d0378e698fd79bc0d0fed3316da77e3a37d8d1",
+      "enables": "stems",
+      "license": "MIT",
+      "upstream": "https://huggingface.co/itamiArika/htdemucs-int8-memory",
+      "note": "htdemucs (Meta Research), the four-stem htdemucs.onnx earlier versions shipped (sha256 099b5be7...), exported by build/htdemucs_wgsl/export_weights.py --f16: the graph's own weights, fp16 where the graph stores fp16 and fp32 elsewhere, Linear weights transposed, each ConvTranspose split into its four phases, the positional and frequency embeddings and the STFT windows as the graph bakes them, the tensor manifest packed into the same file. One file for both runtimes: the renderer's WebGPU runtime (src/services/analysis/htdemucsWgsl), the drum stem of 智能动感模式, and the analysis worker's CPU stems for automix, whose network native/folia-mnn/folia_htdemucs.cpp builds over these tensors in MNN. Against onnxruntime on six 3.9 s segments: WebGPU, the drum stem's level within 0.0006 dB, every layer 73-103 dB SNR, 135 ms per segment on an M4; MNN, worst per-stem level difference drums 0.0008 / bass 0.0071 / other 0.0005 / vocals 0.0000 dB, 0.3-0.4 s per segment on an M4."
+    },
+    {
+      "name": "align_en",
+      "kind": "directory",
+      "dir": "align-en",
+      "archive": "english-mfa-v3.1.0.tar.bz2",
+      "extract": "english-mfa-v3.1.0",
+      "urls": [
+        "https://github.com/k2-fsa/sherpa-onnx/releases/download/fa-models/english-mfa-v3.1.0.tar.bz2"
+      ],
+      "files": [
+        {
+          "name": "final.alimdl",
+          "bytes": 50106787,
+          "sha256": "1780c629972e968a2fc4a7808c0076945df62865a0acb6ad09a02feed8d74edf"
+        },
+        {
+          "name": "lda.mat",
+          "bytes": 14575,
+          "sha256": "096f0a38207a5b58d9f5f36fa64440d26f1de7da9598acfdd7685809f08a9ffc"
+        },
+        {
+          "name": "lexicon.txt",
+          "bytes": 1104823,
+          "sha256": "eb38afd9a6fceceb8164463ac7c2d3713ef63eb24e19c9e340b440877ead072a"
+        },
+        {
+          "name": "meta.json",
+          "bytes": 4294,
+          "sha256": "84cba5f36f0c9dd2d84e4bce4df41f07d3fa3957bd980094f31a433786a28451"
+        },
+        {
+          "name": "phones.txt",
+          "bytes": 650,
+          "sha256": "e3b177d34ccb13730032fb008c48e056b27a2cefadb4af01a9562a74b2433da9"
+        },
+        {
+          "name": "tree",
+          "bytes": 468787,
+          "sha256": "71d2741b42fe55707ca41d908d6157bc94c6171623b156f71274b13ecb6dade7"
+        }
+      ],
+      "enables": "lyricsWordTiming",
+      "license": "CC-BY-4.0",
+      "upstream": "https://github.com/MontrealCorpusTools/mfa-models",
+      "note": "MFA english_mfa v3.1.0, the forced-alignment acoustic model (GMM-HMM, 100 phones), repackaged for sherpa-onnx-fa from the k2-fsa release. Six files: meta.json, final.alimdl, tree, lda.mat, phones.txt, lexicon.txt. README and the test wav in the archive are not listed: nothing reads them, so they are not part of \"is this copy intact\". Not shipped in the installer: forced alignment is a feature the user brings weights to, so packaging never fetches this directory; npm run models:align fetches it for a checkout."
+    },
+    {
+      "name": "align_zh",
+      "kind": "directory",
+      "dir": "align-zh",
+      "archive": "zh-large-pinyin.tar.bz2",
+      "extract": "zh-large-pinyin",
+      "urls": [
+        "https://github.com/k2-fsa/sherpa-onnx/releases/download/fa-models/zh-large-pinyin.tar.bz2"
+      ],
+      "files": [
+        {
+          "name": "final.alimdl",
+          "bytes": 33367032,
+          "sha256": "5cca32a2bfdc5ac1724dd05afb2795f090ee3442001704d2e70c1fb8bb675255"
+        },
+        {
+          "name": "lda.mat",
+          "bytes": 14575,
+          "sha256": "d2d88b5714d7fc2cc4ad2f318a750a56b16028ffbb7a528637febb84b1c35573"
+        },
+        {
+          "name": "lexicon.txt",
+          "bytes": 3595281,
+          "sha256": "515efcd18cb909f888eccb1d11ae9091cb2c6376de21e2d340c58701171eca3b"
+        },
+        {
+          "name": "meta.json",
+          "bytes": 3476,
+          "sha256": "fe102cddd2b09126e52e641b680d2d52bdbea4392811478a38d5ec591b0ec271"
+        },
+        {
+          "name": "phones.txt",
+          "bytes": 424,
+          "sha256": "9c996e6a13e1dbb8f6836b775624cbde57d8f507d611d08cad8d22b26ff11de3"
+        },
+        {
+          "name": "tree",
+          "bytes": 264157,
+          "sha256": "4895cc11c56453f3b2b50a76b8b7ffc5a4a9e252f3d1969a14aac352a278b6ad"
+        }
+      ],
+      "enables": "lyricsWordTiming",
+      "license": "MIT",
+      "upstream": "https://github.com/lars76/forced-alignment-chinese",
+      "note": "MFA zh-large-pinyin (lars76/forced-alignment-chinese), the Chinese forced-alignment acoustic model, repackaged for sherpa-onnx-fa. Its lexicon is keyed by hanzi with pinyin-derived phones, so hanzi text is passed to the aligner directly (no pypinyin at runtime). Six files: meta.json, final.alimdl, tree, lda.mat, phones.txt, lexicon.txt. README and the test wav in the archive are not listed: nothing reads them, so they are not part of \"is this copy intact\". Not shipped in the installer, for the same reason as align_en."
+    },
+    {
+      "name": "asr_sensevoice",
+      "kind": "directory",
+      "dir": "asr-sensevoice",
+      "archive": "sherpa-onnx-sense-voice-zh-en-ja-ko-yue-int8-2025-09-09.tar.bz2",
+      "extract": "sherpa-onnx-sense-voice-zh-en-ja-ko-yue-int8-2025-09-09",
+      "urls": [
+        "https://github.com/k2-fsa/sherpa-onnx/releases/download/asr-models/sherpa-onnx-sense-voice-zh-en-ja-ko-yue-int8-2025-09-09.tar.bz2"
+      ],
+      "files": [
+        {
+          "name": "model.int8.onnx",
+          "bytes": 237115547,
+          "sha256": "12ca1a2ae7ecf3e0019ef2822307ee0b5cadc9196569e379b4c4026f8205276d"
+        },
+        {
+          "name": "tokens.txt",
+          "bytes": 315894,
+          "sha256": "f449eb28dc567533d7fa59be34e2abca8784f771850c78a47fb731a31429a1dc"
+        }
+      ],
+      "enables": "lyricsDraft",
+      "license": "other (upstream SenseVoice model licence)",
+      "upstream": "https://huggingface.co/FunAudioLLM/SenseVoiceSmall",
+      "note": "SenseVoiceSmall, int8, exported for sherpa-onnx by k2-fsa. The small ASR engine of M3-23: a song without lyrics gets a draft from its vocal stem, 25s windows (docs/plans/m3-23-asr-probe.md measured 0.0% CER on clean Chinese, 82-89% bag recall on real songs, 0% on instrumentals). NOT shipped in the installer and never downloaded by the app: the user brings the directory (see docs/plans/optional-assets.md). Its licence is a custom SenseVoice model licence, not Apache-2.0 - the component page has to say so before it offers the download."
+    },
+    {
+      "name": "asr_qwen3",
+      "kind": "directory",
+      "dir": "asr-qwen3-0.6b",
+      "archive": "sherpa-onnx-qwen3-asr-0.6B-int8-2026-03-25.tar.bz2",
+      "extract": "sherpa-onnx-qwen3-asr-0.6B-int8-2026-03-25",
+      "urls": [
+        "https://github.com/k2-fsa/sherpa-onnx/releases/download/asr-models/sherpa-onnx-qwen3-asr-0.6B-int8-2026-03-25.tar.bz2"
+      ],
+      "files": [
+        {
+          "name": "conv_frontend.onnx",
+          "bytes": 44148281,
+          "sha256": "d22dc4423e0940e49884e903d2ea2f7e5567c14fc1aed97e4e26d6b8f208ef9e"
+        },
+        {
+          "name": "encoder.int8.onnx",
+          "bytes": 182491662,
+          "sha256": "60748d3e6744a57c9c91e1b17424a6c2990567e8adceb0783940c03ed98fa9d9"
+        },
+        {
+          "name": "decoder.int8.onnx",
+          "bytes": 755914231,
+          "sha256": "4f6885be5959ae26af3089d38ee7972c5fafbeeb1cf8d5e76eab6d8b61ca5771"
+        },
+        {
+          "name": "tokenizer/vocab.json",
+          "bytes": 2776833,
+          "sha256": "ca10d7e9fb3ed18575dd1e277a2579c16d108e32f27439684afa0e10b1440910"
+        },
+        {
+          "name": "tokenizer/merges.txt",
+          "bytes": 1671853,
+          "sha256": "8831e4f1a044471340f7c0a83d7bd71306a5b867e95fd870f74d0c5308a904d5"
+        },
+        {
+          "name": "tokenizer/tokenizer_config.json",
+          "bytes": 12487,
+          "sha256": "4942d005604266809309cabc9f4e9cb89ce855d59b14681fdc0e1cc62ea26c4c"
+        }
+      ],
+      "enables": "lyricsDraft",
+      "license": "Apache-2.0",
+      "upstream": "https://huggingface.co/Qwen/Qwen3-ASR-0.6B",
+      "note": "Qwen3-ASR 0.6B, int8, exported for sherpa-onnx by Wasser1462/Qwen3-ASR-onnx. The optional, larger ASR engine of M3-23: same code path and same worker as SenseVoice, better on real songs (the probe measured bag recall 92/91/75% on two Chinese and one English track, against 89/82/59 for SenseVoice, at ~3GB RSS and 27-29s for a four-minute song on the CPU). Not shipped, never downloaded by the app. Apache-2.0, so the cleanest of the three ASR stacks to offer as a download."
+    }
+  ]
+}

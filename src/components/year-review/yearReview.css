@@ -1,0 +1,967 @@
+/* src/components/year-review/yearReview.css
+ *
+ * 年度盘点的版式。一条规则贯穿全文件：**每一块内容都有自己的位置**。
+ * 上一版把评语绝对定位在页底，长页面的图表就与它叠在一起；现在页内是
+ * header / 正文 / 评语 / 翻页器 四行，正文占剩余高度，任何一块都不会压到另一块。
+ */
+
+.yr-surface {
+    --yr-serif: 'Songti SC', 'Noto Serif SC', 'Source Han Serif SC', Georgia, serif;
+    --yr-accent: var(--st-accent, #d8b061);
+    --yr-line: color-mix(in srgb, var(--st-t1, #f4f4f5) 10%, transparent);
+
+    display: flex;
+    flex-direction: column;
+    height: 100%;
+    min-height: 0;
+    padding: 14px 18px 16px;
+    border-radius: 18px;
+    background:
+        radial-gradient(760px 400px at 14% -12%, color-mix(in srgb, var(--yr-accent) 16%, transparent), transparent 62%),
+        radial-gradient(620px 380px at 96% 8%, color-mix(in srgb, var(--yr-accent) 8%, transparent), transparent 58%),
+        linear-gradient(
+            180deg,
+            color-mix(in srgb, var(--st-card, #17171a) 97%, transparent),
+            color-mix(in srgb, var(--st-win, #101013) 95%, transparent)
+        );
+    box-shadow: inset 0 1px 0 color-mix(in srgb, #fff 6%, transparent);
+}
+
+.yr-body {
+    display: flex;
+    flex-direction: column;
+    min-height: 0;
+    flex: 1;
+    margin-top: 6px;
+}
+
+/* ---------- 阅读态骨架 ---------- */
+
+.yr-reading {
+    position: relative;
+    display: flex;
+    flex-direction: column;
+    height: 100%;
+    min-height: 0;
+}
+
+.yr-reading__head {
+    display: flex;
+    align-items: baseline;
+    justify-content: space-between;
+    gap: 12px;
+    padding: 0 6px 10px;
+    border-bottom: 1px solid var(--yr-line);
+}
+
+.yr-reading__year {
+    font-family: var(--yr-serif);
+    font-size: 19px;
+    letter-spacing: 0.06em;
+    color: var(--st-t2, #a1a1aa);
+}
+
+.yr-reading__tools {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+}
+
+.yr-reading__counter {
+    font-size: 11.5px;
+    font-variant-numeric: tabular-nums;
+    color: var(--st-t3, #71717a);
+}
+
+.yr-update {
+    padding: 3px 10px;
+    border: 1px solid color-mix(in srgb, var(--st-t1, #f4f4f5) 18%, transparent);
+    border-radius: 999px;
+    font-size: 11px;
+    color: var(--st-t2, #a1a1aa);
+    transition: background-color 0.16s ease, color 0.16s ease;
+}
+
+.yr-update:hover {
+    background: color-mix(in srgb, var(--st-t1, #f4f4f5) 8%, transparent);
+    color: var(--st-t1, #f4f4f5);
+}
+
+.yr-reading__body {
+    display: flex;
+    min-height: 0;
+    flex: 1;
+    flex-direction: column;
+    padding-top: 14px;
+}
+
+.yr-reading__opening {
+    margin-bottom: 6px;
+    text-align: center;
+    font-family: var(--yr-serif);
+    font-size: 13px;
+    font-style: italic;
+    color: var(--st-t3, #71717a);
+}
+
+.yr-reading__page {
+    min-height: 0;
+    flex: 1;
+    animation: yearReviewIn 0.32s ease-out;
+}
+
+.yr-reading__comment {
+    display: flex;
+    min-height: 56px;
+    max-height: 96px;
+    align-items: flex-start;
+    justify-content: center;
+    padding: 6px 46px 0;
+    overflow-y: auto;
+    text-align: center;
+    font-size: 12.5px;
+    font-style: italic;
+    line-height: 1.75;
+    color: var(--st-t3, #71717a);
+}
+
+.yr-reading__note {
+    font-style: normal;
+    font-size: 11.5px;
+    line-height: 1.5;
+    color: var(--st-t3, #71717a);
+}
+
+.yr-reading__nav {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    padding: 4px 2px 0;
+    border-top: 1px solid var(--yr-line);
+}
+
+.yr-nav-button {
+    padding: 7px;
+    border-radius: 999px;
+    color: var(--st-t2, #a1a1aa);
+    transition: background-color 0.16s ease, color 0.16s ease;
+}
+
+.yr-nav-button:hover:not(:disabled) {
+    background: color-mix(in srgb, var(--st-t1, #f4f4f5) 8%, transparent);
+    color: var(--st-t1, #f4f4f5);
+}
+
+.yr-nav-button:disabled {
+    opacity: 0.28;
+}
+
+.yr-dots {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+}
+
+.yr-dot {
+    width: 6px;
+    height: 6px;
+    border-radius: 999px;
+    background: color-mix(in srgb, var(--st-t1, #f4f4f5) 18%, transparent);
+    transition: width 0.2s ease, background-color 0.2s ease;
+}
+
+.yr-dot[data-active='true'] {
+    width: 20px;
+    background: var(--yr-accent);
+}
+
+/* ---------- 页内通用元素 ---------- */
+
+.yr-page {
+    display: flex;
+    height: 100%;
+    min-height: 0;
+    flex-direction: column;
+    gap: 16px;
+    padding: 2px 30px 4px;
+    overflow: hidden;
+}
+
+.yr-kicker {
+    font-size: 11px;
+    letter-spacing: 0.24em;
+    text-transform: uppercase;
+    color: color-mix(in srgb, var(--yr-accent) 72%, var(--st-t3, #71717a));
+}
+
+.yr-figure-row {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 12px 46px;
+}
+
+.yr-figure {
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+    min-width: 76px;
+}
+
+.yr-figure__value {
+    font-family: var(--yr-serif);
+    font-size: 40px;
+    line-height: 1;
+    letter-spacing: -0.01em;
+    color: var(--st-t1, #f4f4f5);
+    font-variant-numeric: tabular-nums;
+}
+
+.yr-figure__unit {
+    margin-left: 6px;
+    font-family: inherit;
+    font-size: 13px;
+    color: var(--st-t3, #71717a);
+}
+
+.yr-figure__label {
+    font-size: 11.5px;
+    letter-spacing: 0.06em;
+    color: var(--st-t3, #71717a);
+}
+
+.yr-note {
+    font-size: 11.5px;
+    color: var(--st-t3, #71717a);
+}
+
+.yr-serif-line {
+    max-width: 38ch;
+    font-family: var(--yr-serif);
+    font-size: 21px;
+    line-height: 1.65;
+    color: var(--st-t1, #f4f4f5);
+}
+
+/* 强调大字：一年有多长、封面曲的标题。 */
+.yr-headline {
+    display: flex;
+    align-items: baseline;
+    gap: 10px;
+    flex-wrap: wrap;
+}
+
+.yr-headline__value {
+    font-family: var(--yr-serif);
+    font-size: 64px;
+    line-height: 1;
+    color: var(--st-t1, #f4f4f5);
+    font-variant-numeric: tabular-nums;
+}
+
+.yr-headline__unit {
+    font-size: 14px;
+    color: var(--st-t3, #71717a);
+}
+
+.yr-headline__note {
+    margin-left: 8px;
+    font-size: 12px;
+    color: var(--st-t3, #71717a);
+}
+
+.yr-hero {
+    display: flex;
+    flex-direction: column;
+    gap: 18px;
+    margin-top: auto;
+    margin-bottom: auto;
+}
+
+.yr-hero__line {
+    font-family: var(--yr-serif);
+    font-size: 34px;
+    line-height: 1.45;
+    color: var(--st-t1, #f4f4f5);
+}
+
+.yr-hero__rule {
+    width: 64px;
+    height: 1px;
+    background: color-mix(in srgb, var(--yr-accent) 62%, transparent);
+}
+
+/* ---------- 图表 ---------- */
+
+.yr-chart-block {
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+    min-height: 0;
+}
+
+.yr-chart-title {
+    display: flex;
+    align-items: baseline;
+    justify-content: space-between;
+    font-size: 11.5px;
+    letter-spacing: 0.06em;
+    color: var(--st-t3, #71717a);
+}
+
+.yr-chart-title__aside {
+    font-variant-numeric: tabular-nums;
+    color: color-mix(in srgb, var(--yr-accent) 80%, var(--st-t3, #71717a));
+}
+
+.yr-chart {
+    display: flex;
+    align-items: flex-end;
+    gap: 3px;
+    height: 108px;
+    padding-bottom: 1px;
+    border-bottom: 1px solid var(--yr-line);
+}
+
+.yr-chart--hours {
+    gap: 2px;
+    height: 104px;
+}
+
+.yr-chart--week {
+    gap: 10px;
+    height: 84px;
+    padding: 0 22px;
+}
+
+.yr-bar-slot {
+    display: flex;
+    flex: 1;
+    height: 100%;
+    align-items: flex-end;
+    justify-content: center;
+}
+
+.yr-bar {
+    display: block;
+    width: 58%;
+    max-width: 16px;
+    border-radius: 3px 3px 0 0;
+    background: linear-gradient(
+        180deg,
+        color-mix(in srgb, var(--yr-accent) 85%, transparent),
+        color-mix(in srgb, var(--yr-accent) 32%, transparent)
+    );
+    transition: height 0.3s ease;
+}
+
+.yr-bar[data-empty='yes'] {
+    background: color-mix(in srgb, var(--st-t1, #f4f4f5) 14%, transparent);
+}
+
+.yr-axis {
+    display: flex;
+    align-items: center;
+    gap: 3px;
+    padding: 0 2px;
+}
+
+.yr-axis__tick {
+    flex: 1;
+    text-align: center;
+    font-size: 10px;
+    font-variant-numeric: tabular-nums;
+    color: var(--st-t3, #71717a);
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+.yr-axis--hours {
+    justify-content: space-between;
+    padding: 0;
+}
+
+.yr-axis--hours .yr-axis__tick {
+    flex: 0 0 auto;
+}
+
+.yr-axis--week {
+    gap: 10px;
+    padding: 0 22px;
+}
+
+/* 横条：年代、评级、榜单占比。 */
+.yr-track {
+    display: block;
+    flex: 1;
+    height: 5px;
+    min-width: 0;
+    border-radius: 999px;
+    background: color-mix(in srgb, var(--st-t1, #f4f4f5) 9%, transparent);
+    overflow: hidden;
+}
+
+.yr-track__fill {
+    display: block;
+    height: 100%;
+    border-radius: 999px;
+    background: linear-gradient(90deg, var(--yr-accent), color-mix(in srgb, var(--yr-accent) 55%, transparent));
+}
+
+.yr-track[data-tone='muted'] .yr-track__fill {
+    background: color-mix(in srgb, var(--st-t1, #f4f4f5) 16%, transparent);
+}
+
+/* 时段分布：四格。 */
+.yr-band-row {
+    display: flex;
+    gap: 10px;
+    margin-top: auto;
+}
+
+.yr-band {
+    display: flex;
+    flex: 1;
+    flex-direction: column;
+    gap: 3px;
+    padding: 9px 12px;
+    border-radius: 10px;
+    background: color-mix(in srgb, var(--st-t1, #f4f4f5) 4%, transparent);
+}
+
+.yr-band__value {
+    font-family: var(--yr-serif);
+    font-size: 20px;
+    line-height: 1;
+    color: var(--st-t1, #f4f4f5);
+    font-variant-numeric: tabular-nums;
+}
+
+.yr-band__label {
+    font-size: 11px;
+    color: var(--st-t3, #71717a);
+}
+
+/* ---------- 封面曲 ---------- */
+
+.yr-anthem {
+    display: grid;
+    min-height: 0;
+    flex: 1;
+    grid-template-columns: minmax(0, 0.85fr) minmax(0, 1.35fr);
+    align-items: start;
+    gap: 30px;
+    margin-top: 6px;
+}
+
+.yr-anthem__side {
+    display: flex;
+    flex-direction: column;
+    gap: 16px;
+}
+
+.yr-anthem__essay {
+    display: flex;
+    min-height: 0;
+    max-height: 100%;
+    flex-direction: column;
+    gap: 12px;
+    overflow-y: auto;
+    padding-right: 8px;
+    font-family: var(--yr-serif);
+    font-size: 13.5px;
+    line-height: 1.95;
+    color: var(--st-t2, #a1a1aa);
+    text-align: justify;
+}
+
+.yr-anthem__essay p {
+    margin: 0;
+}
+
+.yr-anthem__meta {
+    display: flex;
+    min-width: 0;
+    flex-direction: column;
+    gap: 8px;
+}
+
+.yr-anthem__title {
+    font-family: var(--yr-serif);
+    font-size: 33px;
+    line-height: 1.25;
+    color: var(--st-t1, #f4f4f5);
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+.yr-anthem__artist {
+    font-size: 14px;
+    color: var(--st-t2, #a1a1aa);
+}
+
+.yr-anthem__line {
+    font-size: 11.5px;
+    color: var(--st-t3, #71717a);
+}
+
+.yr-cover {
+    flex-shrink: 0;
+    overflow: hidden;
+    border-radius: 10px;
+    background: color-mix(in srgb, var(--st-t1, #f4f4f5) 8%, transparent);
+    box-shadow: 0 10px 28px -18px #000;
+}
+
+/* ---------- 榜单 ---------- */
+
+.yr-ranks {
+    display: flex;
+    min-height: 0;
+    flex: 1;
+    flex-direction: column;
+    justify-content: space-between;
+    gap: 2px;
+}
+
+.yr-rank {
+    display: grid;
+    grid-template-columns: 26px 26px minmax(0, 1.6fr) minmax(0, 1fr) 44px 56px;
+    align-items: center;
+    gap: 12px;
+    padding: 4px 2px;
+    border-bottom: 1px solid color-mix(in srgb, var(--st-t1, #f4f4f5) 6%, transparent);
+}
+
+.yr-rank:last-child {
+    border-bottom: 0;
+}
+
+.yr-rank__index {
+    font-family: var(--yr-serif);
+    font-size: 13px;
+    font-variant-numeric: tabular-nums;
+    color: var(--st-t3, #71717a);
+}
+
+.yr-rank[data-year-review-rank='1'] .yr-rank__index,
+.yr-rank[data-year-review-rank='2'] .yr-rank__index,
+.yr-rank[data-year-review-rank='3'] .yr-rank__index {
+    color: var(--yr-accent);
+}
+
+.yr-rank__title {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    font-size: 13.5px;
+    color: var(--st-t1, #f4f4f5);
+}
+
+.yr-rank__artist {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    font-size: 11.5px;
+    color: var(--st-t3, #71717a);
+}
+
+.yr-rank__share {
+    text-align: right;
+    font-size: 11px;
+    font-variant-numeric: tabular-nums;
+    color: var(--st-t3, #71717a);
+}
+
+.yr-rank__plays {
+    text-align: right;
+    font-size: 11.5px;
+    font-variant-numeric: tabular-nums;
+    color: var(--st-t2, #a1a1aa);
+}
+
+/* ---------- 艺人 / 专辑 ---------- */
+
+.yr-credits {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 28px;
+    min-height: 0;
+}
+
+.yr-credit {
+    display: flex;
+    min-width: 0;
+    flex-direction: column;
+    gap: 8px;
+}
+
+.yr-credit__list {
+    display: flex;
+    flex-direction: column;
+    gap: 7px;
+}
+
+.yr-credit__row {
+    display: grid;
+    grid-template-columns: 14px minmax(0, 1fr) 64px 38px;
+    align-items: center;
+    gap: 10px;
+}
+
+.yr-credit__index {
+    font-size: 10.5px;
+    font-variant-numeric: tabular-nums;
+    color: var(--st-t3, #71717a);
+}
+
+.yr-credit__name {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    font-size: 13px;
+    color: var(--st-t1, #f4f4f5);
+}
+
+.yr-credit__plays {
+    text-align: right;
+    font-size: 11px;
+    font-variant-numeric: tabular-nums;
+    color: var(--st-t3, #71717a);
+}
+
+.yr-credit__empty {
+    font-size: 12px;
+    color: var(--st-t3, #71717a);
+}
+
+.yr-decades {
+    display: flex;
+    flex-direction: column;
+    gap: 7px;
+}
+
+.yr-decade {
+    display: grid;
+    grid-template-columns: 96px minmax(0, 1fr) 40px;
+    align-items: center;
+    gap: 12px;
+}
+
+.yr-decade__label {
+    font-size: 11.5px;
+    color: var(--st-t2, #a1a1aa);
+}
+
+.yr-decade__plays {
+    text-align: right;
+    font-size: 11px;
+    font-variant-numeric: tabular-nums;
+    color: var(--st-t3, #71717a);
+}
+
+/* ---------- 评级 ---------- */
+
+.yr-rating-rows {
+    display: flex;
+    flex-direction: column;
+    gap: 13px;
+}
+
+.yr-rating-row {
+    display: grid;
+    grid-template-columns: 84px minmax(0, 1fr) 34px 44px;
+    align-items: center;
+    gap: 14px;
+}
+
+.yr-rating-row__hearts {
+    color: var(--yr-accent);
+}
+
+.yr-rating-row__count {
+    text-align: right;
+    font-size: 13px;
+    font-variant-numeric: tabular-nums;
+    color: var(--st-t1, #f4f4f5);
+}
+
+.yr-rating-row__share {
+    text-align: right;
+    font-size: 11px;
+    font-variant-numeric: tabular-nums;
+    color: var(--st-t3, #71717a);
+}
+
+/* ---------- 遗珠 ---------- */
+
+.yr-unheard {
+    display: grid;
+    min-height: 0;
+    flex: 1;
+    grid-template-columns: minmax(0, 1.1fr) minmax(0, 1fr);
+    align-items: start;
+    gap: 28px;
+    margin-top: 6px;
+}
+
+.yr-unheard__groups {
+    display: flex;
+    min-height: 0;
+    max-height: 100%;
+    flex-direction: column;
+    gap: 14px;
+    overflow-y: auto;
+    padding-right: 8px;
+    mask-image: linear-gradient(180deg, #000 calc(100% - 16px), transparent);
+}
+
+.yr-unheard__group-head {
+    display: flex;
+    align-items: baseline;
+    justify-content: space-between;
+    gap: 10px;
+    margin-bottom: 4px;
+}
+
+.yr-unheard__group-name {
+    overflow: hidden;
+    font-size: 13px;
+    font-weight: 600;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    color: var(--st-t1, #f4f4f5);
+}
+
+.yr-unheard__group-plays {
+    flex-shrink: 0;
+    font-size: 11px;
+    color: var(--st-t3, #71717a);
+}
+
+.yr-unheard__essay {
+    display: flex;
+    min-height: 0;
+    max-height: 100%;
+    flex-direction: column;
+    gap: 12px;
+    overflow-y: auto;
+    padding-right: 8px;
+    font-family: var(--yr-serif);
+    font-size: 12.8px;
+    line-height: 1.86;
+    mask-image: linear-gradient(180deg, #000 calc(100% - 16px), transparent);
+    color: var(--st-t2, #a1a1aa);
+    text-align: justify;
+}
+
+.yr-unheard__essay p {
+    margin: 0;
+}
+
+.yr-unheard__list {
+    display: flex;
+    flex-direction: column;
+    gap: 5px;
+}
+
+.yr-unheard__row {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    min-width: 0;
+}
+
+.yr-unheard__title {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    font-size: 12.5px;
+    color: var(--st-t1, #f4f4f5);
+}
+
+.yr-unheard__artist {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    font-size: 11px;
+    color: var(--st-t3, #71717a);
+}
+
+/* ---------- 信 ---------- */
+
+.yr-letter {
+    display: flex;
+    min-height: 0;
+    flex: 1;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    gap: 18px;
+}
+
+.yr-letter__body {
+    width: 100%;
+    max-width: none;
+    overflow: visible;
+    font-family: var(--yr-serif);
+    font-size: 16px;
+    line-height: 2;
+    color: var(--st-t1, #f4f4f5);
+    white-space: pre-line;
+}
+
+.yr-letter__sign {
+    font-size: 12px;
+    letter-spacing: 0.1em;
+    color: var(--st-t3, #71717a);
+}
+
+
+/* 模型在写文案时的等待层：半透明底 + 一圈转动的圆环，盖住整张阅读页。 */
+.yr-busy {
+    position: absolute;
+    inset: 0;
+    z-index: 6;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    gap: 14px;
+    border-radius: 10px;
+    background: color-mix(in srgb, var(--st-win, #18181b) 62%, transparent);
+}
+
+.yr-busy__ring {
+    width: 34px;
+    height: 34px;
+    border-radius: 999px;
+    border: 2px solid color-mix(in srgb, var(--st-t1, #f4f4f5) 18%, transparent);
+    border-top-color: color-mix(in srgb, var(--st-accent, #d9b95f) 85%, transparent);
+    animation: yearReviewSpin 0.9s linear infinite;
+}
+
+.yr-busy__text {
+    font-family: var(--yr-serif);
+    font-size: 12.5px;
+    letter-spacing: 0.08em;
+    color: var(--st-t2, #a1a1aa);
+}
+
+/* ---------- 开场页 ---------- */
+
+.yr-opening {
+    display: flex;
+    height: 100%;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    gap: 26px;
+    padding: 0 40px;
+    text-align: center;
+}
+
+.yr-disc {
+    color: color-mix(in srgb, var(--st-t1, #f4f4f5) 30%, transparent);
+}
+
+.yr-disc--spinning {
+    animation: yearReviewSpin 2.4s linear infinite;
+}
+
+.yr-opening__copy {
+    display: flex;
+    flex-direction: column;
+    gap: 9px;
+}
+
+.yr-opening__line {
+    font-family: var(--yr-serif);
+    font-size: 29px;
+    line-height: 1.4;
+    color: var(--st-t1, #f4f4f5);
+}
+
+.yr-opening__sub {
+    font-size: 12.5px;
+    color: var(--st-t3, #71717a);
+}
+
+.yr-years {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: center;
+    gap: 8px;
+}
+
+.yr-year {
+    padding: 6px 15px;
+    border-radius: 999px;
+    background: color-mix(in srgb, var(--st-t1, #f4f4f5) 7%, transparent);
+    font-size: 13px;
+    font-variant-numeric: tabular-nums;
+    color: var(--st-t2, #a1a1aa);
+    transition: background-color 0.16s ease, color 0.16s ease;
+}
+
+.yr-year:hover:not(:disabled) {
+    background: color-mix(in srgb, var(--st-t1, #f4f4f5) 12%, transparent);
+    color: var(--st-t1, #f4f4f5);
+}
+
+.yr-year[data-active='true'] {
+    background: var(--yr-accent);
+    color: color-mix(in srgb, var(--st-win, #101013) 92%, #000);
+}
+
+.yr-year:disabled {
+    opacity: 0.6;
+}
+
+.yr-quiet {
+    max-width: 44ch;
+    font-size: 12.5px;
+    line-height: 1.8;
+    color: color-mix(in srgb, var(--st-warn, #d9a441) 88%, var(--st-t2, #a1a1aa));
+}
+
+.yr-start {
+    padding: 10px 26px;
+    border-radius: 999px;
+    background: var(--yr-accent);
+    font-size: 13.5px;
+    font-weight: 500;
+    letter-spacing: 0.04em;
+    color: color-mix(in srgb, var(--st-win, #101013) 92%, #000);
+    transition: transform 0.16s ease, opacity 0.16s ease;
+}
+
+.yr-start:hover:not(:disabled) {
+    transform: translateY(-1px);
+}
+
+.yr-start:disabled {
+    opacity: 0.55;
+}
+
+@keyframes yearReviewIn {
+    from {
+        opacity: 0;
+        transform: translateY(6px);
+    }
+    to {
+        opacity: 1;
+        transform: translateY(0);
+    }
+}
+
+@keyframes yearReviewSpin {
+    from {
+        transform: rotate(0deg);
+    }
+    to {
+        transform: rotate(360deg);
+    }
+}

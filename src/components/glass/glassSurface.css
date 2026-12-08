@@ -1,0 +1,31 @@
+/* src/components/glass/glassSurface.css
+   面板的"厚度"：胶囊那一套边沿光搬给所有普通玻璃面。
+   只画在 ::after 上，不动各自的 background / box-shadow。 */
+
+[data-glass='on']:not(.capsule)::after {
+    content: '';
+    position: absolute;
+    inset: 0;
+    border-radius: inherit;
+    pointer-events: none;
+    box-shadow:
+        inset 0 0 0 1px rgba(255, 255, 255, 0.14),
+        inset 0 1px 0 rgba(255, 255, 255, 0.26),
+        inset 0 -1px 0 rgba(0, 0, 0, 0.28),
+        inset 0 0 28px rgba(255, 255, 255, 0.045);
+}
+
+[data-glass='on'][data-daylight='true']:not(.capsule)::after {
+    box-shadow:
+        inset 0 0 0 1px rgba(255, 255, 255, 0.6),
+        inset 0 1px 0 rgba(255, 255, 255, 0.8),
+        inset 0 -1px 0 rgba(0, 0, 0, 0.08),
+        inset 0 0 28px rgba(255, 255, 255, 0.3);
+}
+
+/* 命令面板：玻璃长在里面那块面板上。外层若还带 backdrop-blur，会建立 backdrop root，
+   里面那层的位移采样就废了 —— 玻璃开着时把外层模糊让出来。 */
+.palette-overlay:has([data-glass='on']) {
+    backdrop-filter: none !important;
+    -webkit-backdrop-filter: none !important;
+}

@@ -1,0 +1,60 @@
+/* src/components/app/overlays/search-box/searchBox.css
+   搜索框只负责里面的排布：位置、幕布、玻璃、圆角由 floating-base 的基类给（.fpf）。
+   底色比基类默认更薄一点，让「沉浸光感」透上来，而不是压成一块实心板。 */
+
+.search-box {
+    width: min(560px, calc(100vw - 48px));
+    padding: 14px 16px 10px;
+    gap: 8px;
+}
+
+.search-box[data-glass='on'] {
+    background: rgba(18, 16, 24, 0.38);
+}
+
+.search-box[data-daylight='true'] {
+    color: rgba(24, 20, 16, 0.92);
+}
+
+.search-box[data-daylight='true'][data-glass='on'] {
+    background: rgba(248, 246, 242, 0.42);
+}
+
+.search-box__row {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+}
+
+.search-box__icon {
+    flex: none;
+    opacity: 0.55;
+}
+
+.search-box__input {
+    flex: 1 1 auto;
+    min-width: 0;
+    border: 0;
+    background: transparent;
+    color: inherit;
+    font-size: 17px;
+    line-height: 1.4;
+    padding: 4px 0;
+    outline: none;
+}
+
+.search-box__input::placeholder {
+    color: currentColor;
+    opacity: 0.42;
+}
+
+.search-box__hint {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    margin: 0;
+    padding-left: 28px;
+    font-size: 11px;
+    line-height: 1.4;
+    opacity: 0.5;
+}

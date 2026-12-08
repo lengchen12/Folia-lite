@@ -1,0 +1,373 @@
+'use strict';
+
+// shared/lyricsTextPrompt.cjs
+// CommonJS mirror of shared/lyricsTextPrompt.mjs for Electron's main process.
+// Kept textually identical below this header; the unit test asserts the two agree.
+// Prompts and response parsers for the two text-only lyric asks: "find the real lyric text for this
+// song" and "translate these lines". Neither ever returns a timestamp — the local aligner owns the
+// clock — and both hold the line count fixed so a result can be paired with the lines it came from.
+// Mirrored in lyricsTextPrompt.cjs for Electron's main process; a unit test holds the two identical.
+//
+// These are written twice on purpose: the .cjs copy is what the desktop main process requires, the
+// .mjs copy is what everything else imports. Keeping them textually parallel is what the test checks.
+
+const LOOKUP_SCHEMA_NAME = 'lyric_text_lookup';
+const TRANSLATE_SCHEMA_NAME = 'lyric_text_translation';
+
+// Structured-output schema for the OpenAI path. Every other OpenAI-compatible provider gets
+// `{ type: 'json_object' }` and is held to this shape by parseLookupResponse instead.
+const LOOKUP_JSON_SCHEMA = {
+    type: 'object',
+    additionalProperties: false,
+    properties: {
+        found: { type: 'boolean' },
+        confidence: { type: 'string', enum: ['high', 'low'] },
+        lines: { type: 'array', items: { type: 'string' } },
+        notes: { type: 'string' },
+    },
+    required: ['found', 'confidence', 'lines'],
+};
+
+// Gemini's schema dialect (uppercase type names, no additionalProperties).
+const LOOKUP_GEMINI_SCHEMA = {
+    type: 'OBJECT',
+    properties: {
+        found: { type: 'BOOLEAN', description: 'Whether you actually know this song and gave its real lyrics.' },
+        confidence: { type: 'STRING', enum: ['high', 'low'] },
+        lines: {
+            type: 'ARRAY',
+            description: 'One entry per sung line, in order. Empty when found is false.',
+            items: { type: 'STRING' },
+        },
+        notes: { type: 'STRING', description: 'Optional: what you were unsure about, or which version this is.' },
+    },
+    required: ['found', 'confidence', 'lines'],
+};
+
+const TRANSLATE_JSON_SCHEMA = {
+    type: 'object',
+    additionalProperties: false,
+    properties: {
+        translations: { type: 'array', items: { type: 'string' } },
+    },
+    required: ['translations'],
+};
+
+const TRANSLATE_GEMINI_SCHEMA = {
+    type: 'OBJECT',
+    properties: {
+        translations: {
+            type: 'ARRAY',
+            description: 'One translation per input line, in order and with the same count.',
+            items: { type: 'STRING' },
+        },
+    },
+    required: ['translations'],
+};
+
+// Whole lyrics are long: 60 Chinese lines fit well inside this, and the lookup ask can return a
+// full song in one answer because it is copying text, not reasoning about it.
+const TEXT_MAX_OUTPUT_TOKENS = 8192;
+
+// Lines per translation request, same reasoning as the polish chunk size.
+const TRANSLATE_CHUNK_LINES = 60;
+
+// Plausibility window for "how many lines does a song of this length have": one sung phrase per
+// 2-6 seconds. A lookup answer far outside it is a hallucination, not a version difference.
+const LOOKUP_SECONDS_PER_LINE_MIN = 2;
+const LOOKUP_SECONDS_PER_LINE_MAX = 6;
+
+const LOOKUP_LINE_MAX_CHARS = 400;
+
+const buildLookupSystemPrompt = () => [
+    'You are given one song: its title, its artist and how long it lasts. Your job is to recall that',
+    "song's real lyric text.",
+    '',
+    'Rules, in order of importance:',
+    '1. Only answer with lyrics you actually know for this exact song. If you are guessing, or you',
+    '   only know a cover, a translation, a remix with different words, or nothing at all, set',
+    '   "found" to false and return an empty "lines" array. A wrong lyric is much worse than none.',
+    '2. Never invent, complete or paraphrase lines. Do not translate, romanize or reorder anything.',
+    '3. Return one entry per sung line, in the order they are sung. Do not merge, split or number',
+    '   them, and do not add timestamps, section labels ("chorus", "verse 2"), headings or markdown.',
+    '4. The number of lines must fit the duration: roughly one line every 2-6 seconds. If your',
+    '   version is much shorter or longer than that, set "found" to false.',
+    '5. Breathing, humming and other non-verbal lines are dropped rather than written down.',
+    '6. Keep the original language and script of the song.',
+    '',
+    'Answer with JSON only: {"found": true, "confidence": "high", "lines": ["first line", ...]}.',
+    'When unsure use {"found": false, "confidence": "low", "lines": []}.',
+].join('\n');
+
+/**
+ * @param {{ title?: string | null; artist?: string | null; durationMs?: number | null }} meta
+ */
+const buildLookupSourcePrompt = (meta = {}) => {
+    const title = typeof meta.title === 'string' && meta.title.trim() ? meta.title.trim() : '';
+    const artist = typeof meta.artist === 'string' && meta.artist.trim() ? meta.artist.trim() : '';
+    const heading = title && artist ? `Song: ${title} — ${artist}` : title ? `Song: ${title}` : 'Song: (title unknown)';
+    const seconds = Number.isFinite(meta.durationMs) && meta.durationMs > 0 ? Math.round(meta.durationMs / 1000) : 0;
+    const lines = [
+        heading,
+        seconds ? `Duration: ${Math.floor(seconds / 60)}m ${String(seconds % 60).padStart(2, '0')}s` : 'Duration: unknown',
+    ];
+    if (seconds) {
+        const min = Math.max(4, Math.floor(seconds / LOOKUP_SECONDS_PER_LINE_MAX));
+        const max = Math.max(min + 4, Math.ceil(seconds / LOOKUP_SECONDS_PER_LINE_MIN));
+        lines.push(`Expected line count: between ${min} and ${max}.`);
+    }
+    if (artist) {
+        lines.push('If several songs share this title, answer for the one by this artist.');
+    }
+    lines.push('', 'Give this song\'s lyric text as JSON.');
+    return lines.join('\n');
+};
+
+const buildTranslateSystemPrompt = (targetLanguage) => [
+    `You translate song lyrics into ${targetLanguage}, line by line.`,
+    '',
+    'Rules, in order of importance:',
+    '1. Output exactly one translation per input line, in the same order. Never add, drop, merge or',
+    '   split lines: the caller pairs them with the original lines and their timings.',
+    '2. Translate what the line means as sung, not word for word. Keep it short enough to read while',
+    '   that line plays.',
+    '3. Keep proper nouns, band names and place names as they are commonly written in the target',
+    '   language, but do not transliterate the whole line.',
+    '4. A line that is only breathing or vocalisation ("嗯", "啊", "oh") gets an empty string.',
+    '5. Do not add explanations, romanization, the original text, numbering or markdown.',
+    '',
+    'Answer with JSON only: {"translations": ["...", "..."]}.',
+].join('\n');
+
+/**
+ * @param {readonly string[]} lines
+ * @param {string} targetLanguage
+ */
+const buildTranslateSourcePrompt = (lines, targetLanguage) => {
+    const numbered = lines.map((line, index) => `${index + 1}. ${String(line ?? '')}`).join('\n');
+    return [
+        `Translate these ${lines.length} lyric lines into ${targetLanguage}.`,
+        `Return exactly ${lines.length} strings, in order.`,
+        '',
+        numbered,
+    ].join('\n');
+};
+
+/** Trim, drop wrapping quotes and numbering prefixes, collapse spaces; never returns null. */
+const normalizeTextLine = (value) => String(value ?? '')
+    .replace(/^\s*\d+\s*[.)、]\s*/, '')
+    .replace(/^\s*["'“”‘’]+|["'“”‘’]+\s*$/g, '')
+    .replace(/[ \t]{2,}/g, ' ')
+    .trim();
+
+/**
+ * Unwrap a JSON answer. Providers wrap JSON in a fenced block often enough that unwrapping it is
+ * cheaper than failing.
+ *
+ * @param {unknown} raw
+ * @returns {unknown}
+ */
+const extractTextPayload = (raw) => {
+    if (raw && typeof raw === 'object') {
+        return raw;
+    }
+    if (typeof raw !== 'string') {
+        throw new Error('Text response was not text');
+    }
+    const withoutFence = raw.trim().replace(/^```(?:json)?\s*/i, '').replace(/```\s*$/i, '').trim();
+    try {
+        return JSON.parse(withoutFence);
+    } catch {
+    // Some models prepend a sentence; fall back to the outermost braces.
+        const start = withoutFence.indexOf('{');
+        const end = withoutFence.lastIndexOf('}');
+        if (start >= 0 && end > start) {
+            return JSON.parse(withoutFence.slice(start, end + 1));
+        }
+        throw new Error('Text response was not JSON');
+    }
+};
+
+/**
+ * Validate a lookup answer and decide whether it is trustworthy enough to show as a lyric.
+ *
+ * @param {unknown} raw
+ * @param {{ durationMs?: number | null }} [meta]
+ * @returns {{ ok: true; lines: string[]; confidence: 'high' | 'low'; notes: string | null }
+ *   | { ok: false; failure: 'not-found' | 'unusable' }}
+ */
+const parseLookupResponse = (raw, meta = {}) => {
+    let payload;
+    try {
+        payload = extractTextPayload(raw);
+    } catch {
+        return { ok: false, failure: 'unusable' };
+    }
+    if (!payload || typeof payload !== 'object') {
+        return { ok: false, failure: 'unusable' };
+    }
+    const found = payload.found;
+    const rawLines = Array.isArray(payload.lines) ? payload.lines : [];
+    if (found === false) {
+        return { ok: false, failure: 'not-found' };
+    }
+    if (found !== true && rawLines.length === 0) {
+        return { ok: false, failure: 'not-found' };
+    }
+    const lines = rawLines
+        .map(normalizeTextLine)
+        .filter((line) => line.length > 0 && line.length <= LOOKUP_LINE_MAX_CHARS);
+    if (lines.length < 2) {
+        return { ok: false, failure: 'not-found' };
+    }
+    const seconds = Number.isFinite(meta.durationMs) && meta.durationMs > 0 ? meta.durationMs / 1000 : 0;
+    if (seconds > 0) {
+        const shortest = Math.max(1, Math.floor(seconds / LOOKUP_SECONDS_PER_LINE_MAX / 2));
+        const longest = Math.max(shortest + 8, Math.ceil((seconds / LOOKUP_SECONDS_PER_LINE_MIN) * 2));
+        if (lines.length < shortest || lines.length > longest) {
+            return { ok: false, failure: 'unusable' };
+        }
+    }
+    const confidence = payload.confidence === 'low' ? 'low' : 'high';
+    const notes = typeof payload.notes === 'string' && payload.notes.trim() ? payload.notes.trim().slice(0, 200) : null;
+    return { ok: true, lines, confidence, notes };
+};
+
+/**
+ * Pair a translation answer with the lines it was asked about. A wrong count is a whole-answer
+ * failure: shifting the pairing by one line would be worse than showing nothing.
+ *
+ * @param {unknown} raw
+ * @param {readonly string[]} sourceLines
+ * @returns {{ ok: true; translations: string[] } | { ok: false; failure: 'unusable' }}
+ */
+const parseTranslateResponse = (raw, sourceLines) => {
+    let payload;
+    try {
+        payload = extractTextPayload(raw);
+    } catch {
+        return { ok: false, failure: 'unusable' };
+    }
+    const list = payload && typeof payload === 'object' && Array.isArray(payload.translations)
+        ? payload.translations
+        : null;
+    if (!list || list.length !== sourceLines.length) {
+        return { ok: false, failure: 'unusable' };
+    }
+    const translations = list.map((value, index) => {
+        const line = normalizeTextLine(value);
+        // An empty answer for a silent source line is legitimate; anything else must be non-empty.
+        if (!line && String(sourceLines[index] ?? '').trim()) {
+            return '';
+        }
+        return line.slice(0, LOOKUP_LINE_MAX_CHARS);
+    });
+    if (translations.every((line) => line.length === 0)) {
+        return { ok: false, failure: 'unusable' };
+    }
+    return { ok: true, translations };
+};
+
+// "Write the reading of each line" — the romanization layer of a lyric. The language is detected
+// per line by the model (Japanese gets romaji, Korean revised romanization, Chinese pinyin); the
+// count is held fixed so each reading pairs with the line it belongs to, and an empty string means
+// "this line has nothing to pronounce" (instrumental, a marker like "♪").
+const ROMANIZE_SCHEMA_NAME = 'lyric_text_romanization';
+
+const ROMANIZE_JSON_SCHEMA = {
+    type: 'object',
+    additionalProperties: false,
+    properties: {
+        romanizations: { type: 'array', items: { type: 'string' } },
+    },
+    required: ['romanizations'],
+};
+
+const ROMANIZE_GEMINI_SCHEMA = {
+    type: 'OBJECT',
+    properties: {
+        romanizations: { type: 'ARRAY', items: { type: 'STRING' } },
+    },
+    required: ['romanizations'],
+};
+
+const buildRomanizeSystemPrompt = () => [
+    'You write the reading (romanization) of lyric lines, one reading per line.',
+    'Detect the language of each line yourself: Japanese lyrics get Hepburn romaji, Korean lyrics get the Revised Romanization, Chinese lyrics get Hanyu Pinyin without tone marks, and any other language gets a plain ASCII-friendly reading.',
+    'Return exactly one entry per input line, in the same order.',
+    'Return an empty string for lines that cannot be pronounced (instrumental markers, symbols, empty lines).',
+    'Do not translate and do not explain. Romanize only what is there; never invent words.',
+    'Do not add line numbers, quotes or notes to the entries.',
+].join('\n');
+
+const buildRomanizeSourcePrompt = (lines) => [
+    'Lines:',
+    ...lines.map((line, index) => `${index + 1}. ${line}`),
+].join('\n');
+
+/**
+ * Pairs the model's readings with the lines that were sent. Any count mismatch fails the chunk:
+ * a shifted reading would be worse than none.
+ *
+ * @param {unknown} rawAnswer the model's answer (object, JSON string, or fenced JSON)
+ * @param {readonly string[]} sourceLines the lines that were sent
+ * @returns {{ ok: true; romanizations: string[] } | { ok: false; failure: 'unusable' }}
+ */
+const parseRomanizeResponse = (rawAnswer, sourceLines) => {
+    const payload = extractTextPayload(rawAnswer);
+    if (!payload || !Array.isArray(payload.romanizations)) {
+        return { ok: false, failure: 'unusable' };
+    }
+    if (payload.romanizations.length !== sourceLines.length) {
+        return { ok: false, failure: 'unusable' };
+    }
+    const romanizations = payload.romanizations.map((entry) => (
+        typeof entry === 'string' ? normalizeTextLine(entry).slice(0, 400) : ''
+    ));
+    return { ok: true, romanizations };
+};
+
+/**
+ * Split lines into request-sized runs. Returned as `[start, end)` index pairs so the caller can put
+ * each answer back where it came from without copying the array around.
+ *
+ * @param {number} count
+ * @param {number} [size]
+ * @returns {Array<{ start: number; end: number }>}
+ */
+const planTextChunks = (count, size = TRANSLATE_CHUNK_LINES) => {
+    const chunks = [];
+    const step = Math.max(1, Math.floor(size));
+    for (let start = 0; start < count; start += step) {
+        chunks.push({ start, end: Math.min(count, start + step) });
+    }
+    return chunks;
+};
+
+module.exports = {
+    LOOKUP_SCHEMA_NAME,
+    TRANSLATE_SCHEMA_NAME,
+    LOOKUP_JSON_SCHEMA,
+    LOOKUP_GEMINI_SCHEMA,
+    TRANSLATE_JSON_SCHEMA,
+    TRANSLATE_GEMINI_SCHEMA,
+    TEXT_MAX_OUTPUT_TOKENS,
+    TRANSLATE_CHUNK_LINES,
+    LOOKUP_SECONDS_PER_LINE_MIN,
+    LOOKUP_SECONDS_PER_LINE_MAX,
+    LOOKUP_LINE_MAX_CHARS,
+    buildLookupSystemPrompt,
+    buildLookupSourcePrompt,
+    buildTranslateSystemPrompt,
+    buildTranslateSourcePrompt,
+    normalizeTextLine,
+    parseLookupResponse,
+    parseTranslateResponse,
+    planTextChunks,
+    ROMANIZE_SCHEMA_NAME,
+    ROMANIZE_JSON_SCHEMA,
+    ROMANIZE_GEMINI_SCHEMA,
+    buildRomanizeSystemPrompt,
+    buildRomanizeSourcePrompt,
+    parseRomanizeResponse,
+};

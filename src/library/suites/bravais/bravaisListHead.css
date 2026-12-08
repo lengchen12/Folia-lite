@@ -1,0 +1,132 @@
+/* src/library/suites/bravais/bravaisListHead.css
+   列表页 / 搜索结果页共用的「字头」：大字标题 → 一行 38px 图标 → 一条细线。
+   以前这块是「面包屑 + 搜索字段 + 标题 + meta + <select>」五层叠在顶部，
+   现在只留三样，省下来的高度给列表。
+
+   这份 CSS 由 BravaisListHead.tsx 自己 import：
+   bravaisHome.css 只被 BravaisSeamHome / BravaisSeamHomeTools 引，bravaisCollection.css 只被
+   BravaisSeamCollection 引，列表面板两者都引不到 —— 直接写进那两个文件里，一旦换入口就会整份失效。 */
+
+/* ---------- 字头 ---------- */
+
+.bravais-list-head {
+    display: flex;
+    flex-direction: column;
+    /* 字头内部的行距也按宽度百分比走（% 的参照是行内尺寸），缝 380 → 约 10px、420 → 约 11px */
+    gap: 2.6%;
+    min-width: 0;
+}
+
+/* 24px/800 与旧的 .bravais-panel-title 同号，区别是允许换行：
+   长文件夹名 / 长专辑名以前被 white-space:nowrap 省略成「第一…」，现在整段排下来。 */
+.bravais-list-head__title {
+    margin: 0;
+    font-size: 24px;
+    font-weight: 800;
+    line-height: 1.22;
+    letter-spacing: -0.01em;
+    color: var(--text-primary, currentColor);
+    white-space: normal;
+    overflow-wrap: anywhere;
+}
+
+/* 搜索结果：「关键词」+「N 个结果」在同一行大字里，计数靠字号和透明度分层 */
+.bravais-list-head__count {
+    margin-left: 10px;
+    font-size: 15px;
+    font-weight: 700;
+    letter-spacing: 0;
+    opacity: 0.45;
+    white-space: nowrap;
+}
+
+.bravais-list-head__note {
+    margin: -2px 0 0;
+    color: var(--bravais-seam-ink-soft, currentColor);
+    font-size: 12px;
+    font-weight: 600;
+    line-height: 1.45;
+    opacity: 0.72;
+}
+
+/* ---------- 图标行 ---------- */
+
+.bravais-list-head__tools {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    min-width: 0;
+}
+
+/* 搜索结果那一套按钮用的是 .bravais-search-tool（bravaisHome.css 里 38px / radius 12 / svg 19），
+   集合页用 .bravais-list-head__tool，两套都收一遍，保证「高度和 1c 一致」。 */
+.bravais-list-head__tools > button {
+    display: inline-flex;
+    width: 38px;
+    height: 38px;
+    align-items: center;
+    justify-content: center;
+    padding: 0;
+    border: 0;
+    border-radius: 12px;
+    background: none;
+    /* 字头的图标是这一页的主操作（排序 / 方向 / 回家），用 ink 的 62% 而不是 ink-soft：
+       ink-soft 落在 18% 透明的缝上会淡到像 disabled。 */
+    color: color-mix(in srgb, var(--text-primary, currentColor) 62%, transparent);
+    cursor: pointer;
+    transition: transform 180ms ease, color 180ms ease;
+}
+
+.bravais-list-head__tools > button > svg {
+    width: 19px;
+    height: 19px;
+}
+
+.bravais-list-head__tools > button:hover {
+    transform: scale(1.08);
+    color: var(--text-primary, currentColor);
+}
+
+.bravais-list-head__tools > button:active {
+    transform: scale(0.96);
+}
+
+/* AABA：第三颗（回家）前面空一档，与搜索页那四颗同间距 */
+.bravais-list-head__tools > button.is-home,
+.bravais-list-head__tools > button.bravais-search-tool--home {
+    margin-left: 20px;
+}
+
+.bravais-list-head__rule {
+    height: 1px;
+    margin-top: 2px;
+    background: color-mix(in srgb, var(--text-primary, currentColor) 15%, transparent);
+}
+
+/* ---------- 承载它的面板 ---------- */
+
+/* 顶部留白与底部留白都按百分比（padding-% 的参照是行内尺寸 = 缝宽，不是高度）：
+   380 宽下 23% ≈ 87px、12% ≈ 46px；搜索页缝更宽（420）时同比放大到 97 / 50。
+   原来写死 44 / 48，留白翻倍后多出来的高度由列表自己让出。 */
+.bravais-seam-panel.is-list-head {
+    gap: 0;
+    padding-top: 23%;
+    padding-bottom: 12%;
+}
+
+.bravais-seam-panel.is-list-head > .bravais-list-head {
+    flex: none;
+    margin-bottom: 3.4%;
+}
+
+/* 搜索结果页：面板自己已经有留白，外壳不要再加一层 */
+.bravais-seam-search.is-list {
+    padding: 0;
+    gap: 0;
+}
+
+/* 列表滚到底时，最后一行的字会正好贴着「播放全部」那排按钮，留 12px；
+   无 mask、无渐隐 —— 试过给滚动容器加 mask，滚到末尾时最后一行也会被淡掉，反而更怪。 */
+.bravais-seam-panel.is-list-head > .bravais-seam-actions {
+    margin-top: 3.2%;
+}

@@ -1,0 +1,107 @@
+# 文档索引
+
+> 2026-11-15 整理。规则：**docs 只描述仓库里还活着的东西**。已删除子系统的文档直接删（历史在 git 里，摘要见 [plans/history.md](plans/history.md)）。
+
+## 一、现在该读的
+
+| 文档 | 内容 | 状态 |
+|---|---|---|
+| [ROADMAP.md](ROADMAP.md) | `M1` 底板收口 / `M2` 界面 / `M3` 特性；含 2026-11-15 收口状态与排期 | 现行 |
+| [seam-narrow-bar.md](seam-narrow-bar.md) | 书脊（窄信息条）底部渐变：硬边的成因、加它与破它的两个提交、**禁改清单**与正确改法 | 约束 |
+| [plans/history.md](plans/history.md) | 已完成批次与教训（含 2026-11-15 的搜索、速记、打包、上游第一批） | 现行 |
+| [plans/asset-storage.md](plans/asset-storage.md) | 封面/歌词/伴奏的磁盘布局、索引、回收（产物的唯一权威文档） | 现行 |
+| [plans/taste-affinity.md](plans/taste-affinity.md) | 喜爱度引擎：双分数、线性证据、按天懒衰减、探索比例与口味基准、点赞点踩（M3-13） | 计划 |
+| [plans/local-discover.md](plans/local-discover.md) | 本地探索：长按三模式进页、随机 / 熟悉 / 陌生分区、组歌单扩展（M3-06a–d） | 计划 |
+| [plans/search.md](plans/search.md) | 真·全局搜索：五字段、四模式、排序、结果进 B 墙、歌词搜索（M2-08 已实现；M3-07 计划） | 已实现 / 计划 |
+| [plans/playlists.md](plans/playlists.md) | 歌单：死链复活、Dexie 固化、五个内置智能歌单、M3U8/XSPF 交换与「歌单备份与跨应用重建」（M2-09 / M2-10 / M3-08 / M3-09 / M3-11） | 计划 |
+| [plans/tutorials.md](plans/tutorials.md) | 教程：Ponder 交互教程整体移除、设置里的静态文字框架、六类目录与首批 8 篇（M2-12 / M3-10） | 计划 |
+| [plans/perf-budget.md](plans/perf-budget.md) | 性能预算的唯一口径：内存 / CPU / GPU / 磁盘写入的五维驱动、硬上限、验收数字与测量协议（M1-11） | 现行 |
+| [plans/perf-fixes.md](plans/perf-fixes.md) | 第一份基线的四项超预算拆解与修法排序：DOM 泄漏 / GPU private 442 MB 归因 / 换页预算拆口径 / 帧成本表（M1-14） | 现行 |
+| [plans/command-palette.md](plans/command-palette.md) | 命令面板 B 档收口：现状盘点、五种割裂的诊断、14 类 surface 的保留/搬走清单、三刀与验收（M2-18） | 计划 |
+| `plans/m3-04-lyrics.md` | M3-04 逐字歌词的调研与可执行规格：读链证据、vocals 可行性、六方案对比、`lyric_words_v1_*` 缓存、S1–S4 切片与人工验收 |
+- [plans/lyrics-forced-alignment.md](plans/lyrics-forced-alignment.md)：歌词强制对齐（M3-26）——模型实际身份、按行给窗口的链路、起点标注与质量检测已落、Qwen3-ForcedAligner 三条接入路线与代价
+- [plans/song-rating.md](plans/song-rating.md) — 评级与五个内置歌单：五颗心、一首歌一档、点击循环与启动归一（2026-12-04）
+- [plans/year-in-review.md](plans/year-in-review.md) — 年度总结：点一次算一次存一份的十页「你的这一年」，数据源盘点、冻结模型、页面清单、文案模板与 LLM 润色、P1–P5 与不做清单（2026-12-05，计划中）
+- [plans/lyrics-workspace.md](plans/lyrics-workspace.md) — 歌词工作台（M3-24）：五分区、草稿机制、审核与 diff、切片与验收
+- [plans/metadata-workspace.md](plans/metadata-workspace.md) — 元数据工作台（第一版）：总览与缺失筛查、歌词三态、512 封面为什么要显式量、自绘下拉的原因
+- [plans/lyric-timing-fusion.md](plans/lyric-timing-fusion.md) — 逐字时间的三层证据（MFA 字级 / 人声起音 / 节拍网格）：融合规则、Beat This 只做约束不做决定、P0–P4 分期与不做清单
+- [plans/word-onset-refinement.md](plans/word-onset-refinement.md) — 词起点起音细化（实验臂 F）：算法/阈值、只动起点的产品语义、配对读数（行内 −6 ms、行首 +32 ms）与「不默认开启」的结论（2026-12-03）
+- [plans/word-timing-boundaries.md](plans/word-timing-boundaries.md) — 逐字时间的正确顺序：先定行首/行尾、再行内均分、最后微调；把已有工作按三层归位，附边界实测（MAE 0.678 → 0.545，完美边界 0.222）与 P1–P3（2026-12-03）
+- [plans/key-bpm.md](plans/key-bpm.md) — 每首曲的 BPM 与 Camelot 调性（第一版）：自写 FFT/自相关、12 音级 chroma + Krumhansl、缓存接口、20 首真实歌曲读数与已知不准（2026-12-03）
+| [plans/optional-assets.md](plans/optional-assets.md) | 外部组件与权重盘点、全部改为用户自备、设置里的「组件」页、mpv 绿色版分析（M3-22） | 现行 |
+| `plans/audio-workspace.md` | 音频处理工作台：按意图分五区（听感/改造/衔接/看/输出）、入口三处、A/B 分工与 P0–P6 排期（M2-38） |
+| [plans/player-page-and-mini.md](plans/player-page-and-mini.md) | 播放页布局层与桌面歌词 / 小窗：四锚点落地的四刀（M2-05）、桌面歌词收口 / 新建小窗 / 删除三选项对照与推荐顺序（M2-06） | 计划 |
+| [plans/capsule-states.md](plans/capsule-states.md) | 播放胶囊四态的判定：场景 × 形态决策表（2026-11-17 拍板）、esolveCapsuleMode 契约、P0–P3 四刀与验收（M2-19） | 计划 |
+| [plans/motion-continuity.md](plans/motion-continuity.md) | 动画机制对齐：iOS / 鸿蒙四条机制拆解、本仓六条证据、M2-20–M2-25 六刀（遮挡即停 / 按下即反馈 / 速度接手 / 手势进度 / 首帧预取 / 词汇表）、验收协议与待拍板三件 | 计划 |
+| [plans/motion-audit.md](plans/motion-audit.md) | 2026-11-16 全仓动画盘点：稳态干净在哪、三类浪费、P0/P1 清单，以及**第六、七节的三条否证**（阴影分波 / 哑光玻璃 / overscan 160） | 现行 |
+| [plans/motion-baseline.md](plans/motion-baseline.md) | 动效基线口径：生产 50/42ms、ESC 5ms、队列面板 17ms、8 秒窗口 worst 17ms / 约 230fps；换层幕布与 StrictMode 两次教训 | 现行 |
+| [dev-environment.md](dev-environment.md) | 便携开发环境、三条命令、踩过的坑 | 现行 |
+| [packaging.md](packaging.md) | 绿色版打包：构建序列、electron-builder 配置、体积账 | 现行 |
+| [plans/release-readiness.md](plans/release-readiness.md) | 发布就绪评估：距离可发布差什么、开发版 `data` 为什么粘不进打包版（origin 隔离）、覆盖升级的三个伤数据点与修复方案（2026-12-04） | 现行 |
+| [plans/release-contract.md](plans/release-contract.md) | 发布与升级契约：四条不变量（一个数据根/origin/模组目录/覆盖不碰 data）、P0 任务表、R 系列代码规则、六道自动门与人工冒烟清单（2026-12-04 起稿，2026-12-05 全部落地，见 §10） | 现行 |
+| [plans/release-audit-2026-12-08.md](plans/release-audit-2026-12-08.md) | 发布前审计：12-05..12-08 的 38 个提交、修前 3 红/修后 0 红的门禁原始数字、重打的包与冒烟，以及仍未解决的七条（年度盘点帮助页与 e2e、产品名、签名、版本号、UTC 边界、hifi lint 例外） | 现行 |
+| [plans/release-notes-0.1.0.md](plans/release-notes-0.1.0.md) | 0.1.0 发布说明：装机/数据位置、未签名 exe 的 SmartScreen 处理与 SHA-256 校验、覆盖升级、已知限制（无自动更新、无 mpv、北京时间年界） | 现行 |
+| [component-tests.md](component-tests.md) | Playwright 组件回归：组件 218/218；`test/ui` 93 过 + 5 隔离 | 现行 |
+| [client-logging.md](client-logging.md) | 日志规范（`[模块名]` 前缀、脱敏） | 现行 |
+| [chore/known-non-bug-issues.md](chore/known-non-bug-issues.md) | 已知的非 bug 现象（不要当缺陷修） | 现行 |
+| [help/README.md](help/README.md) | 用户帮助正文（纯文字 7 篇 + 索引），M3-10 接进应用内教程页的内容来源 | 现行 |
+| [CODEMAP.md](CODEMAP.md) | 模块图与依赖量级，由 `npm run codemap` 生成 | 生成物 |
+
+## 二、子系统参考（代码还活着）
+
+| 文档 | 内容 | 状态 |
+|---|---|---|
+| [plans/hifi-exclusive-seek.md](plans/hifi-exclusive-seek.md) | 独占输出里的跳转：为什么 seek 会让 WASAPI 独占持续 under-run、为什么「按下进度条先切共享、安静 2.5 s 后自动回原生（连续拖动退避到 5/10/15 s）、暂停与换歌立刻回原生」、复测协议与试过无效的几种做法 | 现行 |
+| [plans/hifi-exclusive-brief.md](plans/hifi-exclusive-brief.md) | **对外说明**：HiFi 独占踩过的坑与失败路子（含测量数据）、当前局限（seek 掉共享、同曲不回）、为什么要影子频谱；给外部专家的背景材料与七问 | 现行 |
+| [plans/hifi-ao-lifecycle-report.md](plans/hifi-ao-lifecycle-report.md) | **对外说明（数据）**：AO 生命周期实验合并报告——30 轮现状、7 种参数矩阵、21 次 seek+重建全表、100 轮验收（94/100、88/100）、40 轮失败归因、AO 日志时间线、设计与验收矩阵、给专家的七问 | 现行 |
+| [plans/hifi-output-lifecycle.md](plans/hifi-output-lifecycle.md) | **施工方案（M3-14）**：把 seek 之后的「谁有权改输出状态」收口——四维状态模型（requested / available / actual mode / fallback reason+scope）、实际输出的证据规则、切歌阶段与代次、`outputRecovery` 有限重试；不做：改 seek 重建核心、动 DoP、重写 mpv 状态机 | 现行 |
+| [plans/hifi-volume.md](plans/hifi-volume.md) | 音量归谁管：端点音量是硬件音量（独占照样衰减）、我们原来的两层叠加为什么导致「进度条在走但没声音」、现在只有一条音量路径、M3-12 P1 的 `hardware/software/none` 能力位与回退规则 | 现行 |
+| [`plans/hifi-baseline.md`](plans/hifi-baseline.md) | 音质基线：当前的独占/共享/回独占行为、音量模型与历次踩坑 |
+| [plans/hifi-badge.md](plans/hifi-badge.md) | HiFi 小牌子：为什么宽度在 31.7–205 px 之间跳、改成「图标 + 定长 token」固定 104×20、token 规则与九种形态盘点、给设计师的八枚 16×16 图标清单与验收 | 现行 |
+| [plans/hifi-output-regression.md](plans/hifi-output-regression.md) | **下一阶段计划（专家评估后）**：指标口径重命名、阶段模型与 under-run 判定表、M3-16 回归矩阵 / M3-17 多格式 / M3-18 真实 DAC / M3-19 DSD / M3-20 bit-perfect / M3-21 Seek→Pause，顺序与预算 | 现行 |
+| [plans/hifi-stream-silence-report.md](plans/hifi-stream-silence-report.md) | **实验报告（程序侧）**：A/B/C/D 四臂对照与两条 soak 的原始读数——设备重开 / 掉共享 / under-run / `keptAlive` / 恢复耗时；结论「`--audio-stream-silence=yes` + 不重建输出必须成对」，残余「刚拖完立刻暂停偶发掉共享」，以及用户自行试播的方法 | 现行 |
+| [plans/hifi-night-verify-report.md](plans/hifi-night-verify-report.md) | **通宵验证报告（程序侧）**：M3-16 回归矩阵七场景 300 次、M3-21 阶段建模与 190 次前后对比、M3-17 六种格式素材、M3-19 DSD/DoP 五项判据、M3-20 bit-perfect 三层验证；含「证明了什么 / 没证明什么」与明天的人工验收清单 | 现行 |
+| [plans/hifi-stream-silence.md](plans/hifi-stream-silence.md) | **实验分支（feat/hifi-stream-silence）**：用 `--audio-stream-silence=yes` 让独占流在 seek / 暂停期间保持运行、seek 后不再 `ao-reload` 拆设备；四组对照数据、四处接线、回退开关 `streamSilence` | 现行 |
+| [plans/play-history.md](plans/play-history.md) | 播放历史：`play_events` / `play_daily` / `local_music` 六列三个分辨率、一次聆听的固化规则、`local_music_tombstones` 墓碑与保留策略 | 已落地（M3-02） |
+| [plans/history-board.md](plans/history-board.md) | 历史看板墙：Bravais 里的「海报 + 门卡墙」，TOP10/30/100 与最近收听都是虚拟专辑（M2-30） | 计划 |
+| [shadow-spectrum-brief.md](plans/shadow-spectrum-brief.md) | **对外专项**：影子频谱的已验证事实、走过的六条弯路、三条候选架构对照、十个待专家回答的问题与复现方法 | 现行 |
+| [karaoke.md](plans/karaoke.md) | K 歌 / 伴奏的交互与流程（未开工） | 计划 |
+| [upstream-watch.md](plans/upstream-watch.md) | 怎么判断上游提交值不值得摘 | 现行 |
+| [wallpaper-mode.md](wallpaper-mode.md) | 壁纸模式：Windows helper 保留、Linux `windowtolayer` 已移除（M1-02） | 现行 |
+| [technical.md](technical.md) | 技术栈、进程边界、播放数据流、构建命令 | 现行 |
+
+## 三、代码内的文档
+
+| 位置 | 内容 |
+|---|---|
+| `src/README.md` | 前端目录地图：入口、播放核、外壳、库、服务、主进程 |
+| `src/components/visualizer/README.md` | 可视化核的契约：入口、tuning、背景、字幕层（**最该先读的代码文档**） |
+| `src/services/automix/README.md` | automix 的完整设计（双 deck、三频段接缝、stem 总线） |
+| `AI-CODE-CONTRACT.md`（仓库根） | 13 条硬规则（含 C-13 禁改区与复发治理）+ 交付模板，所有 agent 每次任务前必读 |
+
+## 四、本次删掉的文档
+
+| 文件 | 为什么删 |
+|---|---|
+| `bodian.md`、`fnmusic-protocol.md`、`kugou-omni-capability-alignment.md`、`qq-music-deployment.md`、`spotify-soloist.md`、`ku-go-api-docs.md` | 对应平台服务已整体删除（O2b/O2e） |
+| `lyric-api.md` | 对外歌词 HTTP 接口已删（Stage/OBS 一起走的） |
+| `ponder-copy.md`、`ponder-plan.md` | 思索系统的文案与建设计划；Ponder 交互教程已决定整体移除（M2-12），只保留设置里的文字框架 |
+| `folium/`（api / contributing / home-tabs / quickstart） | 模组框架已删 |
+| `plans/login-removal.md`、`plans/stage-api.md`、`plans/offline-cleanup.md` | 阶段性计划已完成，结论进了 `plans/history.md` |
+| `plans/offline-only.md` | 离线化的总计划已完成（`check-offline` 归零），实况进了 `plans/history.md` |
+| `plans/next-steps.md` | 并入 `ROADMAP.md` |
+| `plans/scratchpad-removal.md` | M2-11 已合并（`c36f9d3b1`），结论进 `plans/history.md` |
+| `plans/dead-code.md` | 2026-11-14 复扫完成，结论进 `plans/history.md` 与 git 记录 |
+| `plans/perf-plan.md` | 旧口径引用已删的 grid 测试；性能基线改看 `plans/motion-baseline.md` 与 `dev/perf/README.md` |
+| `analysis-service-plan.md`、`automix-memory-optimization.md`、`plans/player-core.md`、`plans/queue-motion-handoff.md` | 计划已完成（或被 MNN 路线取代），结论进 `plans/history.md` 第八节 |
+| `linux-glyph-cache-fd-leak.md` | 已修复的 bug 记录，结论进 `plans/history.md` 第八节 |
+| `local-library-management.md` | 主语是已删除的 Grid3D / 列表页；用户向说明将另起新文 |
+| `lite/README.md` | 早期 M0 阶段的 README，已并入根 `README.md` |
+| `chore/legacy-view-deprecation.md`、`desktop/macos-app-damaged.md`、`library-suites.md` | 描述已删的网格/终端两套库界面、macOS 署名问题、三套 suite 架构 |
+
+## 五、维护规则
+
+1. 新增子系统文档放 `docs/` 根；一次性计划放 `docs/plans/`。
+2. 计划做完就把「结果」写进 `plans/history.md`，原计划文件删掉，别让它变成过期文档。
+3. 改了磁盘布局或索引，只改 `plans/asset-storage.md` 一处，别的文档引用它。
+4. `docs/` 里出现「Navidrome / 网易云 / 模组 / Stage / 同步」这些词时，基本说明这份文档过期了。

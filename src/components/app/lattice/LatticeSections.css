@@ -1,0 +1,479 @@
+/* The explore wall by section: a section's heading drawn as a tile of the wall (LatticeHeading),
+   and the control that names the section the window stands in and lists them all
+   (LatticeSectionFinder). Under .lattice-root, whose colours these take (Lattice.css). */
+
+/* A heading is a tile like a poster, with no picture: a flat field in the posters' own ground. */
+.lattice-heading {
+    position: absolute;
+    overflow: hidden;
+    color: var(--lattice-poster-ink);
+    background-color: var(--lattice-poster-background);
+    contain: layout paint;
+}
+
+/* Lights out covers a heading as it covers a poster that is not playing (.lattice-poster-lights-out). */
+.lattice-heading::after {
+    content: '';
+    position: absolute;
+    inset: 0;
+    z-index: 5;
+    pointer-events: none;
+    background: #000;
+    opacity: 0;
+    transition: opacity 260ms ease;
+}
+
+.lattice-root.is-lights-out .lattice-heading::after { opacity: 0.82; }
+
+/* The section's number is a poster's badge as it is; the part of a section that takes several
+   lots is one more, in the other corner. (Two classes: Lattice.css, which places a badge, is
+   loaded after this file.) */
+.lattice-poster-badge.lattice-heading-part {
+    right: 14px;
+    left: auto;
+}
+
+.lattice-heading-copy {
+    position: absolute;
+    right: 17px;
+    bottom: 17px;
+    left: 17px;
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+}
+
+/* The posters' title face (.lattice-poster-copy strong). A heading with a text slot sets its
+   name on one line beside the count and the buttons, so the face is smaller than a bare one. */
+.lattice-heading-copy strong {
+    overflow: hidden;
+    margin-block: -0.14em;
+    padding-block: 0.14em;
+    font-size: clamp(28px, 2.4vw, 44px);
+    line-height: 1;
+    letter-spacing: -0.04em;
+    text-wrap: balance;
+    display: -webkit-box;
+    -webkit-line-clamp: 2;
+    -webkit-box-orient: vertical;
+}
+
+.lattice-heading.has-note .lattice-heading-copy strong {
+    flex: 0 1 auto;
+    min-width: 0;
+    max-width: 100%;
+    font-size: clamp(26px, 2.3vw, 42px);
+    line-height: 1.05;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    display: block;
+    -webkit-line-clamp: unset;
+}
+
+/* A settled preview holds two lines at most (LatticeTitle), so nothing is left for the clamp. */
+.lattice-heading-copy strong[data-title-settled] {
+    display: block;
+    -webkit-line-clamp: unset;
+}
+
+.lattice-heading-copy small {
+    overflow: hidden;
+    font-size: 15px;
+    font-weight: 650;
+    opacity: 0.78;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+/* A section without a heading: its number and its line are set larger. */
+.lattice-heading.is-untitled .lattice-poster-badge:not(.lattice-heading-part) {
+    padding: 8px 12px;
+    font-size: 22px;
+}
+
+/* A heading wears the first cover of what stands under it (PosterWall hands it in): the picture
+   tells a section apart before its words are read. Without a cover the flat field above stands. */
+.lattice-heading-art {
+    position: absolute;
+    inset: 0;
+    z-index: 0;
+    background-position: center;
+    background-size: cover;
+    pointer-events: none;
+}
+
+/* 封面上的暗色只从下往上长：文章的整块（卡片下面七成，也就是分割线以下）落在浓暗里，分割线
+   以上再淡出去，让封面露出来。以前是从左往右铺一层亮主题色，浮在亮封面上时文章根本读不清；
+   底部那一点主题色也去掉了——封面本身才是这张卡的颜色，暗色只是把它压下去。 */
+.lattice-heading.has-art::before {
+    content: '';
+    position: absolute;
+    inset: 0;
+    z-index: 1;
+    pointer-events: none;
+    /* 四条等距的点：底边 75%、半高 50%、七成 25%、顶边 0。分割线在距顶 30%，落在这条线上大约
+       两成出头的暗里，所以线上下连续，不会出现一条色差。 */
+    background: linear-gradient(0deg,
+        rgb(0 0 0 / 75%) 0%,
+        rgb(0 0 0 / 50%) 50%,
+        rgb(0 0 0 / 25%) 70%,
+        rgb(0 0 0 / 0%) 100%);
+}
+
+.lattice-heading.has-art {
+    color: #fff;
+}
+
+/* The copy sits above the cover, below lights out (z-index 5 on the ::after). */
+.lattice-heading-copy {
+    z-index: 2;
+}
+
+/* 标题卡的上面三成：名字、有几个、三个按钮排在同一行、竖直居中，底下一道横线把它和下面的
+   文字槽位分开。三成是固定的，不跟着内容放大缩小，所以每张卡片上横线的位置都一样。文字多了
+   名字先让位，按钮永远在右端。 */
+.lattice-heading.has-note .lattice-heading-copy {
+    inset: 0 17px auto;
+    height: 30%;
+    margin: 0;
+    /* 名字那一条贴着横线站（留在 30% 这条带的下沿），上面空出来的部分交给封面。 */
+    padding: 0 0 10px;
+    flex-direction: row;
+    flex-wrap: nowrap;
+    gap: 12px;
+    align-items: flex-end;
+    justify-content: flex-start;
+}
+
+.lattice-heading.has-note .lattice-heading-copy::after {
+    content: '';
+    position: absolute;
+    right: 0;
+    bottom: 0;
+    left: 0;
+    height: 1px;
+    background: rgb(255 255 255 / 16%);
+}
+
+.lattice-heading-line {
+    display: flex;
+    flex: 0 1 auto;
+    flex-wrap: nowrap;
+    gap: 10px;
+    align-items: baseline;
+    min-width: 0;
+}
+
+.lattice-heading-line small {
+    flex: 0 0 auto;
+    font-size: 15px;
+    letter-spacing: 0.01em;
+    opacity: 0.72;
+    white-space: nowrap;
+}
+
+/* 文字槽位从横线下面一直用到卡片底边（标题第二行后两个槽位，4x2 单位）：今日推荐在这里印
+   AI 写的小作文，别的歌单印这段歌单怎么抽出来的。不滚动（墙上的滚轮属于墙），排不下就从
+   底部淡出，切不到半行。 */
+.lattice-heading-text {
+    position: absolute;
+    inset: 30% 0 0;
+    z-index: 2;
+    display: flex;
+    flex-direction: column;
+    justify-content: flex-start;
+    gap: 7px;
+    /* 离横线一小段、离左右与底边各一段，其余全部交给字：卡片上不留用不上的白。 */
+    padding: 12px 18px 0;
+    overflow: hidden;
+    font-size: 17px;
+    line-height: 1.5;
+    letter-spacing: 0.004em;
+    opacity: 0.9;
+    /* 排不下的最后一行在卡片底边淡出去：卡片是一条硬边，字被它齐齐切断看着像渲染坏了。 */
+    mask-image: linear-gradient(180deg, #000 calc(100% - 34px), transparent 100%);
+    -webkit-mask-image: linear-gradient(180deg, #000 calc(100% - 34px), transparent 100%);
+}
+
+.lattice-heading-text > span {
+    display: block;
+}
+
+/* 段落首行缩进两个汉字；拉丁字母语言不缩进（那边靠段间距分段）。 */
+:where(:root:lang(zh), :root:lang(ja), :root:lang(ko)) .lattice-heading-text > span {
+    text-indent: 2em;
+}
+
+/* The section's three questions, beside its name: play it, list it, explain it. */
+.lattice-heading-actions {
+    display: flex;
+    flex: 0 0 auto;
+    flex-wrap: nowrap;
+    gap: 8px;
+    align-items: center;
+    margin-top: 0;
+}
+
+/* On a heading with a text slot the buttons stand at the right end of the first row. */
+.lattice-heading.has-note .lattice-heading-actions {
+    margin-left: auto;
+}
+
+.lattice-heading-action {
+    /* The CSS tooltip ([data-tip]::after) anchors to the nearest positioned ancestor; without
+       this the icon's bubble floated over the next card instead of above the button. */
+    position: relative;
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    height: 34px;
+    padding: 0 16px;
+    border: 1px solid rgb(255 255 255 / 20%);
+    border-radius: 999px;
+    background: rgb(0 0 0 / 30%);
+    -webkit-backdrop-filter: blur(8px);
+    backdrop-filter: blur(8px);
+    color: inherit;
+    font: inherit;
+    font-size: 12.5px;
+    font-weight: 650;
+    letter-spacing: 0.01em;
+    cursor: pointer;
+    transition: background-color 160ms ease;
+}
+
+.lattice-heading-action:hover {
+    background: rgb(0 0 0 / 46%);
+    border-color: rgb(255 255 255 / 34%);
+}
+
+.lattice-heading-action--icon {
+    padding: 0 10px;
+}
+
+.lattice-heading.is-untitled .lattice-heading-copy small {
+    font-size: clamp(22px, 2vw, 36px);
+    line-height: 1.05;
+    letter-spacing: -0.03em;
+    opacity: 0.9;
+    white-space: normal;
+}
+
+/* The pill that names the section the window stands in: beside the explore wall's "refresh", in
+   the shape of the way back (.lattice-back), as wide as its words. (Two classes throughout:
+   Lattice.css, which shapes .lattice-back, is loaded after this file.) */
+.lattice-back.lattice-sections-pill {
+    left: 120px;
+    display: flex;
+    width: auto;
+    max-width: min(46vw, 420px);
+    gap: 6px;
+    align-items: center;
+    padding: 0 12px 0 16px;
+    font-size: 13px;
+    font-weight: 650;
+    font-variant-numeric: tabular-nums;
+    cursor: pointer;
+}
+
+.lattice-back.lattice-sections-pill:hover { transform: scale(1.02); }
+.lattice-back.lattice-sections-pill:active { transform: scale(0.98); }
+
+.lattice-sections-name {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+.lattice-sections-pill svg {
+    flex: 0 0 auto;
+    opacity: 0.7;
+    transition: rotate 200ms ease;
+}
+
+.lattice-sections-pill[aria-expanded='true'] svg { rotate: 180deg; }
+
+/* The list of all sections, under the pill. Square, as everything of the wall but its round buttons. */
+.lattice-sections-list {
+    position: absolute;
+    top: calc(68px + var(--window-buttons-drop, 0px));
+    left: 120px;
+    z-index: 6;
+    display: flex;
+    flex-direction: column;
+    width: min(340px, calc(100vw - 144px));
+    max-height: min(62vh, 520px);
+    overflow-y: auto;
+    padding: 6px 0;
+    color: var(--lattice-poster-ink);
+    background: color-mix(in srgb, var(--lattice-poster-background) 92%, transparent);
+    box-shadow: 0 18px 48px rgb(0 0 0 / 36%);
+    backdrop-filter: blur(14px);
+}
+
+.lattice-sections-list button {
+    display: flex;
+    flex: 0 0 auto;
+    gap: 12px;
+    align-items: baseline;
+    padding: 9px 16px;
+    border: 0;
+    color: inherit;
+    font-size: 14px;
+    font-weight: 600;
+    text-align: left;
+    background: none;
+    cursor: pointer;
+}
+
+.lattice-sections-list button span:first-child {
+    flex: 0 0 auto;
+    font-size: 11px;
+    font-weight: 800;
+    font-variant-numeric: tabular-nums;
+    letter-spacing: 0.12em;
+    opacity: 0.55;
+}
+
+.lattice-sections-list button span:last-child {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+.lattice-sections-list button:hover,
+.lattice-sections-list button:focus-visible {
+    outline: none;
+    background: color-mix(in srgb, var(--lattice-poster-ink) 10%, transparent);
+}
+
+.lattice-sections-list button.is-current { color: var(--text-accent, var(--lattice-poster-ink)); }
+
+/* The smart playlist page's two menus: the playlist, then the section of it the window stands in.
+   One row after 播放这批, which ends at 120px; the row is a little lower than the queue wall's
+   buttons because at 20px the pill ran under the window's own title bar strip. */
+.lattice-smart-pills {
+    position: absolute;
+    z-index: 40;
+    top: calc(36px + var(--window-buttons-drop, 0px));
+    left: 168px;
+    display: flex;
+    gap: 8px;
+    align-items: center;
+}
+
+/* A pill and the list it opens are one thing: the list hangs from the pill, not from the row. */
+.lattice-pill-group {
+    position: relative;
+    display: flex;
+    align-items: center;
+}
+
+/* The page still offsets a standalone .lattice-back to clear the window buttons; a pill
+   inside a group is placed by the flex row instead, so this has to beat that rule. */
+.lattice-queue-root .lattice-smart-pills .lattice-pill-group > .lattice-back.lattice-sections-pill {
+    position: relative;
+    top: auto;
+    left: auto;
+}
+
+.lattice-smart-pills .lattice-sections-list {
+    top: calc(100% + 10px);
+    left: 0;
+}
+
+/* Glass (useGlassSurface): the page's buttons stand over posters, where an opaque field reads as
+   a hole in the wall. When the surface is off the flat background of .lattice-back stays. */
+.lattice-back.has-glass {
+    border: 1px solid rgb(255 255 255 / 14%);
+    box-shadow: 0 12px 34px rgb(0 0 0 / 30%), inset 0 1px 0 rgb(255 255 255 / 20%);
+}
+
+.lattice-root.is-daylight .lattice-back.has-glass {
+    border-color: rgb(0 0 0 / 12%);
+    box-shadow: 0 12px 34px rgb(0 0 0 / 12%), inset 0 1px 0 rgb(255 255 255 / 55%);
+}
+
+/* 玻璃在墙里常常被判 off（祖先有 transform），那时列表既没有底也没有模糊，
+   字就压在专辑封面上 —— 给一个和玻璃同色的实底兜底。 */
+.lattice-sections-list:not(.has-glass) {
+    background: rgb(18 16 20 / 94%);
+    backdrop-filter: blur(20px) saturate(1.15);
+}
+
+.lattice-sections-list.has-glass {
+    border: 1px solid rgb(255 255 255 / 12%);
+    background: transparent;
+    /* The glass tint alone is ~40% opaque: over a bright cover the labels went dim, so a
+       further scrim sits inside the same surface and keeps the blur visible around it. */
+    box-shadow: 0 28px 64px rgb(0 0 0 / 44%), inset 0 1px 0 rgb(255 255 255 / 14%),
+        inset 0 0 0 100px rgb(10 9 12 / 34%);
+    backdrop-filter: none;
+}
+
+.lattice-root.is-daylight .lattice-sections-list.has-glass {
+    border-color: rgb(0 0 0 / 12%);
+    box-shadow: 0 28px 64px rgb(0 0 0 / 18%), inset 0 1px 0 rgb(255 255 255 / 60%),
+        inset 0 0 0 100px rgb(255 255 255 / 26%);
+}
+
+.lattice-playlist-list { width: min(380px, calc(100vw - 192px)); }
+
+/* A playlist is a name and a promise: two lines, the second one quiet. */
+.lattice-playlist-copy {
+    display: flex;
+    flex-direction: column;
+    gap: 3px;
+    min-width: 0;
+}
+
+.lattice-sections-list button .lattice-playlist-copy strong {
+    font-size: 14px;
+    font-weight: 650;
+    letter-spacing: 0;
+}
+
+.lattice-sections-list button .lattice-playlist-copy small {
+    font-size: 11.5px;
+    font-weight: 500;
+    line-height: 1.35;
+    white-space: normal;
+    opacity: 0.55;
+}
+
+.lattice-playlist-list button[aria-checked='true'] .lattice-playlist-copy strong {
+    color: var(--text-accent, var(--lattice-poster-ink));
+}
+
+.lattice-playlist-list button[aria-checked='true'] .lattice-playlist-copy small { opacity: 0.72; }
+
+:root[data-reduce-motion~='lattice'] .lattice-heading::after,
+:root[data-reduce-motion~='lattice'] .lattice-sections-pill svg { transition: none; }
+
+@media (max-width: 640px) {
+    .lattice-back.lattice-sections-pill {
+        left: 112px;
+        max-width: calc(100vw - 128px);
+    }
+
+    .lattice-sections-list {
+        top: calc(62px + var(--window-buttons-drop, 0px));
+        left: 16px;
+        width: calc(100vw - 32px);
+    }
+
+    .lattice-back.lattice-playlist-pill { left: 160px; }
+
+    .lattice-smart-pills {
+        top: calc(30px + var(--window-buttons-drop, 0px));
+        left: 112px;
+        gap: 6px;
+    }
+
+    .lattice-smart-pills .lattice-sections-list {
+        top: calc(100% + 8px);
+        left: 0;
+        width: calc(100vw - 32px);
+    }
+}

@@ -1,0 +1,55 @@
+/*
+ * 搜索框的统一外观。
+ *
+ * 三个地方各写一份风格，之前已经长歪了（缝里的搜索、队列岛上的搜索、远端队列的搜索）。
+ * 这里给一支共用 token，三处只声明「我是搜索框」，其余交给下面这几条。
+ *
+ * 注意：只统一「搜索」，不要碰当前页的过滤位（`.bravais-seam-filter-field`）——
+ * 那个按设计是一道下划线，不是带框的输入框。
+ */
+
+:root {
+    --rb-search-radius: 16px;
+    --rb-search-border: color-mix(in srgb, currentColor 18%, transparent);
+    --rb-search-border-focus: color-mix(in srgb, var(--text-accent, currentColor) 60%, transparent);
+    --rb-search-fill: color-mix(in srgb, currentColor 7%, transparent);
+    --rb-search-fill-focus: color-mix(in srgb, currentColor 10%, transparent);
+    --rb-search-blur: blur(16px) saturate(1.1);
+}
+
+/* 缝里的搜索（BravaisSeamSearch）：标题栏下面的那条，横竖两个版式共用。 */
+.bravais-search-form {
+    width: 100%;
+    border: 1px solid var(--rb-search-border);
+    border-radius: var(--rb-search-radius);
+    background: var(--rb-search-fill);
+    backdrop-filter: var(--rb-search-blur);
+    transition: border-color 180ms ease, background-color 180ms ease;
+}
+
+.bravais-search-form:focus-within {
+    border-color: var(--rb-search-border-focus);
+    background: var(--rb-search-fill-focus);
+}
+
+/* 远端队列（Navidrome）的搜索框。 */
+.remote-queue-search {
+    border: 1px solid var(--rb-search-border);
+    border-radius: var(--rb-search-radius);
+    background: var(--rb-search-fill);
+    backdrop-filter: var(--rb-search-blur);
+    transition: border-color 180ms ease, background-color 180ms ease;
+}
+
+.remote-queue-search:focus-within {
+    border-color: var(--rb-search-border-focus);
+    background: var(--rb-search-fill-focus);
+}
+
+/* 输入框自己不画框，描边和底色都在外壳上，避免两层边框叠出脏边。 */
+.bravais-search-form input,
+.remote-queue-search input {
+    border: 0;
+    background: transparent;
+    outline: none;
+}

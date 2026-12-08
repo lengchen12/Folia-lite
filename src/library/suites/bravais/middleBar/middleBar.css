@@ -1,0 +1,2462 @@
+/* src/library/suites/bravais/middleBar/middleBar.css
+ *
+ * 中间控制栏的全部样式。业务逻辑一律在 .tsx 里，这里只有几何与状态外观。
+ *
+ * 禁改区：书脊（窄条）底部渐变出过一次事故（mask 被搬到会被 overflow 裁掉的层，渐变失效）。
+ * 动 .mb-root.mb-spine / .mb-spine__cover / .mb-spine__scrim 的 mask 与高度之前，先读
+ * docs/seam-narrow-bar.md 与 AGENTS.md「禁改区」。
+ *
+ * 两个版式共用一套 token：
+ *   .mb-panel  竖版 380 × 900（宽度由 seam 给，内部按 100% 走）
+ *   .mb-bar    横板 1200 × 380（两格高）
+ *
+ * 只有一个尺寸变量 `--mb-dial`，节点半径、圆心直径都按 340 的 viewBox 等比推：
+ *   --mb-r    = dial * 107 / 340   （四向节点落点）
+ *   --mb-hub  = dial *  84 / 340   （圆心按钮直径，视觉上略大于 r=42 的标称值）
+ *
+ * 明暗两套主题都由祖先的 .is-daylight 切换，颜色全部走 --mb-* token，没有写死的白/黑。
+ * 换肤只需要覆盖 4 个颜色：--mb-accent / --mb-accent-deep / --mb-arc / --mb-glass。
+ * 落地时 --mb-accent 必须接封面面积色（见 TODO 的 A、C 两组），不要再写死紫色。
+ */
+
+.mb-root,
+.mb-spine {
+    /* 明暗主题：纸色/表面色跟墙面自己的 --bravais-seam-* 走，
+       亮色模式只认祖先的 .is-daylight —— 仓库里日光切换用的就是这一个类名。 */
+    /* 注意：--bravais-seam-surface 在真实主题里是**一整段 linear-gradient**，不是颜色。
+       任何 color-mix(... var(--mb-surface) ...) 都会因为「不是颜色」而整条声明失效——
+       这正是遮罩看起来完全没生效的原因。压暗/玻璃一律用下面这支不透明的实色。 */
+    --mb-surface: var(--bravais-seam-surface, var(--bravais-seam-paper, #0c0a16));
+    --mb-scrim: var(--bg-color, #0c0a16);
+    --mb-ink: var(--text-primary, #f2eced);
+    --mb-ink-soft: color-mix(in srgb, var(--mb-ink) 56%, transparent);
+    --mb-ink-faint: color-mix(in srgb, var(--mb-ink) 26%, transparent);
+    --mb-hairline: color-mix(in srgb, var(--mb-ink) 12%, transparent);
+    --mb-fade: var(--mb-scrim);
+    --mb-glass: color-mix(in srgb, var(--mb-scrim) 62%, transparent);
+    /* 强调色来自当前专辑封面（useCoverTheme 写 --mb-accent-dark / -light），
+       取不到才退回这支紫：仓库里没有第二个地方该硬编码高亮色。 */
+    --mb-accent: var(--mb-accent-dark, #a78bfa);
+    --mb-accent-deep: var(--mb-accent-dark-deep, #7c5cf0);
+    --mb-arc: var(--mb-arc-dark, #a99cff);
+    /* 文字压在封面上的光晕：暗色往下压暗，亮色往下洗白（见 .is-daylight）。 */
+    --mb-hero-halo: rgba(6, 4, 14, 0.92);
+
+    position: relative;
+    box-sizing: border-box;
+    color: var(--mb-ink);
+    font-family: 'Inter', var(--font-sans, system-ui), sans-serif;
+    -webkit-font-smoothing: antialiased;
+}
+
+/* 亮色（日光）：同一张脸，纸变白、墨变黑、封面上那层改成洗白 */
+.is-daylight .mb-root {
+    --mb-hero-halo: rgba(255, 255, 255, 0.92);
+    --mb-accent: var(--mb-accent-light, #7c5cf0);
+    --mb-accent-deep: var(--mb-accent-light-deep, #6d4ae0);
+    --mb-arc: var(--mb-arc-light, #6f5ae0);
+}
+
+.mb-root *,
+.mb-root *::before,
+.mb-root *::after {
+    box-sizing: border-box;
+}
+
+/* 用 :where() 把特异性压到 (0,1,0)：否则下面每个组件写的 background / border
+   都会被这条重置按 (0,1,1) 吃掉（圆心按钮、导航高亮、胶囊全中过这一枪）。 */
+.mb-root :where(button) {
+    margin: 0;
+    padding: 0;
+    border: 0;
+    background: none;
+    color: inherit;
+    font: inherit;
+    cursor: pointer;
+    -webkit-tap-highlight-color: transparent;
+}
+
+.mb-root :where(button):focus-visible {
+    outline: 1px solid color-mix(in srgb, var(--mb-accent) 70%, transparent);
+    outline-offset: 3px;
+}
+
+/* ───────────────────────────── 竖版 ───────────────────────────── */
+
+.mb-panel {
+    display: flex;
+    flex-direction: column;
+    width: 100%;
+    height: 100%;
+    padding: 0 34px 26px;
+    background: var(--mb-glass);
+    /* 拖窗口时把重排/重绘关在这一块里：外面的卡片墙不必跟着重算，
+       封面蒙版也不必按整窗尺寸重新栅格化（缩放闪烁的主要来源）。 */
+    contain: layout paint style;
+}
+
+/* 问候区：封面在上半部完整，往下彻底透明（不垫任何不透明色） */
+.mb-hero {
+    position: relative;
+    overflow: hidden;
+}
+
+.mb-hero--panel {
+    flex: 0 0 348px;
+    height: 348px;
+    margin: 0 -34px;
+    border-radius: 18px 18px 0 0;
+}
+
+.mb-hero__cover {
+    position: absolute;
+    inset: 0;
+    width: 100%;
+    height: 100%;
+    object-fit: cover;
+    user-select: none;
+    /* 不要 translateZ / will-change：带蒙版的元素每次被提成独立合成层再改尺寸就会闪一下。 */
+}
+
+.mb-hero--panel .mb-hero__cover {
+    object-position: 82% 16%;
+    transform: scale(1.34);
+    transform-origin: 79% 18%;
+    /* 蒙版尺寸写死成 100% 100% + 不重复：分数像素宽度下浏览器不会去猜平铺。 */
+    -webkit-mask-size: 100% 100%;
+    -webkit-mask-repeat: no-repeat;
+    mask-size: 100% 100%;
+    mask-repeat: no-repeat;
+    -webkit-mask-image: linear-gradient(
+        180deg,
+        #000 0%,
+        #000 18%,
+        rgba(0, 0, 0, 0.94) 30%,
+        rgba(0, 0, 0, 0.72) 44%,
+        rgba(0, 0, 0, 0.42) 58%,
+        rgba(0, 0, 0, 0.16) 70%,
+        transparent 82%
+    );
+    mask-image: linear-gradient(
+        180deg,
+        #000 0%,
+        #000 18%,
+        rgba(0, 0, 0, 0.94) 30%,
+        rgba(0, 0, 0, 0.72) 44%,
+        rgba(0, 0, 0, 0.42) 58%,
+        rgba(0, 0, 0, 0.16) 70%,
+        transparent 82%
+    );
+}
+
+.mb-hero__scrim {
+    position: absolute;
+    inset: 0;
+    pointer-events: none;
+}
+
+/* 竖版不遮：文字压在封面的胸肩部，靠蒙版本身变暗 */
+.mb-hero--panel .mb-hero__scrim {
+    display: none;
+}
+
+/* 亮色下必须有这层洗白：深色字要压得住封面，最后一档用表面色才不会露出接缝 */
+.is-daylight .mb-hero--panel .mb-hero__scrim {
+    display: block;
+    /* 亮色下不要收成一块实白：最后两档退回透明，让面板自己的半透明底（和它背后的墙）
+       透上来，否则底部会有一条纯白带，像是贴了一张纸。 */
+    background: linear-gradient(
+        180deg,
+        transparent 0%,
+        rgba(255, 255, 255, 0.16) 30%,
+        color-mix(in srgb, var(--mb-fade) 58%, transparent) 44%,
+        color-mix(in srgb, var(--mb-fade) 84%, transparent) 55%,
+        color-mix(in srgb, var(--mb-fade) 36%, transparent) 64%,
+        transparent 74%
+    );
+}
+
+.mb-hero__spark {
+    position: absolute;
+    top: 34px;
+    right: 34px;
+    z-index: 2;
+    color: color-mix(in srgb, var(--mb-arc) 70%, white);
+    filter: drop-shadow(0 0 9px color-mix(in srgb, var(--mb-accent) 70%, transparent));
+}
+
+.mb-hero__inner {
+    position: relative;
+    z-index: 1;
+    display: flex;
+    flex-direction: column;
+    height: 100%;
+    padding: 176px 34px 0;
+}
+
+.mb-hero--bar .mb-hero__inner {
+    padding: 118px 28px 0 34px;
+}
+
+.mb-hero__greet {
+    margin: 0;
+    font-size: 41px;
+    font-weight: 600;
+    letter-spacing: 0.05em;
+    line-height: 1.1;
+    text-shadow: 0 3px 30px var(--mb-hero-halo), 0 1px 3px var(--mb-hero-halo);
+}
+
+.mb-hero--bar .mb-hero__greet {
+    font-size: 40px;
+}
+
+.mb-hero__arc {
+    display: block;
+    width: 3.3em;
+    margin: 6px 0 0;
+    color: var(--mb-arc);
+    opacity: 0.92;
+}
+
+.mb-hero--bar .mb-hero__arc {
+    width: 3.2em;
+}
+
+.mb-hero__arc svg {
+    display: block;
+    width: 100%;
+    height: auto;
+}
+
+.mb-hero__quote {
+    position: relative;
+    /* 9px 不是随手写的：这是 4 行引文还塞得进 hero 的上限 */
+    margin: 9px 0 0;
+    max-width: min(236px, 100%);
+    color: color-mix(in srgb, var(--mb-ink) 76%, transparent);
+    font-size: 12.8px;
+    line-height: 1.78;
+    letter-spacing: 0.05em;
+    /* 数据里带 \n，必须 pre-line，否则换行会被折叠成空格 */
+    white-space: pre-line;
+    text-shadow: 0 2px 20px var(--mb-hero-halo);
+}
+
+.mb-hero--bar .mb-hero__quote {
+    max-width: min(292px, 100%);
+    font-size: 12.6px;
+}
+
+.mb-hero__mark {
+    font-family: Georgia, 'Songti SC', serif;
+    color: var(--mb-ink-faint);
+}
+
+.mb-hero__mark--open {
+    position: absolute;
+    left: -14px;
+    top: 2px;
+    font-size: 26px;
+    line-height: 1;
+}
+
+.mb-hero__mark--close {
+    font-size: 26px;
+    line-height: 0;
+    vertical-align: -2px;
+    margin-left: 2px;
+}
+
+/* ── 分隔：菱形星 + 极细线 ── */
+.mb-sep {
+    display: flex;
+    flex: 0 0 auto;
+    flex-direction: column;
+    align-items: center;
+    gap: 9px;
+    margin: 12px 0 0;
+    color: color-mix(in srgb, var(--mb-ink) 80%, transparent);
+}
+
+.mb-sep__spark {
+    display: flex;
+    opacity: 0.85;
+    filter: drop-shadow(0 0 8px color-mix(in srgb, var(--mb-accent) 55%, transparent));
+}
+
+.mb-sep__line {
+    display: block;
+    width: 100%;
+    max-width: 312px;
+    color: color-mix(in srgb, var(--mb-ink) 42%, transparent);
+}
+
+.mb-sep__line svg {
+    display: block;
+    width: 100%;
+    height: 1px;
+}
+
+/* ── 控制盘 ── */
+.mb-dial-slot {
+    display: flex;
+    flex: 1 1 auto;
+    align-items: center;
+    justify-content: center;
+    min-height: 0;
+}
+
+.mb-dial {
+    /* 宽高只由 --mb-dial 定，其余按 340 的 viewBox 等比派生。
+       真正的宽度取 min(上限, 槽宽, 槽高)：拖窗口把面板压矮时圆盘跟着缩，
+       不会出现「面板矮了、圆盘还顶着、下面被裁」的情况。 */
+    --mb-dial: 236px;
+    --mb-r: calc(var(--mb-dial) * 175 / 340);
+    --mb-hub: calc(var(--mb-dial) * 84 / 340);
+    --mb-node: calc(var(--mb-dial) * 100 / 340); /* 1.75×：图标与 hover 圆一起放大 */
+
+    position: relative;
+    width: var(--mb-dial);
+    height: var(--mb-dial);
+    flex: 0 0 auto;
+    border-radius: 50%;
+}
+
+/* 底盘单独一层：外圆要和三个盘内切，就必须比 340 的盒子更大（206/170 ≈ 121%）。
+   放在 ::before 上，圆盘本身仍然占 340 的布局，不影响排版。 */
+.mb-dial::before {
+    content: '';
+    position: absolute;
+    left: 50%;
+    top: 50%;
+    width: calc(var(--mb-dial) * 206 / 170);
+    height: calc(var(--mb-dial) * 206 / 170);
+    translate: -50% -50%;
+    border-radius: 50%;
+    border: 1px solid var(--mb-hairline);
+    background:
+        radial-gradient(
+            circle at 50% 46%,
+            color-mix(in srgb, var(--mb-accent) 16%, transparent),
+            color-mix(in srgb, var(--mb-ink) 3%, transparent) 62%,
+            transparent 74%
+        );
+    box-shadow: inset 0 0 60px rgba(140, 120, 255, 0.1);
+    pointer-events: none;
+}
+
+/* 圆盘被槽压小时（窗口变矮），节点里塞不下图标 + 文字，只留图标。
+   容器查询量的是圆盘自己，inline-size 不会影响它的高度。 */
+.mb-dial {
+    container-type: inline-size;
+}
+
+@container (max-width: 196px) {
+    .mb-dial__label {
+        display: none;
+    }
+}
+
+.mb-dial--sm {
+    --mb-dial: 208px;
+    --mb-node: calc(var(--mb-dial) * 80 / 240);
+}
+
+.mb-dial__ring {
+    position: absolute;
+    inset: 0;
+    width: 100%;
+    height: 100%;
+    color: var(--mb-ink);
+}
+
+.mb-dial__arc-wrap {
+    position: absolute;
+    inset: 0;
+    display: block;
+    transform: rotate(var(--mb-deg, 0deg));
+    transition: transform 0.28s ease;
+    color: var(--mb-arc);
+    filter: drop-shadow(0 0 10px color-mix(in srgb, var(--mb-accent) 60%, transparent));
+}
+
+.mb-dial__arc {
+    width: 100%;
+    height: 100%;
+    display: block;
+}
+
+.mb-dial__node {
+    position: absolute;
+    padding: 0;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    padding: 0;
+    gap: 2px;
+    width: var(--mb-node);
+    height: var(--mb-node);
+    border-radius: 50%;
+    color: var(--mb-ink-soft);
+    /* 居中就靠这一条 translate；位置由 .mb-dial__node--top/--right/--left 的
+     * left/top（= 50% ± r）决定。绝不要再在 transform 里写 translate(-50%,-50%)，
+     * 两套叠加会让三个节点整体偏半个节点宽。 */
+    translate: -50% -50%;
+    transition: color 0.2s ease, scale 0.2s ease, background-color 0.2s ease, text-shadow 0.2s ease;
+}
+
+.mb-dial__label {
+    font-size: 10.5px;
+    letter-spacing: 0.16em;
+    white-space: nowrap;
+}
+
+.mb-dial--sm .mb-dial__label {
+    font-size: 9px;
+    letter-spacing: 0.1em;
+}
+
+.mb-dial__node:hover {
+    scale: 1.07;
+    color: var(--mb-ink);
+    background: color-mix(in srgb, var(--mb-ink) 7%, transparent);
+}
+
+.mb-dial__node.is-active {
+    color: var(--mb-ink);
+    text-shadow: 0 0 12px color-mix(in srgb, var(--mb-accent) 80%, transparent);
+}
+
+.mb-dial__node.is-active .mb-dial__icon {
+    color: color-mix(in srgb, var(--mb-arc) 80%, white);
+    filter: drop-shadow(0 0 8px color-mix(in srgb, var(--mb-accent) 85%, transparent));
+}
+
+.mb-dial__hub {
+    position: absolute;
+    left: 50%;
+    top: 50%;
+    display: grid;
+    place-items: center;
+    width: var(--mb-hub);
+    height: var(--mb-hub);
+    translate: -50% -50%;
+    border-radius: 50%;
+    color: #fff;
+    background:
+        radial-gradient(
+            circle at 50% 36%,
+            color-mix(in srgb, var(--mb-accent) 62%, #5b45c8),
+            color-mix(in srgb, var(--mb-accent-deep) 52%, #1b1740)
+        );
+    border: 1px solid color-mix(in srgb, var(--mb-accent) 55%, transparent);
+    box-shadow:
+        0 0 22px color-mix(in srgb, var(--mb-accent) 45%, transparent),
+        inset 0 0 18px color-mix(in srgb, var(--mb-ink) 14%, transparent);
+    transition: scale 0.2s ease, box-shadow 0.2s ease;
+}
+
+.mb-dial__hub svg {
+    /* lucide 的三角在视觉上偏左，补 2px 才像居中 */
+    margin-left: 2px;
+}
+
+.mb-dial__hub:hover {
+    scale: 1.06;
+    box-shadow:
+        0 0 30px color-mix(in srgb, var(--mb-accent) 65%, transparent),
+        inset 0 0 20px color-mix(in srgb, var(--mb-ink) 20%, transparent);
+}
+
+/* ── 四个容器 ─────────────────────────────────────────────────────
+ * 竖版竖着排、横板横着排，但每一块的身份是一样的：
+ *   c1 问候（封面 / 遮罩 / 大字 / 弧线 / 引言 / 收起展开 / 分割线）
+ *   c2 控制盘（四向模式 + 圆心播放）
+ *   c3 四个导航（流式网格）
+ *   c4 搜索 + 设置 / 更多
+ * 组件只负责把东西放进对应的 section，长什么样全由这里按容器宽度决定。 */
+.mb-c {
+    min-width: 0;
+    min-height: 0;
+}
+
+.mb-c1 {
+    position: relative;
+}
+
+.mb-c4 {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 8px;
+    width: 100%;
+}
+
+.mb-c4 > .mb-search {
+    width: min(100%, 168px);
+}
+
+/* ── 导航：流式网格 ────────────────────────────────────────────────
+ * 一行四个 / 两行两列 / 一列四个，由自己量到的宽度决定，不看视口。
+ * 只有「一列」时文字才竖排——那是窄条的写法，宽地方横排更好读。 */
+.mb-nav {
+    display: flex;
+    justify-content: center;
+    width: 100%;
+    container-type: inline-size;
+}
+
+.mb-nav__grid {
+    display: flex;
+    justify-content: center;
+    align-items: center;
+    width: 100%;
+    max-width: 420px;
+    margin: 0 auto;
+    /* 图标与图标之间不留缝：靠每项自己的内边距形成节奏，
+       激活项长出文字时由它把左右两项撑开。 */
+    gap: 0;
+}
+
+.mb-nav__item {
+    position: relative;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    flex: 0 0 auto;
+    min-width: min(54px, 14%);
+    gap: 7px;
+    height: 54px;
+    padding: 0 6px;
+    border-radius: 12px;
+    color: var(--mb-ink-soft);
+    font-size: 12.5px;
+    letter-spacing: 0.06em;
+    transition: color 0.2s ease, background-color 0.2s ease;
+}
+
+.mb-nav__item svg {
+    flex: none;
+}
+
+/* 悬停底纹：五个键共用同一块 40×40 的圆角方块（与右侧队列键常驻的那块同尺寸、
+ * 同圆角、同浓度）。它挂在伪元素上，所以激活项展开文字时这块底不会跟着变宽——
+ * 高度、圆角、色值全站一致。 */
+.mb-nav__item::before {
+    position: absolute;
+    top: 50%;
+    left: 50%;
+    width: 40px;
+    height: 40px;
+    border-radius: 12px;
+    background: color-mix(in srgb, var(--mb-ink) 8%, transparent);
+    content: '';
+    opacity: 0;
+    pointer-events: none;
+    transform: translate(-50%, -50%);
+    transition: opacity 0.18s ease;
+}
+
+.mb-nav__item:hover {
+    color: var(--mb-ink);
+}
+
+.mb-nav__item:hover::before {
+    opacity: 1;
+}
+
+/* 激活项的文字会把盒子撑宽，40px 的方块就偏到图标一侧去了；它有自己的下划线。 */
+.mb-nav__item.is-active::before {
+    opacity: 0;
+}
+
+.mb-nav__item.is-active {
+    color: var(--mb-accent);
+}
+
+/* 激活的那道线：横排列在下方，竖排列在左侧（见一列档位） */
+.mb-nav__item.is-active::after {
+    position: absolute;
+    right: 12px;
+    bottom: 4px;
+    left: 12px;
+    height: 2px;
+    border-radius: 1px;
+    background: currentColor;
+    content: '';
+    animation: mb-rule-in 0.24s cubic-bezier(0.2, 0.7, 0.25, 1);
+}
+
+@keyframes mb-rule-in {
+    from {
+        transform: scaleX(0);
+    }
+}
+
+.mb-nav__label {
+    display: none;
+    white-space: nowrap;
+}
+
+/* 只有当前项出文字：其余三个就是一个图标，视觉重量留给激活项 */
+.mb-nav__item.is-active .mb-nav__label {
+    display: inline-block;
+}
+
+/* 导航的两种固定形态：竖屏窄条（.mb-spine）纵向；其余三种一律横向四格。
+ * 不再用容器查询去「猜」——决定形态的是变体，不是当时的容器宽度。 */
+.mb-nav__grid {
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+}
+
+.mb-spine .mb-nav__grid {
+    flex-direction: column;
+    gap: 2px;
+}
+
+.mb-spine .mb-nav__item {
+    flex-direction: column;
+    gap: 5px;
+    height: auto;
+    padding: 8px 4px;
+}
+
+.mb-spine .mb-nav__item.is-active .mb-nav__label {
+    writing-mode: vertical-rl;
+    letter-spacing: 0.14em;
+    font-weight: 700;
+    font-size: 10.5px;
+}
+
+.mb-spine .mb-nav__item.is-active {
+    background: color-mix(in srgb, var(--mb-ink) 6%, transparent);
+}
+
+.mb-spine .mb-nav__item.is-active::after {
+    top: 8px;
+    right: auto;
+    bottom: 8px;
+    left: 0;
+    width: 2px;
+    height: auto;
+    animation: mb-rule-in-y 0.24s cubic-bezier(0.2, 0.7, 0.25, 1);
+}
+
+@keyframes mb-rule-in-y {
+    from {
+        transform: scaleY(0);
+    }
+}
+
+/* ── 容器 4：搜索胶囊 + 设置 / 更多 ──────────────────────────────── */
+.mb-search {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 8px;
+    height: 36px;
+    padding: 0 18px;
+    border-radius: 999px;
+    color: var(--mb-ink-soft);
+    font-size: 12.5px;
+    letter-spacing: 0.08em;
+    background: color-mix(in srgb, var(--mb-ink) 8%, transparent);
+    box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--mb-ink) 16%, transparent);
+    transition: color 0.2s ease, background-color 0.2s ease, box-shadow 0.2s ease;
+}
+
+.mb-search:hover {
+    color: var(--mb-ink);
+    background: color-mix(in srgb, var(--mb-accent) 16%, transparent);
+    box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--mb-accent) 40%, transparent);
+}
+
+.mb-c4__icons {
+    position: relative;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    gap: 6px;
+    width: 100%;
+}
+
+.mb-icon {
+    display: grid;
+    place-items: center;
+    width: 34px;
+    height: min(34px, 3em);
+    border-radius: 11px;
+    color: var(--mb-ink-soft);
+    transition: color 0.2s ease, background-color 0.2s ease;
+}
+
+.mb-toggle {
+    display: grid;
+    place-items: center;
+    width: 34px;
+    height: min(34px, 3em);
+    border-radius: 11px;
+    color: var(--mb-ink-soft);
+    background: none;
+    box-shadow: none;
+    transition: color 0.2s ease, background-color 0.2s ease;
+}
+
+.mb-toggle:hover {
+    color: var(--mb-ink);
+    background: color-mix(in srgb, var(--mb-ink) 8%, transparent);
+}
+
+.mb-icon:hover {
+    color: var(--mb-ink);
+    background: color-mix(in srgb, var(--mb-ink) 8%, transparent);
+}
+
+/* ── 竖版（宽态）：容器从上到下 ───────────────────────────────────── */
+.mb-panel {
+    display: flex;
+    flex-direction: column;
+    container-type: inline-size;
+}
+
+.mb-panel > .mb-c1 {
+    flex: 0 0 auto;
+}
+
+.mb-panel > .mb-c2 {
+    display: flex;
+    flex: 1 1 auto;
+    align-items: center;
+    justify-content: center;
+}
+
+.mb-panel > .mb-c3 {
+    flex: 0 0 auto;
+}
+
+.mb-panel > .mb-c4 {
+    flex: 0 0 auto;
+    padding-top: 2px;
+}
+
+/* ───────────────────────────── 横板 ─────────────────────────────
+ * 四个容器排成一横排。宽度全部弹性，没有任何一处写死像素宽度——
+ * 早先 hero 写死 452、圆盘写死 250，结果真实窗口只有 800 宽时导航被挤成 0。 */
+
+.mb-bar {
+    position: relative;
+    display: flex;
+    align-items: center;
+    height: var(--mb-bar-h, 380px);
+    container-type: inline-size;
+}
+
+.mb-bar > .mb-c1 {
+    flex: 0 1 36%;
+    min-width: 150px;
+    max-width: 360px;
+    height: 100%;
+}
+
+.mb-bar > .mb-c2 {
+    display: flex;
+    flex: 0 0 auto;
+    align-items: center;
+    justify-content: center;
+    width: clamp(132px, 20cqi, 236px);
+}
+
+.mb-bar > .mb-c3 {
+    flex: 1 1 auto;
+    padding: 0 14px;
+}
+
+.mb-bar > .mb-c4 {
+    flex: 0 0 auto;
+    padding-right: 22px;
+}
+
+.mb-bar__rule {
+    flex: none;
+    width: 1px;
+    height: 54%;
+    background: color-mix(in srgb, var(--mb-ink) 10%, transparent);
+}
+
+.mb-hero--bar {
+    position: absolute;
+    inset: 0;
+    height: 100%;
+}
+
+/* 横着的时候封面从左往右淡出到面板底色（竖版是从上往下） */
+.mb-hero--bar .mb-hero__cover {
+    object-position: 50% 14%;
+    transform: none;
+    /* 横条：封面只占左边一段，往右快速收干净，让贴着右缘的问候/一言落在暗底上。 */
+    -webkit-mask-image: linear-gradient(90deg, #000 0%, #000 26%, rgba(0, 0, 0, 0.72) 42%, rgba(0, 0, 0, 0.34) 58%, rgba(0, 0, 0, 0.08) 72%, transparent 84%);
+    mask-image: linear-gradient(90deg, #000 0%, #000 26%, rgba(0, 0, 0, 0.72) 42%, rgba(0, 0, 0, 0.34) 58%, rgba(0, 0, 0, 0.08) 72%, transparent 84%);
+}
+
+/* 窄一半时：封面让位、圆盘缩水、胶囊只留图标 */
+@container (max-width: 980px) {
+    .mb-bar > .mb-c1 {
+        flex-basis: 26%;
+    }
+
+    .mb-bar > .mb-c2 {
+        width: clamp(120px, 17cqi, 180px);
+    }
+
+    .mb-bar .mb-search {
+        width: 36px;
+        padding: 0;
+        border-radius: 50%;
+    }
+
+    .mb-bar .mb-search__label {
+        display: none;
+    }
+}
+
+@container (max-width: 820px) {
+    .mb-bar > .mb-c1 {
+        flex-basis: 22%;
+        min-width: 128px;
+    }
+
+    .mb-bar > .mb-c3 {
+        padding: 0 8px;
+    }
+
+    .mb-bar > .mb-c4 {
+        padding-right: 14px;
+    }
+
+    .mb-bar .mb-hero__quote {
+        display: none;
+    }
+}
+
+/* ───────────────────────────── 书脊（窄态） ─────────────────────────────
+ * 同一套四个容器，全部竖排：封面做底，上面依次是折叠对、竖排问候、播放 + 四向、
+ * 五个导航、三个工具。内容超高时自己滚，不撑破 64px 的缝。 */
+
+.mb-spine {
+    position: relative;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 12px;
+    height: 100%;
+    padding: 8px 0 14px;
+    overflow-x: hidden;
+    overflow-y: auto;
+    scrollbar-width: none;
+}
+
+.mb-spine::-webkit-scrollbar {
+    display: none;
+}
+
+.mb-spine__cover {
+    position: absolute;
+    inset: 0;
+    width: 100%;
+    height: 100%;
+    object-fit: cover;
+    /* 不再让封面自己被 mask 吃掉：那层 70% 就归零的渐变正是「割裂」那条线。
+       现在整张图铺满，压暗交给上面那层均匀 50% 的 scrim。 */
+    mask-image: none;
+    -webkit-mask-image: none;
+}
+
+
+
+.mb-spine > .mb-c {
+    position: relative;
+    z-index: 1;
+    /* 竖条里每一项都不许被压缩：压了竖排文字就会被裁掉半行 */
+    flex: 0 0 auto;
+}
+
+.mb-spine > .mb-c1 {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 8px;
+}
+
+.mb-spine__greet {
+    margin: 0;
+    color: var(--mb-ink);
+    font-size: 13px;
+    font-weight: 600;
+    letter-spacing: 0.34em;
+    writing-mode: vertical-rl;
+    text-shadow: 0 1px 10px rgba(0, 0, 0, 0.5);
+}
+
+.mb-spine > .mb-c2 {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 6px;
+    padding-bottom: 12px;
+    border-bottom: 1px solid color-mix(in srgb, var(--mb-ink) 9%, transparent);
+}
+
+.mb-spine__play {
+    display: grid;
+    place-items: center;
+    width: 36px;
+    height: 36px;
+    border-radius: 50%;
+    color: #fff;
+    background: radial-gradient(
+        circle,
+        color-mix(in srgb, var(--mb-accent) 68%, #5b45c8),
+        color-mix(in srgb, var(--mb-accent-deep) 58%, #1b1740)
+    );
+    border: 1px solid color-mix(in srgb, var(--mb-accent) 55%, transparent);
+    box-shadow: 0 0 16px color-mix(in srgb, var(--mb-accent) 40%, transparent);
+    transition: scale 0.2s ease, box-shadow 0.2s ease;
+}
+
+.mb-spine__play:hover {
+    scale: 1.06;
+    box-shadow: 0 0 22px color-mix(in srgb, var(--mb-accent) 60%, transparent);
+}
+
+.mb-spine__mode {
+    display: grid;
+    place-items: center;
+    width: 32px;
+    height: 32px;
+    border-radius: 10px;
+    color: var(--mb-ink-soft);
+    transition: color 0.2s ease, background-color 0.2s ease;
+}
+
+.mb-spine__mode:hover {
+    color: var(--mb-ink);
+    background: color-mix(in srgb, var(--mb-ink) 8%, transparent);
+}
+
+.mb-spine__mode.is-active {
+    color: var(--mb-accent);
+    background: color-mix(in srgb, var(--mb-accent) 16%, transparent);
+}
+
+.mb-spine > .mb-c3 {
+    width: 100%;
+    padding-bottom: 12px;
+    border-bottom: 1px solid color-mix(in srgb, var(--mb-ink) 9%, transparent);
+}
+
+.mb-spine > .mb-c4 {
+    gap: 4px;
+}
+
+/* 矮窗口：书脊里先牺牲分隔线与竖排问候 */
+@media (max-height: 620px) {
+    .mb-spine__greet {
+        display: none;
+    }
+
+    .mb-spine {
+        gap: 8px;
+    }
+}
+
+/* 中等高度的窗口（大约 700–860）书脊竖向栈会顶出内容盒 30px 左右：
+   最后一颗「收起/展开」正好压线，被 .bravais-seam-body 盖住 + 淡出，看起来就是「图标没了」。
+   这里先把空隙和两条分隔线的 padding 收掉，让整栈回到盒内。 */
+@media (max-height: 860px) {
+    .mb-spine {
+        gap: 8px;
+    }
+
+    .mb-spine > .mb-c2,
+    .mb-spine > .mb-c3 {
+        padding-bottom: 0;
+    }
+}
+
+@media (prefers-reduced-motion: reduce) {
+    .mb-nav__item.is-active::after,
+    .mb-shell {
+        animation: none;
+    }
+}
+
+/* ── 外壳：seam 把这一坨塞进自己的矩形里 ──────────────────────────── */
+.mb-shell {
+    position: absolute;
+    inset: 0;
+    display: flex;
+    animation: mb-shell-in 0.32s cubic-bezier(0.2, 0.8, 0.2, 1) both;
+}
+
+.mb-shell--panel,
+.mb-shell--spine {
+    align-items: stretch;
+    justify-content: flex-end;
+}
+
+.mb-shell--row {
+    align-items: center;
+}
+
+@keyframes mb-shell-in {
+    from {
+        opacity: 0;
+        transform: scale(0.972);
+    }
+
+    to {
+        opacity: 1;
+        transform: none;
+    }
+}
+
+/* ── 收起 / 展开 ──────────────────────────────────────────────── */
+.mb-fold {
+    display: flex;
+    align-items: center;
+    gap: 2px;
+}
+
+.mb-fold__btn {
+    display: grid;
+    place-items: center;
+    width: 22px;
+    height: 22px;
+    border-radius: 7px;
+    color: var(--mb-ink-soft);
+    transition: color 0.2s ease, background-color 0.2s ease;
+}
+
+.mb-fold__btn:hover {
+    color: var(--mb-ink);
+    background: color-mix(in srgb, var(--mb-ink) 12%, transparent);
+}
+
+.mb-fold__btn.is-current {
+    color: var(--mb-ink-faint);
+    background: color-mix(in srgb, var(--mb-ink) 7%, transparent);
+}
+
+/* 折叠对：放在容器 4 里，搜索与两个图标下面，不再压封面 */
+.mb-c4 > .mb-fold {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    margin-top: 2px;
+}
+
+/* 锚点：留在「更多」按钮那一行里，只占 0，不参与布局。 */
+.mb-more-anchor {
+    position: absolute;
+    left: 50%;
+    bottom: 100%;
+    width: 0;
+    height: 0;
+    pointer-events: none;
+}
+
+/* 菜单的宿主：portal 到 body，坐标由 onOpenMore 每次打开时算。 */
+.mb-more-dock {
+    position: fixed;
+    width: 200px;
+    height: 1px;
+    overflow: visible;
+    z-index: 60;
+}
+
+.mb-more-dock .bravais-seam-dock {
+    /* 菜单是 absolute + left/right:-6 撑开的，宿主只有 1px 宽的话菜单会缩成 13px。 */
+    width: 100%;
+    height: 1px;
+    padding: 0;
+    overflow: visible;
+    border: 0;
+    background: none;
+    box-shadow: none;
+}
+
+.mb-more-dock .bravais-seam-dock > :not(.bravais-seam-menu) {
+    display: none;
+}
+
+/* ── 竖版高度分档 ─────────────────────────────────────────────── */
+.mb-panel[data-mb-density='compact'] .mb-hero--panel {
+    flex-basis: 288px;
+    height: 288px;
+}
+
+.mb-panel[data-mb-density='compact'] .mb-hero__inner {
+    padding-top: 138px;
+}
+
+.mb-panel[data-mb-density='compact'] .mb-hero__greet {
+    font-size: 36px;
+}
+
+.mb-panel[data-mb-density='compact'] .mb-hero__quote,
+.mb-panel[data-mb-density='mini'] .mb-hero__quote {
+    display: none;
+}
+
+.mb-panel[data-mb-density='mini'] .mb-hero--panel {
+    flex-basis: 208px;
+    height: 208px;
+}
+
+.mb-panel[data-mb-density='mini'] .mb-hero__inner {
+    padding-top: 104px;
+}
+
+.mb-panel[data-mb-density='mini'] .mb-hero__greet {
+    font-size: 34px;
+}
+
+.mb-panel[data-mb-density='mini'] .mb-hero__arc {
+    width: 110px;
+}
+
+.bravais-seam-home.has-spine .bravais-seam-home-head,
+.bravais-seam-home.has-spine .bravais-seam-home-middle,
+.bravais-seam-home.has-spine .bravais-seam-dock,
+.bravais-seam-home.has-spine .bravais-seam-home-filter,
+.bravais-seam-home.has-spine > .bravais-seam-icon {
+    display: none;
+}
+
+/* ── 书脊接管首页缝 ──────────────────────────────────────────────
+ * BravaisSeamHome 里还留着页头（折叠钮）、中段（页签 / 状态）、工具格、展开钮，
+ * 那些是「窄栏」的旧内容。书脊接管时 `BravaisSeamHome` 直接走 early-return 只渲染书脊那一棵，
+ * 这里只剩「让书脊撑满」的布局规则（以前还要靠 display:none 藏旧块，已删）。 */
+.bravais-seam-home.has-spine > .bravais-seam-home-nav {
+    display: flex;
+    flex: 1 1 auto;
+    min-height: 0;
+}
+
+.bravais-seam-home.has-spine .bravais-seam-home-nav-content {
+    display: flex;
+    flex: 1 1 auto;
+    flex-direction: column;
+    min-height: 0;
+    padding: 0;
+}
+
+.bravais-seam-home.has-spine .bravais-seam-home-spine {
+    display: flex;
+    flex: 1 1 auto;
+    min-height: 0;
+}
+
+.bravais-seam-home.has-spine .bravais-seam-home-spine > .mb-shell {
+    position: relative;
+    inset: auto;
+    flex: 1 1 auto;
+    min-height: 0;
+}
+
+/* ── 横条最窄一档（52 高）：一整行 ───────────────────────────────
+ * 信息条横向 + 缝收成书脊时用。没有封面、没有圆盘，只留能点的东西。 */
+.mb-slim {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    height: 100%;
+    padding: 0 14px;
+    container-type: inline-size;
+}
+
+.mb-slim__lead {
+    display: flex;
+    align-items: center;
+    gap: 4px;
+    flex: 0 0 auto;
+}
+
+.mb-slim__play {
+    display: grid;
+    place-items: center;
+    width: 28px;
+    height: 28px;
+    border-radius: 50%;
+    color: #fff;
+    background: radial-gradient(
+        circle,
+        color-mix(in srgb, var(--mb-accent) 66%, #5b45c8),
+        color-mix(in srgb, var(--mb-accent-deep) 62%, #1b1740)
+    );
+    transition: scale 0.2s ease, box-shadow 0.2s ease;
+}
+
+.mb-slim__play:hover {
+    scale: 1.08;
+    box-shadow: 0 0 16px color-mix(in srgb, var(--mb-accent) 50%, transparent);
+}
+
+.mb-slim__mode {
+    display: grid;
+    place-items: center;
+    width: 26px;
+    height: 26px;
+    border-radius: 8px;
+    color: var(--mb-ink-soft);
+    transition: color 0.2s ease, background-color 0.2s ease;
+}
+
+.mb-slim__mode:hover {
+    color: var(--mb-ink);
+    background: color-mix(in srgb, var(--mb-ink) 8%, transparent);
+}
+
+.mb-slim__mode.is-active {
+    color: var(--mb-accent);
+    background: color-mix(in srgb, var(--mb-accent) 16%, transparent);
+}
+
+.mb-slim__rule {
+    flex: 0 0 auto;
+    width: 1px;
+    height: 20px;
+    background: color-mix(in srgb, var(--mb-ink) 10%, transparent);
+}
+
+.mb-slim__nav {
+    flex: 1 1 auto;
+    min-width: 0;
+}
+
+/* 52 高的一行里，导航永远是四格一行：关掉容器查询，别让它塌成田字格 */
+.mb-slim .mb-nav {
+    container-type: normal;
+}
+
+.mb-slim .mb-nav__grid {
+    max-width: 460px;
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+}
+
+.mb-slim .mb-nav__item {
+    height: 30px;
+    gap: 5px;
+    font-size: 11px;
+}
+
+.mb-slim .mb-nav__item::before,
+.mb-slim .mb-nav__item--queue::before {
+    width: 26px;
+    height: 26px;
+    border-radius: 8px;
+}
+
+.mb-slim .mb-nav__hold {
+    width: 26px;
+    height: 26px;
+    border-radius: 8px;
+}
+
+.mb-slim .mb-nav__item--queue {
+    width: 26px;
+    height: 26px;
+}
+
+.mb-slim__tail {
+    display: flex;
+    align-items: center;
+    gap: 2px;
+    flex: 0 0 auto;
+}
+
+.mb-slim__icon {
+    display: grid;
+    place-items: center;
+    width: 26px;
+    height: 26px;
+    border-radius: 8px;
+    color: var(--mb-ink-soft);
+    transition: color 0.2s ease, background-color 0.2s ease;
+}
+
+.mb-slim__icon:hover {
+    color: var(--mb-ink);
+    background: color-mix(in srgb, var(--mb-ink) 8%, transparent);
+}
+
+/* 兜底：横条被塞进很窄的容器时（<620），放弃封面，只留圆盘 + 导航 + 工具，
+   宁可变成一条「没封面的横条」，也不要挤成一团。 */
+@container (max-width: 620px) {
+    .mb-bar .mb-c1 { display: none; }
+    .mb-bar__rule { display: none; }
+    .mb-bar .mb-c2 { width: auto; flex: 0 0 auto; padding: 0 6px; }
+    .mb-bar .mb-c3 { padding: 0 8px; }
+    .mb-bar .mb-c4 { padding-right: 10px; }
+}
+
+/* ── 横条（固定一档，不再靠容器查询流动）────────────────────────────
+ * 圆盘小一点、整体上移；导航压成紧凑的一行；容器 4 跟着抬起来，
+ * 免得贴着底部播放条。 */
+.mb-bar .mb-dial--sm {
+    --mb-dial: 184px;
+}
+
+.mb-bar .mb-c2 {
+    transform: translateY(-10px);
+}
+
+.mb-bar .mb-c3 {
+    transform: translateY(-8px);
+}
+
+.mb-bar .mb-nav__grid {
+    gap: 4px;
+}
+
+.mb-bar .mb-nav__item {
+    height: 42px;
+    gap: 5px;
+    font-size: 11px;
+    letter-spacing: 0.04em;
+}
+
+.mb-bar .mb-c4 {
+    transform: translateY(-8px);
+    gap: 4px;
+}
+
+/* 横条里不画「分隔线 + 星」，那一排在竖版里是节奏，在横条里只是分割。 */
+.mb-bar .mb-sep {
+    display: none;
+}
+
+/* 竖版窄条：整体下移，让底部更浓的压暗与悬浮播放器都不挡内容。 */
+.mb-spine {
+    padding-top: 96px;
+    padding-bottom: 18px;
+}
+
+.mb-spine > .mb-c4 {
+    margin-top: auto;
+    margin-bottom: 0;
+}
+
+/* 竖版宽条：底部留出悬浮播放器的高度，最后一行不再被压住。 */
+.mb-panel {
+    padding-bottom: 26px;
+}
+
+.mb-panel > .mb-c4 {
+    margin-top: 40px;
+    margin-bottom: calc(var(--mb-player-clearance, 170px) - 20px);
+}
+
+/* 四个根节点都撑满自己的槽位：外面那层是 flex 居中，不写宽度就会缩成内容宽度
+ * —— 这正是横条在真机上「缩成一小团、靠左」的直接原因。 */
+.mb-panel,
+.mb-bar,
+.mb-slim,
+.mb-spine {
+    width: 100%;
+    flex: 1 1 auto;
+    min-width: 0;
+}
+
+/* 悬浮播放条的占位：src/utils/playerBottomBarLayout.ts 里
+ * PLAYER_BOTTOM_BAR_BASE_OFFSET_PX = 32、展开态胶囊高 132 → 底部 164px 是它的地盘。
+ * 竖版两档都按这个数让开（+6 呼吸）。 */
+:root {
+    --mb-player-clearance: 170px;
+}
+
+/* 横窄条（.mb-slim）：同样吃一张封面，但 52px 高、元素密，压暗要比竖窄条更狠。 */
+.mb-slim {
+    position: relative;
+    overflow: hidden;
+}
+
+.mb-slim__cover,
+.mb-slim__scrim {
+    position: absolute;
+    inset: 0;
+    width: 100%;
+    height: 100%;
+    pointer-events: none;
+    /* 和竖窄条同一档：50% 半透明，不做方向性渐变。 */
+    background: color-mix(in srgb, var(--mb-scrim, #0c0a16) 50%, transparent);
+}
+
+.mb-slim__cover {
+    object-fit: cover;
+    object-position: 50% 30%;
+    filter: saturate(0.9);
+}
+
+
+
+.mb-slim > *:not(.mb-slim__cover):not(.mb-slim__scrim) {
+    position: relative;
+}
+
+/* 面板/横条自己没有背景：一直是 transpar，靠缝的玻璃层透出后面的墙。
+ * 给一层 88% 的实色，既留住一点玻璃感，又保证白字有对比。 */
+.mb-panel,
+.mb-bar,
+.mb-slim,
+.mb-spine {
+    background: color-mix(in srgb, var(--mb-scrim) 88%, transparent);
+}
+
+/* 封面不要再放大：mask-image 在 transform 之前生效，放大 1.34 会把渐隐的终点
+ * 一起推到盒子外面，看上去就像「没有渐隐、一条硬边」。 */
+.mb-hero--panel .mb-hero__cover {
+    transform: none;
+}
+
+/* 横窄条的四组顺序与竖窄条一致：问候 / 播放+四向 / 导航 / 搜索·设置·更多·折叠。 */
+.mb-slim > .mb-c {
+    display: flex;
+    align-items: center;
+    gap: 2px;
+    padding: 0;
+    transform: none;
+}
+
+.mb-slim .mb-slim__greet {
+    flex: 0 0 auto;
+    padding: 0 10px 0 12px;
+    max-width: 132px;
+}
+
+.mb-slim__greet-text {
+    margin: 0;
+    font-size: 12px;
+    font-weight: 700;
+    letter-spacing: 0.08em;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    color: var(--mb-ink);
+}
+
+.mb-slim .mb-slim__nav {
+    flex: 1 1 auto;
+    justify-content: center;
+    min-width: 0;
+}
+
+.mb-slim .mb-slim__tail {
+    flex: 0 0 auto;
+    gap: 1px;
+    padding-right: 8px;
+}
+
+/* 五个导航项（目录/歌手/专辑/歌单/队列）：未激活的只占 40px，激活项靠文字把自己撑开。 */
+.mb-nav__item {
+    min-width: 40px;
+    padding: 0 6px;
+}
+
+/* ── 定时扇区（环底部 90° 切四份）─────────────────────────────────────── */
+.mb-dial__timer-wrap {
+    position: absolute;
+    inset: 0;
+    display: block;
+    color: var(--mb-accent);
+    /* 这一层现在承载真按钮（SVG 内的 <g role="button">），不能再是 pointer-events: none，
+       否则子元素即便写了 fill 也收不到真实鼠标事件（合成派发能进，真实点击进不去）。 */
+}
+
+.mb-dial__timer-wrap svg {
+    overflow: visible;
+}
+
+.mb-dial__timer-ring {
+    width: 100%;
+    height: 100%;
+    display: block;
+}
+
+/* 四段扇形各盖一个透明热区：点哪段就选哪档。 */
+/* 定时扇区：热区是 SVG 里的同一段弧（见 art.tsx），这里只管交互反馈与焦点环。 */
+.mb-dial__timer-step {
+    cursor: pointer;
+    outline: none;
+}
+
+.mb-dial__timer-step .mb-dial__timer-arc {
+    pointer-events: none;
+}
+
+.mb-dial__timer-step .mb-dial__timer-hit {
+    pointer-events: fill;
+}
+
+.mb-dial__timer-step .mb-dial__timer-arc {
+    transition: opacity .18s ease, stroke-width .18s ease;
+}
+
+.mb-dial__timer-step:hover .mb-dial__timer-hit + .mb-dial__timer-arc,
+.mb-dial__timer-step:hover .mb-dial__timer-arc,
+.mb-dial__timer-step:focus-visible .mb-dial__timer-arc {
+    opacity: .8;
+    stroke-width: 6;
+}
+
+.mb-dial__timer-step:focus-visible .mb-dial__timer-arc {
+    stroke: var(--mb-ink);
+}
+
+/* ── 圆心：实心圆更大，三角略微上移，下面一行定时文本 ─────────────────── */
+.mb-dial {
+    --mb-hub: calc(var(--mb-dial) * 96 / 340);
+}
+
+.mb-dial__hub {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    gap: 0;
+}
+
+.mb-dial__hub-glyph {
+    display: grid;
+    place-items: center;
+    translate: 0 -2px;
+}
+
+.mb-dial__hub-timer {
+    font-size: calc(var(--mb-dial) * 0.042);
+    line-height: 1;
+    letter-spacing: 0.06em;
+    opacity: 0.8;
+    translate: 0 3px;
+}
+
+/* 书脊/细条里圆盘很小，定时文本要藏掉，否则挤成一团。 */
+.mb-spine .mb-dial__hub-timer,
+.mb-slim .mb-dial__hub-timer {
+    display: none;
+}
+
+.bravais-seam-home.has-spine .bravais-seam-home-spine > .mb-shell,
+.bravais-seam-home.has-spine .bravais-seam-home-spine .mb-spine {
+    flex: 1 1 auto;
+    min-height: 0;
+    height: 100%;
+}
+
+/* 窄条铺满缝：home 自己有 16px/8px 的内边距，书脊槽被缩成 46×930。
+ * 这里用负 inset 把它抵回去，只留 6px 的全局 gap —— 缝是满的，但不会顶到边框。
+ * 底部的 120px 是 seam-body 给悬浮播放条留的，不动。 */
+.bravais-seam-home.has-spine .bravais-seam-home-spine {
+    position: absolute;
+    inset: 8px 0 0;
+    display: flex;
+    min-height: 0;
+}
+
+.bravais-seam-home.has-spine .bravais-seam-home-spine > .mb-shell,
+.bravais-seam-home.has-spine .bravais-seam-home-spine .mb-spine {
+    flex: 1 1 auto;
+    min-height: 0;
+    height: 100%;
+}
+
+
+/* 三个节点：圆心 + 半径。left/top 用 50% ± r，居中交给 translate（和四节点时代一致）。 */
+.mb-dial__node--top {
+    left: 50%;
+    top: calc(50% - var(--mb-r));
+}
+
+.mb-dial__node--right {
+    left: calc(50% + var(--mb-r));
+    top: 50%;
+}
+
+.mb-dial__node--left {
+    left: calc(50% - var(--mb-r));
+    top: 50%;
+}
+
+/* 扇形热区只是点击面，不画任何方块（之前那个圆角矩形亮块就是它）。 */
+.mb-dial__timer-hit,
+.mb-dial__timer-hit:hover,
+.mb-dial__timer-hit.is-active {
+    background: none;
+}
+
+/* 选中的扇区换一支和强调色对比的颜色，否则和普通扇区只差亮度、不够醒目。 */
+.mb-dial__timer-ring .is-on {
+    stroke: var(--mb-ink);
+    /* 和圆盘图标同一条透明度，免得高亮像贴上去的一层白漆 */
+    opacity: var(--mb-soft, 0.55);
+    filter: drop-shadow(0 0 6px color-mix(in srgb, var(--mb-ink) 30%, transparent));
+}
+
+/* 横条：封面容器自己裁掉溢出的文字，否则引文会顺着封面一直画到缝外面。 */
+.mb-bar .mb-c1 {
+    overflow: hidden;
+}
+
+.mb-bar .mb-hero__quote {
+    max-width: 100%;
+}
+
+/* 横条工具组：够宽就排成一行，别竖着叠成一列。 */
+.mb-bar .mb-c4 {
+    /* 横条同样是两行：搜索在上、三个图标在下；别让它吃掉 c3 的宽度 */
+    flex-direction: column;
+    align-items: center;
+    gap: 8px;
+    width: auto;
+    min-width: 168px;
+}
+
+.mb-bar .mb-c4 > .mb-fold {
+    margin-top: 0;
+}
+
+
+/* 横条预算不宽时，引文整块收掉：宁可少一行字，也不让它顺着封面爬出去。 */
+/* compact 档（<1120）：与 src/utils/layoutBand.ts 的 LAYOUT_BAND_MID_MIN_PX 对齐（原来是 1040，四套阈值之一）。 */
+@container (max-width: 1119px) {
+    .mb-bar .mb-hero__quote {
+        display: none;
+    }
+}
+
+
+/* 横条：问候与一言靠右贴住封面区的暗部，否则会被封面亮部吃掉。 */
+.mb-bar .mb-hero__inner {
+    align-items: flex-end;
+    text-align: right;
+    padding-right: 26px;
+}
+
+.mb-bar .mb-hero__quote {
+    text-align: right;
+}
+
+.mb-bar .mb-hero__arc {
+    align-self: flex-end;
+}
+
+/* 时间 + 分隔线 + 问候语，同一行；时间用 em 跟着问候语一起缩放。 */
+.mb-hero__clock {
+    margin-right: 10px;
+    font-size: 0.5em;
+    font-weight: 500;
+    letter-spacing: 0.02em;
+    font-variant-numeric: tabular-nums;
+    opacity: 0.72;
+}
+
+.mb-hero__clock-sep {
+    margin-right: 10px;
+    font-size: 0.5em;
+    font-weight: 400;
+    opacity: 0.34;
+}
+
+/* 一言按百分比收，别让它在宽窗口里横到封面亮部去。 */
+.mb-bar .mb-hero__quote {
+    max-width: 62%;
+    margin-left: auto;
+    line-height: 1.72;
+}
+
+.mb-panel .mb-hero__quote {
+    max-width: 88%;
+}
+
+/* 竖宽条：三组之间均分剩余高度，别再出现「一句话 → 大片空 → 圆盘」的断档。 */
+.mb-panel {
+    justify-content: space-between;
+}
+
+.mb-panel > .mb-c2 {
+    flex: 1 1 0;
+    min-height: 0;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    padding: 12px 0;
+}
+
+
+/* 给播放条让位：把整块内容抬到播放条之上，而不是只在末尾塞一段 margin
+   （那样会留下一大块空洞）。 */
+.mb-panel {
+    padding-bottom: 26px;
+}
+
+
+/* 圆盘槽必须撑满它所在的容器，ResizeObserver 才有正确的可用尺寸可量
+   （否则槽的高度由圆盘自己决定，两者互相锁死在一个小值上）。 */
+.mb-c2 > .mb-dial-slot,
+.mb-dial-slot {
+    width: 100%;
+    height: 100%;
+    min-height: 0;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+}
+
+
+/* 竖宽条改用 grid 分行，别再用 justify-content 去猜：
+   auto(封面) / 1fr(圆盘) / auto(导航) / auto(搜索+工具)，圆盘那一行永远吃掉剩余高度。 */
+.mb-root.mb-panel {
+    display: flex;
+    flex-direction: column;
+    position: absolute;
+    inset: 0;
+    padding-bottom: 26px;
+    overflow: hidden;
+}
+
+.mb-root.mb-panel > .mb-c2 {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    min-height: 0;
+}
+
+
+/* 圆盘尺寸完全交给 CSS：宽度取 min(设计尺寸, 容器宽度)，高度按 1:1 撑，
+   再用 max-height 让出空间。之前用 ResizeObserver 会在「槽高由圆盘决定」时锁死。 */
+.mb-root .mb-dial {
+    width: min(var(--mb-dial), 100%);
+    height: auto;
+    aspect-ratio: 1 / 1;
+    max-height: 100%;
+}
+
+
+/* 四段在竖向上按「封面固定 / 圆盘吃满剩余 / 其余固定」分配。 */
+.mb-root.mb-panel > .mb-c1 { flex: 0 0 auto; }
+.mb-root.mb-panel > .mb-c2 { flex: 1 1 0; }
+.mb-root.mb-panel > .mb-c3 { flex: 0 0 auto; }
+.mb-root.mb-panel > .mb-c4 { flex: 0 0 auto; }
+
+/* 窄条（slim / spine）不跟宽条那套「两行」：它们的 c4 本来就是一串横排的小图标，
+   上面那条 .mb-c4{width:100%} 只服务于宽条，这里收回去。 */
+.mb-slim .mb-c4 {
+    width: auto;
+    flex-direction: row;
+    align-items: center;
+    gap: 2px;
+}
+
+.mb-slim .mb-c4 > .mb-search {
+    width: auto;
+}
+
+.mb-slim .mb-c4__icons {
+    width: auto;
+}
+
+.mb-slim .mb-toggle,
+.mb-slim .mb-icon {
+    width: 26px;
+    height: 26px;
+    border-radius: 8px;
+}
+
+/* 圆盘上的三个实心图标：75% 不透明——纯白太跳；悬停与选中回到不透明。 */
+.mb-dial__icon {
+    opacity: var(--mb-soft, 0.55);
+    transition: opacity 0.2s ease;
+}
+
+/* 图标和上/下一首的箭头都必须跟着圆盘走：`size` 是 React 传的固定 px，
+   圆盘被 ResizeObserver 压小以后它们不会自己缩，会压到圆心和圆环上。 */
+.mb-dial__icon > svg {
+    width: calc(var(--mb-dial) * 45 / 236);
+    height: calc(var(--mb-dial) * 45 / 236);
+}
+
+.mb-dial__hub-glyph > svg {
+    width: calc(var(--mb-dial) * 20 / 236);
+    height: calc(var(--mb-dial) * 20 / 236);
+}
+
+/* 矮窗口下圆心只有 33px，塞不下「3min」，直接收掉文字、只留三角。 */
+.mb-dial[data-compact='true'] .mb-dial__hub-timer {
+    display: none;
+}
+
+.mb-dial__skip > svg {
+    /* 118 的盘上按比例只有 7px，太小了；给个下限。 */
+    width: clamp(9px, calc(var(--mb-dial) * 13 / 236), 13px);
+    height: clamp(9px, calc(var(--mb-dial) * 13 / 236), 13px);
+}
+
+.mb-dial__node:hover .mb-dial__icon,
+.mb-dial__node.is-active .mb-dial__icon {
+    opacity: 1;
+}
+
+.mb-spine__mode .mb-dial__icon,
+.mb-slim__mode .mb-dial__icon {
+    opacity: var(--mb-soft, 0.55);
+}
+
+.mb-spine__mode.is-active .mb-dial__icon,
+.mb-slim__mode.is-active .mb-dial__icon {
+    opacity: 1;
+}
+
+/* 宽条上的问候与一言永远可能压在封面上：给一层贴着字的暗投影，保证可读。 */
+.mb-bar .mb-greet {
+    text-shadow: 0 2px 26px rgba(6, 6, 12, 0.62), 0 1px 4px rgba(6, 6, 12, 0.5);
+}
+
+.mb-bar .mb-hero__quote {
+    text-shadow: 0 1px 16px rgba(6, 6, 12, 0.66), 0 1px 3px rgba(6, 6, 12, 0.5);
+}
+
+.is-daylight .mb-bar .mb-greet {
+    text-shadow: 0 2px 24px rgba(255, 255, 255, 0.9), 0 1px 3px rgba(255, 255, 255, 0.75);
+}
+
+.is-daylight .mb-bar .mb-hero__quote {
+    text-shadow: 0 1px 14px rgba(255, 255, 255, 0.92), 0 1px 3px rgba(255, 255, 255, 0.8);
+}
+
+
+/* ── 信息条材质：吃设置里的「信息条始终透明 / 信息条样式 / 墙后画面模糊」 ────────── */
+/* 透明档：薄玻璃，看得见墙后的可视化；模糊与否由「墙后画面模糊」开关决定。 */
+.mb-root[data-mb-clear='true'] {
+    /* 略微透明：墙后的可视化要能看见，但文字不能飘。浓度来自设置里的滑杆。 */
+    background: color-mix(in srgb, var(--mb-scrim) var(--bravais-seam-opacity, 58%), transparent);
+}
+
+.mb-root[data-mb-clear='true'][data-mb-blur='true'] {
+    -webkit-backdrop-filter: blur(var(--bravais-seam-blur, 18px)) saturate(1.08);
+    backdrop-filter: blur(var(--bravais-seam-blur, 18px)) saturate(1.08);
+}
+
+/* 实色档：不自绘底色，直接透出缝自己的材质（纸色 / 印刷 / 磨砂 / 点阵 / 斜线 / 等高线 / 格纹）。 */
+.mb-root[data-mb-clear='false'] {
+    background: transparent;
+}
+
+/* 材质决定封面渐隐落点：白印刷落到白纸、黑印刷落到黑纸，其余落到缝的纸色。 */
+.mb-root[data-mb-clear='false'][data-mb-material='white'] { --mb-fade: #f7f6f2; --mb-ink: var(--bravais-seam-print-ink, #141414); }
+.mb-root[data-mb-clear='false'][data-mb-material='black'] { --mb-fade: #101010; --mb-ink: var(--bravais-seam-print-ink, #f3f1ec); }
+.mb-root[data-mb-clear='false']:not([data-mb-material='white']):not([data-mb-material='black']) {
+    --mb-fade: var(--bravais-seam-paper, var(--mb-scrim));
+}
+
+/* 菜单被 portal 到 body，原来挂在 `.bravais-seam` 名下的行内排版规则够不到它，
+   这里补一份等价的最小集合（图标尺寸 + 左对齐 + 行高）。 */
+.mb-more-dock .bravais-seam-menu.is-home button {
+    display: flex;
+    align-items: center;
+    justify-content: flex-start;
+    gap: 6px;
+    width: 100%;
+    padding: 7px 6px;
+    border-radius: 9px;
+    font-size: 12px;
+    text-align: left;
+}
+
+.mb-more-dock .bravais-seam-menu.is-home button svg {
+    width: 14px;
+    height: 14px;
+    flex: none;
+    opacity: 0.75;
+}
+
+/* 「更多」浮窗也吃沉浸光感：portal 之后它不在信息条的玻璃里，自己带一块。
+   底色 / backdrop-filter 由 useGlassSurface 写在行内，这里只把自带的实心底与描边让出来，
+   免得玻璃上又压一层纸。 */
+.mb-more-dock .bravais-seam-menu.is-home[data-glass='on'] {
+    background: transparent;
+    box-shadow: none;
+    color: var(--text-primary, #f7f4ee);
+}
+
+/* ── 二级信息条的玻璃底（列表 / 专辑 / 歌手 …） ──────────────────────────
+   和首页那两条同一套素材：封面 + 渐变遮罩 + 设置里的透明/材质/模糊。
+   只铺在 .bravais-seam 最下面一层，旧信息条的内容原样不动。 */
+.mb-seam-glass {
+    position: absolute;
+    inset: 0;
+    z-index: 0;
+    overflow: hidden;
+    pointer-events: none;
+    border-radius: inherit;
+}
+
+/* 首页那条自带玻璃，别叠两层 */
+.bravais-seam:has(.mb-root) .mb-seam-glass {
+    display: none;
+}
+
+.mb-seam-glass__cover {
+    position: absolute;
+    inset: 0;
+    width: 100%;
+    height: 100%;
+    object-fit: cover;
+    object-position: 50% 16%;
+}
+
+/* 纵向：从上往下淡出，落到面板自己的底 */
+.mb-seam-glass[data-mb-axis='x'] .mb-seam-glass__cover {
+    -webkit-mask-image: linear-gradient(180deg, #000 0%, #000 18%, rgba(0, 0, 0, 0.94) 30%, rgba(0, 0, 0, 0.72) 44%, rgba(0, 0, 0, 0.42) 58%, rgba(0, 0, 0, 0.16) 70%, transparent 82%);
+    mask-image: linear-gradient(180deg, #000 0%, #000 18%, rgba(0, 0, 0, 0.94) 30%, rgba(0, 0, 0, 0.72) 44%, rgba(0, 0, 0, 0.42) 58%, rgba(0, 0, 0, 0.16) 70%, transparent 82%);
+}
+
+/* 横向：从左边往右收，跟宽条一致 */
+.mb-seam-glass[data-mb-axis='y'] .mb-seam-glass__cover {
+    -webkit-mask-image: linear-gradient(90deg, #000 0%, #000 26%, rgba(0, 0, 0, 0.72) 42%, rgba(0, 0, 0, 0.34) 58%, rgba(0, 0, 0, 0.08) 72%, transparent 84%);
+    mask-image: linear-gradient(90deg, #000 0%, #000 26%, rgba(0, 0, 0, 0.72) 42%, rgba(0, 0, 0, 0.34) 58%, rgba(0, 0, 0, 0.08) 72%, transparent 84%);
+}
+
+/* 压暗：保证上面那行字能读；透明档靠这层收口，实色档交给缝自己的材质 */
+.mb-seam-glass__scrim {
+    position: absolute;
+    inset: 0;
+    background: linear-gradient(
+        180deg,
+        color-mix(in srgb, var(--bg-color, #0c0a16) 26%, transparent) 0%,
+        color-mix(in srgb, var(--bg-color, #0c0a16) 72%, transparent) 46%,
+        color-mix(in srgb, var(--bg-color, #0c0a16) 96%, transparent) 100%
+    );
+}
+
+/* 始终透明：缝本身也换成薄纱 + 模糊（模糊半径来自设置） */
+.bravais-seam:not(:has(.mb-root)):has(.mb-seam-glass[data-mb-clear='true']) {
+    background: color-mix(in srgb, var(--bg-color, #0c0a16) var(--bravais-seam-opacity, 58%), transparent) !important;
+}
+
+.bravais-seam:not(:has(.mb-root)):has(.mb-seam-glass[data-mb-clear='true'][data-mb-blur='true']) {
+    backdrop-filter: blur(var(--bravais-seam-blur, 18px)) saturate(1.08);
+}
+
+/* 亮色：封面洗白，别在浅色底上压出一块脏斑 */
+.bravais-root.is-daylight .mb-seam-glass[data-cover-tone='light'] .mb-seam-glass__cover {
+    filter: brightness(1.28) saturate(0.86);
+}
+
+.bravais-root.is-daylight .mb-seam-glass__scrim {
+    background: linear-gradient(
+        180deg,
+        color-mix(in srgb, #ffffff 34%, transparent) 0%,
+        color-mix(in srgb, #ffffff 74%, transparent) 52%,
+        color-mix(in srgb, #ffffff 96%, transparent) 100%
+    );
+}
+
+/* ---- 圆盘装饰：极淡的同心圆弧，播放时当唱片转；圆心像水波一样轻起伏 ---- */
+.mb-dial__disc {
+    position: absolute;
+    inset: 0;
+    color: var(--mb-accent);
+    transform-origin: 50% 50%;
+    will-change: transform;
+    pointer-events: none;
+}
+
+.mb-dial__aura-svg {
+    width: 100%;
+    height: 100%;
+    display: block;
+}
+
+/* 整盘一起转（同心轨道下，等价于每段在自己的轨道上转，但只有一层合成，代价接近 0）。 */
+.mb-dial[data-spinning='true'] .mb-dial__disc {
+    animation: mb-disc-spin 26s linear infinite;
+}
+
+@keyframes mb-disc-spin {
+    to { transform: rotate(360deg); }
+}
+
+/* 水流似的轻微起伏：四段不等时长的缩放，避免「呼吸」的机械感。 */
+.mb-dial[data-spinning='true'] .mb-dial__hub {
+    animation: mb-hub-breathe 5.4s cubic-bezier(.36, .12, .3, 1) infinite;
+}
+
+@keyframes mb-hub-breathe {
+    /* 只缩放、不平移：居中由 .mb-dial__hub 的 translate 属性负责，写进 transform 会叠加成双份偏移。 */
+    0% { transform: scale(1); }
+    17% { transform: scale(1.028); }
+    38% { transform: scale(.988); }
+    54% { transform: scale(1.016); }
+    71% { transform: scale(.995); }
+    100% { transform: scale(1); }
+}
+
+@media (prefers-reduced-motion: reduce) {
+    .mb-dial[data-spinning='true'] .mb-dial__disc,
+    .mb-dial[data-spinning='true'] .mb-dial__hub {
+        animation: none;
+    }
+}
+
+/* 每条弧独立一圈：外层 g 负责初始角度，内层再转，避免互相覆盖 transform。 */
+.mb-dial__aura-arc {
+    transform-origin: 170px 170px;
+}
+
+/* 动画常驻、只切换 play-state：这样暂停时弧线停在原地，而不是退回初始角（那会看起来像换了一批新弧）。 */
+.mb-dial .mb-dial__aura-arc {
+    animation: mb-disc-spin var(--mb-spin, 26s) linear infinite var(--mb-spin-delay, 0s);
+    animation-play-state: paused;
+}
+
+.mb-dial[data-spinning='true'] .mb-dial__aura-arc {
+    animation-play-state: running;
+}
+
+/* 圆心水波：三圈细环从内向外荡开，带一点椭圆化的"抖动"。
+   只用 transform / opacity（合成层），不逐帧改 border-radius / box-shadow / filter，
+   所以播放时几乎不吃 CPU；暂停即停，不残留。 */
+.mb-dial__hub-ripple {
+    position: absolute;
+    inset: 6%;
+    border-radius: 50%;
+    pointer-events: none;
+    z-index: 120;
+    opacity: 0;
+    transition: opacity .28s ease;
+}
+
+.mb-dial__hub-ripple::before,
+.mb-dial__hub-ripple::after {
+    content: '';
+    position: absolute;
+    inset: 0;
+    border-radius: 50%;
+    border: 1px solid color-mix(in srgb, var(--mb-accent) 66%, transparent);
+    opacity: 0;
+    transform: scale(.8);
+    will-change: transform, opacity;
+}
+
+.mb-dial[data-spinning='true'] .mb-dial__hub-ripple {
+    opacity: 1;
+}
+
+.mb-dial[data-spinning='true'] .mb-dial__hub-ripple,
+.mb-dial[data-spinning='true'] .mb-dial__hub-ripple::before,
+.mb-dial[data-spinning='true'] .mb-dial__hub-ripple::after {
+    animation: mb-hub-ripple 3s cubic-bezier(.22, .61, .36, 1) infinite;
+}
+
+.mb-dial[data-spinning='true'] .mb-dial__hub-ripple::before { animation-delay: 1s; }
+.mb-dial[data-spinning='true'] .mb-dial__hub-ripple::after { animation-delay: 2s; }
+
+@keyframes mb-hub-ripple {
+    0% { transform: scale(.8); opacity: .55; }
+    16% { transform: scale(.9) scaleY(.94); opacity: .46; }
+    34% { transform: scale(1.02) scaleY(1.02); opacity: .26; }
+    62% { transform: scale(1.14); opacity: .1; }
+    100% { transform: scale(1.24); opacity: 0; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+    .mb-dial[data-spinning='true'] .mb-dial__hub-ripple,
+    .mb-dial[data-spinning='true'] .mb-dial__hub-ripple::before,
+    .mb-dial[data-spinning='true'] .mb-dial__hub-ripple::after {
+        animation: none;
+        opacity: .35;
+        transform: none;
+    }
+}
+
+
+/* 圆盘里所有层都是绝对定位铺满 340 的 <svg>。内联 svg 是 replaced element，
+   整块盒子都会吃指针事件——装饰层必须显式放开，否则它们会把下面的定时扇区整个盖住
+   （这就是"合成派发能进、真实鼠标进不去"的根因）。 */
+.mb-dial__disc,
+.mb-dial__arc-wrap,
+.mb-dial__timer-ring {
+    pointer-events: none;
+}
+
+.mb-dial__timer-wrap {
+    pointer-events: auto;
+}
+
+
+/* 队列为空（刚启动）：三个模式没有可播的东西，节点压暗、模式弧隐去。 */
+.mb-dial[data-idle='true'] .mb-dial__node {
+    opacity: 0.4;
+}
+
+.mb-dial[data-idle='true'] .mb-dial__node.is-active {
+    opacity: 0.4;
+}
+
+.mb-dial[data-idle='true'] .mb-dial__arc-wrap {
+    opacity: 0;
+}
+
+
+/* 播放键两翼的上一曲 / 下一曲：外观与播放键同源（同样的径向渐变 + 描边 + 悬停），只是小一号。 */
+.mb-dial__skip {
+    position: absolute;
+    top: 50%;
+    display: grid;
+    place-items: center;
+    width: calc(var(--mb-hub) * 0.52);
+    height: calc(var(--mb-hub) * 0.52);
+    translate: 0 -50%;
+    border-radius: 50%;
+    padding: 0;
+    /* 与 .mb-dial__hub 完全同源：同一支渐变、同一道描边、同一圈辉光，只是小一号。 */
+    color: #fff;
+    background:
+        radial-gradient(
+            circle at 50% 36%,
+            color-mix(in srgb, var(--mb-accent) 62%, #5b45c8),
+            color-mix(in srgb, var(--mb-accent-deep) 52%, #1b1740)
+        );
+    border: 1px solid color-mix(in srgb, var(--mb-accent) 55%, transparent);
+    box-shadow:
+        0 0 16px color-mix(in srgb, var(--mb-accent) 38%, transparent),
+        inset 0 0 14px color-mix(in srgb, var(--mb-ink) 14%, transparent);
+    cursor: pointer;
+    transition: scale 0.2s ease, box-shadow 0.2s ease;
+}
+
+.mb-dial__skip--prev {
+    right: calc(50% + var(--mb-hub) / 2 + 4px);
+}
+
+.mb-dial__skip--next {
+    left: calc(50% + var(--mb-hub) / 2 + 4px);
+}
+
+.mb-dial__skip:hover {
+    scale: 1.12;
+    box-shadow:
+        0 0 26px color-mix(in srgb, var(--mb-accent) 62%, transparent),
+        inset 0 0 18px color-mix(in srgb, var(--mb-ink) 20%, transparent);
+}
+
+.mb-dial__skip:active {
+    scale: 0.96;
+}
+
+.mb-dial__skip:disabled {
+    opacity: 0.4;
+    cursor: default;
+    scale: 1;
+}
+
+/* 导航那一行再下沉一档（在 space-between 里，margin-top 会顶开它自己和上面的距离）。 */
+.mb-panel > .mb-c3 {
+    margin-top: 36px;
+}
+
+/* c2 原来 flex:1 会吃掉剩余高度，导致给 c3 加 margin 只是把 c2 压小、c3 纹丝不动。
+   这里让 c2 只占自己的高度，剩余空间交给 c4 的 margin-top:auto 吸收。 */
+.mb-panel > .mb-c2 {
+    flex: 0 0 auto;
+}
+
+.mb-panel > .mb-c4 {
+    margin-top: auto;
+}
+
+.mb-panel > .mb-c3 {
+    margin-top: 18px;
+}
+
+.mb-panel > .mb-c4 {
+    margin-top: 26px;
+}
+
+/* 长按进度：和悬停底纹同一个 40×40 方块，只是从左边扫过去。
+ * 定位靠 inset + margin 居中（而不是 translate），因为进度条每帧都在改
+ * transform: scaleX()，写成 translate(-50%,-50%) scaleX() 会被覆盖掉。 */
+.mb-nav__hold {
+    position: absolute;
+    inset: 0;
+    margin: auto;
+    width: 40px;
+    height: 40px;
+    border-radius: 12px;
+    background: currentColor;
+    opacity: 0.22;
+    transform: scaleX(0);
+    transform-origin: left center;
+    pointer-events: none;
+}
+
+/* 队列键把上面那块底纹常驻下来，其余键悬停时点亮——同一个方块，只是透明度不同。 */
+.mb-nav__item--queue {
+    /* 方盒和底纹一样大，图标居中，不因为隐藏了文字而改变高度。 */
+    width: 40px;
+    height: 40px;
+    padding: 0;
+    border-radius: 12px;
+    transition: color 0.2s ease, transform 0.18s ease;
+}
+
+.mb-nav__item--queue::before {
+    opacity: 1;
+}
+
+.mb-nav__item--queue:hover {
+    transform: scale(1.06);
+}
+
+.mb-nav__item--queue.is-active::before {
+    background: color-mix(in srgb, var(--mb-accent) 22%, transparent);
+    opacity: 1;
+}
+
+/* 「始终透明」档：缝自己那层不透明纸面必须让开。
+   否则我们的半透明底只是叠在一块白纸上（亮色主题下尤其明显，整条看起来是纯白），
+   墙后的画面永远透不上来。 */
+/* 只在亮色里让：暗色下缝自己的那层半透明渐变正好是我们要的观感，别动它。 */
+.is-daylight .bravais-seam:has(.mb-root[data-mb-clear='true']) {
+    background-color: transparent;
+    background-image: none;
+    box-shadow: none;
+}
+
+/* 拖窗口缩放期间：把每帧都要重算的东西临时关掉。
+ * backdrop-filter 在尺寸连续变化时每帧重算模糊核，是这块界面最大的单项开销；
+ * 阴影、遮罩、常驻动画同理。松手 160ms 后 data-resizing 摘掉，一切照旧。 */
+:root[data-resizing='true'] .mb-root,
+:root[data-resizing='true'] .mb-seam-glass,
+:root[data-resizing='true'] .bravais-seam {
+    backdrop-filter: none !important;
+    -webkit-backdrop-filter: none !important;
+}
+
+:root[data-resizing='true'] .mb-root,
+:root[data-resizing='true'] .mb-dial {
+    box-shadow: none !important;
+}
+
+:root[data-resizing='true'] .mb-dial__aura-arc,
+:root[data-resizing='true'] .mb-dial__hub-ripple {
+    animation-play-state: paused !important;
+}
+
+/* 静止时也值：把这一层的内容裁剪/布局与外面隔开，尺寸变化不用回溯到整页。 */
+.mb-root {
+    contain: layout paint style;
+}
+
+
+/* ── 常驻小提示（data-tip）─────────────────────────────────────────
+ * 之前用原生 title：系统提示一两秒就消失、样式跟应用不搭、还会和「帮助」胶囊抢位置。
+ * 现在统一成 CSS 生成的胶囊：悬停/聚焦期间一直在，直到指针移开。 */
+/* 只给本来就处于普通流的按钮加定位上下文；圆盘节点 / 圆心 / 跳过键都是 absolute，
+   这里绝不能写全局 [data-tip]{position:relative}，否则它们会被拉回文档流（圆心就跑偏了）。 */
+.mb-icon[data-tip],
+.mb-toggle[data-tip],
+.mb-slim__icon[data-tip],
+.mb-nav__item[data-tip],
+.mb-c4__icons [data-tip] {
+    position: relative;
+}
+
+[data-tip]::after {
+    content: attr(data-tip);
+    position: absolute;
+    left: 50%;
+    bottom: calc(100% + 8px);
+    transform: translateX(-50%) translateY(4px);
+    z-index: 90;
+    padding: 5px 10px;
+    border-radius: 9px;
+    border: 1px solid color-mix(in srgb, var(--mb-ink, #f7f4ee) 14%, transparent);
+    background: color-mix(in srgb, var(--mb-scrim, #0b0b10) 86%, transparent);
+    color: var(--mb-ink, #f7f4ee);
+    font-size: 12px;
+    line-height: 1.3;
+    white-space: nowrap;
+    pointer-events: none;
+    opacity: 0;
+    transition: opacity 120ms ease, transform 120ms ease;
+    box-shadow: 0 8px 24px rgba(0, 0, 0, 0.28);
+}
+
+[data-tip]:hover::after,
+[data-tip]:focus-visible::after {
+    opacity: 1;
+    transform: translateX(-50%) translateY(0);
+}
+
+/* 下边缘的按钮（搜索 / 设置 / 更多 / 缩放）提示往上飘，贴近时可能出界，翻到下方 */
+[data-tip][data-tip-below]::after {
+    bottom: auto;
+    top: calc(100% + 8px);
+}
+
+@media (prefers-reduced-motion: reduce) {
+    [data-tip]::after { transition: none; }
+}
+
+/* 窄条只有 64px，提示一定溢出缝——悬停那一刻把裁切打开并抬一层，否则会被卡片盖住。 */
+/* 书脊不裁切：它只有 64px，任何提示都必然溢出；裁切交给封面自己的圆角与 mask。 */
+.mb-spine,
+.mb-root.mb-spine,
+.bravais-seam:has(.mb-spine),
+.bravais-seam:has(.mb-spine) .bravais-seam-content {
+    overflow: visible;
+}
+
+/* 抬 z-index 会让书脊整条消失（墙的层叠上下文关系相反），先维持原状：
+   提示的可见性改用 portal 方案解决，见 TODO。 */
+.bravais-seam:has(.mb-spine) {
+    z-index: 40;
+}
+
+/* 裁切不止发生在 .bravais-seam 上：.mb-root 与书脊自己也 overflow:hidden（为了裁封面），
+   悬停那一刻三处一起放开，提示才画得出去。 */
+body:has([data-tip]:hover) .bravais-seam,
+body:has([data-tip]:hover) .bravais-seam-content,
+body:has([data-tip]:hover) .mb-root,
+body:has([data-tip]:hover) .mb-spine,
+body:has([data-tip]:hover) .mb-shell {
+    overflow: visible;
+}
+
+body:has([data-tip]:hover) .bravais-seam {
+    z-index: 40;
+}
+
+/* 搜索条的四个圆按钮：提示要贴着按钮画，所以给它们自己的定位上下文。 */
+.bravais-search-tool[data-tip],
+.bravais-search-clear[data-tip] {
+    position: relative;
+}
+
+/* 封面要盖满整条缝：书脊的盒子是按内容撑的，inset:0 的封面只跟着内容高度长，
+   于是内容下面露出一截缝自己的黑色底——就是那道「断层」。 */
+/* 缝的底部还有 120px 是给播放条留的白（父级 padding-bottom），书脊默认只到那上面，
+   于是封面在内容结束处被硬切一刀。把书脊这一层向下多伸 120px，封面就盖到缝底。 */
+.bravais-seam-home-spine {
+    bottom: -120px;
+}
+
+.mb-spine {
+    height: 100%;
+}
+
+.mb-spine__cover,
+
+
+/* 书脊底下那 120px 是缝留给播放条的白；封面往下多铺 120px 把这道「断层」盖掉。
+   书脊本身 overflow 已放开，所以溢出部分能画出来。 */
+.mb-spine__cover,
+
+
+/* MB_SPINE_BOTTOM_FILL: 书脊底下 120px 是缝给播放条留的白，封面要铺下去盖住这道断层。 */
+.mb-spine__cover,
+
+
+/* 书脊在的时候，缝自己那层 50% 半透明底不要再叠一层暗色，否则「过渡到透明」看不到壁纸。 */
+.bravais-seam:has(.mb-spine) {
+    background-color: transparent;
+}
+
+
+/* MB_SPINE_PAD_BOTTOM: 书脊加高 120px 让封面铺到缝底，同时用等量 padding-bottom 把内容顶回去，
+   图标不会掉进悬浮播放条底下。 */
+.mb-root.mb-spine {
+    height: calc(100% + 120px);
+    padding-bottom: 120px;
+    /* MB_SPINE_BOTTOM_FADE: 悬浮播放条是居中胶囊，必然横切过居中的缝；
+       让书脊从内容底边（= padding-bottom 的 120px）开始淡出，交界处是一条渐变而不是一刀切。
+       禁改：mask 必须留在「有底色」的这一层（root 自带 82% 底），搬到 cover/scrim 就会被
+       root 自己的 overflow:hidden 裁掉，变成硬边 —— 见 docs/seam-narrow-bar.md。 */
+    -webkit-mask-image: linear-gradient(180deg, #000 0 calc(100% - 120px), transparent 100%);
+    mask-image: linear-gradient(180deg, #000 0 calc(100% - 120px), transparent 100%);
+}
+
+/* MB_SPINE_SCRIM: 唯一的一条——均匀 50% 压暗，铺满整条缝（含给播放条留的那 120px）。 */
+.mb-spine__scrim {
+    position: absolute;
+    inset: 0;
+    height: calc(100% + 140px);
+    pointer-events: none;
+    background: color-mix(in srgb, var(--mb-scrim, #0c0a16) 50%, transparent);
+}
+
+/* 悬停提示：挂在 body 上的独立层，绕开缝的裁切与墙的层叠上下文。 */
+.mb-tip-layer {
+    position: fixed;
+    z-index: 2147483000;
+    max-width: 320px;
+    padding: 6px 10px;
+    border-radius: 9px;
+    border: 1px solid color-mix(in srgb, var(--mb-ink, #fff) 14%, transparent);
+    background: color-mix(in srgb, var(--mb-scrim, #0c0a16) 88%, transparent);
+    color: var(--mb-ink, #f2eced);
+    font-size: 12px;
+    line-height: 1.45;
+    white-space: nowrap;
+    pointer-events: none;
+    opacity: 0;
+    transform: translateY(2px);
+    transition: opacity .12s ease, transform .12s ease;
+    box-shadow: 0 8px 24px rgba(0, 0, 0, .35);
+}
+
+.mb-tip-layer.is-on {
+    opacity: 1;
+    transform: translateY(0);
+}
+
+/* 旧的 ::after 提示全部停用，避免同一句提示画两遍。 */
+.mb-root [data-tip]::after {
+    content: none !important;
+    display: none !important;
+}
+
+/* MB_SPINE_COVER_FILL: 封面必须和 scrim 一样铺到缝底，否则 880 下面那一截就是「断层」。 */
+.mb-root.mb-spine .mb-spine__cover {
+    height: calc(100% + 140px);
+}
+
+/* MB_NARROW_FROST: 四个窄条（横/竖 × 亮/暗）统一 50% 遮罩 + 高斯模糊。
+   遮罩颜色吃 --mb-scrim（= --bg-color），亮色自动变浅，不需要第二套规则。 */
+.mb-spine__scrim,
+.mb-slim__scrim {
+    background: color-mix(in srgb, var(--mb-scrim, #0c0a16) 50%, transparent);
+    -webkit-backdrop-filter: blur(20px) saturate(1.05);
+    backdrop-filter: blur(20px) saturate(1.05);
+}
+
+
+/* MB_SPINE_NO_CLIP: 真正的裁切者是 .bravais-seam-home-nav（872，overflow:hidden auto），
+   封面溢出到 888 以下的部分就是被它切掉的。书脊档放开纵向裁切。 */
+.bravais-seam-home-nav:has(.mb-spine) {
+    overflow: visible;
+}
+
+/* MB_SPINE_BOTTOM_FADE（旧位置，已停用）：这里曾经挂 140px 的 mask，用来避开「等高的 mask 会把
+   竖排最后一个按钮一起淡掉」。但 cover / scrim 的 140px apron 落在 .mb-root 的 overflow:hidden
+   之外，淡出区间被直接裁掉 —— 结果就是根盒底边一条硬边 + 下面一块平光。
+   现在 mask 回到 .mb-root.mb-spine 本体（起淡点 = padding-bottom 的 120px），图标不进淡出区，
+   底图两层保持 none。禁改，见 docs/seam-narrow-bar.md。 */
+.mb-root.mb-spine .mb-spine__cover,
+.mb-root.mb-spine .mb-spine__scrim {
+    -webkit-mask-image: none;
+    mask-image: none;
+}

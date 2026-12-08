@@ -1,0 +1,334 @@
+/* src/components/app/overlays/history-day/historyDayPanel.css
+   热力图点一格浮出来的「那一天」。一块独立的小面板，不是侧边面板的一页：
+   居中浮在窗口中间，背后垫一层暗幕，点幕或按 Esc 关掉；高度到视口的七成为止，里面自己滚。
+   外观与「播放队列」同一套（同圆角、同头部、同行的节奏），见 queuePanel.css。 */
+
+.hdp__scrim {
+    position: fixed;
+    inset: 0;
+    z-index: 59;
+    background: rgba(8, 7, 12, 0.42);
+    backdrop-filter: blur(2px);
+    -webkit-backdrop-filter: blur(2px);
+}
+
+.hdp__scrim[data-glass='on'] {
+    background: rgba(8, 7, 12, 0.26);
+    backdrop-filter: none;
+    -webkit-backdrop-filter: none;
+}
+
+.hdp {
+    position: fixed;
+    left: 50%;
+    top: 50%;
+    transform: translate(-50%, -50%);
+    z-index: 60;
+    display: flex;
+    flex-direction: column;
+    width: min(560px, calc(100vw - 56px));
+    max-height: min(72vh, 640px);
+    padding: 6px 0 10px;
+    border: 1px solid transparent;
+    border-radius: 20px;
+    background: var(--pn-glass, rgba(28, 28, 31, 0.8));
+    box-shadow: 0 24px 70px rgba(0, 0, 0, 0.5), inset 0 1px 0 rgba(255, 255, 255, 0.08);
+    color: rgba(255, 255, 255, 0.92);
+    outline: none;
+}
+
+.hdp[data-glass='off'] {
+    backdrop-filter: blur(22px) saturate(1.1);
+    -webkit-backdrop-filter: blur(22px) saturate(1.1);
+}
+
+.hdp[data-daylight='true'] {
+    background: var(--pn-glass, rgba(250, 247, 242, 0.86));
+    box-shadow: 0 24px 60px rgba(60, 50, 40, 0.22), inset 0 1px 0 rgba(255, 255, 255, 0.6);
+    color: rgba(32, 26, 22, 0.92);
+}
+
+.hdp__head {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    padding: 10px 12px 8px 16px;
+    color: rgba(255, 255, 255, 0.6);
+}
+
+.hdp[data-daylight='true'] .hdp__head {
+    color: rgba(32, 26, 22, 0.6);
+}
+
+.hdp__title {
+    display: flex;
+    align-items: baseline;
+    min-width: 0;
+    flex: 1 1 auto;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    font-size: 13px;
+    font-weight: 600;
+    color: rgba(255, 255, 255, 0.86);
+}
+
+.hdp[data-daylight='true'] .hdp__title {
+    color: rgba(32, 26, 22, 0.88);
+}
+
+.hdp__count {
+    margin-left: 7px;
+    font-weight: 400;
+    color: rgba(255, 255, 255, 0.45);
+}
+
+.hdp[data-daylight='true'] .hdp__count {
+    color: rgba(32, 26, 22, 0.45);
+}
+
+.hdp__summary {
+    margin: 0;
+    padding: 0 16px 6px;
+    font-size: 11px;
+    line-height: 15px;
+    color: rgba(255, 255, 255, 0.5);
+    font-variant-numeric: tabular-nums;
+}
+
+.hdp[data-daylight='true'] .hdp__summary {
+    color: rgba(32, 26, 22, 0.55);
+}
+
+.hdp__button {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    flex: 0 0 auto;
+    height: 24px;
+    min-width: 24px;
+    padding: 0 4px;
+    border: none;
+    border-radius: 7px;
+    background: transparent;
+    color: rgba(255, 255, 255, 0.62);
+    cursor: pointer;
+    transition: background-color 140ms ease, color 140ms ease;
+}
+
+.hdp__button:hover {
+    background: rgba(255, 255, 255, 0.08);
+    color: rgba(255, 255, 255, 0.95);
+}
+
+.hdp[data-daylight='true'] .hdp__button {
+    color: rgba(32, 26, 22, 0.6);
+}
+
+.hdp[data-daylight='true'] .hdp__button:hover {
+    background: rgba(36, 29, 24, 0.08);
+    color: rgba(32, 26, 22, 0.95);
+}
+
+.hdp__body {
+    min-height: 0;
+    flex: 1 1 auto;
+    overflow-y: auto;
+    padding: 0 8px 2px;
+    scrollbar-width: thin;
+    scrollbar-color: rgba(255, 255, 255, 0.18) transparent;
+}
+
+.hdp__body::-webkit-scrollbar {
+    width: 8px;
+    height: 8px;
+}
+
+.hdp__body::-webkit-scrollbar-track {
+    background: transparent;
+}
+
+.hdp__body::-webkit-scrollbar-thumb {
+    border: 2px solid transparent;
+    border-radius: 999px;
+    background: rgba(255, 255, 255, 0.16);
+    background-clip: content-box;
+}
+
+.hdp__body::-webkit-scrollbar-thumb:hover {
+    background: rgba(255, 255, 255, 0.3);
+    background-clip: content-box;
+}
+
+.hdp[data-daylight='true'] .hdp__body {
+    scrollbar-color: rgba(36, 29, 24, 0.2) transparent;
+}
+
+.hdp[data-daylight='true'] .hdp__body::-webkit-scrollbar-thumb {
+    background: rgba(36, 29, 24, 0.18);
+    background-clip: content-box;
+}
+
+.hdp[data-daylight='true'] .hdp__body::-webkit-scrollbar-thumb:hover {
+    background: rgba(36, 29, 24, 0.32);
+    background-clip: content-box;
+}
+
+.hdp__note {
+    margin: 6px 8px 2px;
+    font-size: 11.5px;
+    line-height: 17px;
+    color: rgba(255, 255, 255, 0.5);
+}
+
+.hdp[data-daylight='true'] .hdp__note {
+    color: rgba(32, 26, 22, 0.55);
+}
+
+.hdp__list {
+    display: flex;
+    flex-direction: column;
+    gap: 1px;
+    margin: 0;
+    padding: 0;
+    list-style: none;
+}
+
+.hdp__row {
+    display: grid;
+    grid-template-columns: 34px minmax(0, 1fr) auto;
+    align-items: center;
+    gap: 8px;
+    min-height: 44px;
+    padding: 0 8px;
+    border-radius: 9px;
+    transition: background-color 130ms ease;
+}
+
+.hdp__row[data-playable='true'] {
+    cursor: pointer;
+}
+
+.hdp__row:hover {
+    background: rgba(255, 255, 255, 0.06);
+}
+
+.hdp[data-daylight='true'] .hdp__row:hover {
+    background: rgba(36, 29, 24, 0.05);
+}
+
+.hdp__clock {
+    font-size: 10.5px;
+    font-variant-numeric: tabular-nums;
+    color: rgba(255, 255, 255, 0.42);
+}
+
+.hdp[data-daylight='true'] .hdp__clock {
+    color: rgba(32, 26, 22, 0.48);
+}
+
+.hdp__text {
+    display: flex;
+    min-width: 0;
+    align-items: baseline;
+    gap: 9px;
+}
+
+.hdp__label {
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    font-size: 13.5px;
+    font-weight: 600;
+    line-height: 18px;
+    letter-spacing: 0.01em;
+}
+
+.hdp__artist {
+    flex: 1 1 auto;
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    font-size: 11px;
+    line-height: 16px;
+    letter-spacing: 0.01em;
+    color: rgba(255, 255, 255, 0.52);
+}
+
+.hdp[data-daylight='true'] .hdp__artist {
+    color: rgba(32, 26, 22, 0.55);
+}
+
+.hdp__tag {
+    flex: 0 0 auto;
+    padding: 0 5px;
+    border-radius: 4px;
+    background: rgba(255, 255, 255, 0.09);
+    font-size: 10.5px;
+    line-height: 15px;
+    color: rgba(255, 255, 255, 0.6);
+}
+
+.hdp[data-daylight='true'] .hdp__tag {
+    background: rgba(36, 29, 24, 0.08);
+    color: rgba(32, 26, 22, 0.6);
+}
+
+.hdp__actions {
+    display: flex;
+    align-items: center;
+    gap: 2px;
+    flex: 0 0 auto;
+}
+
+.hdp__icon {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    width: 26px;
+    height: 26px;
+    padding: 0;
+    border: 0;
+    border-radius: 7px;
+    background: transparent;
+    color: rgba(255, 255, 255, 0.46);
+    cursor: pointer;
+    transition: background-color 130ms ease, color 130ms ease;
+}
+
+.hdp__icon:hover {
+    background: rgba(255, 255, 255, 0.09);
+    color: rgba(255, 255, 255, 0.95);
+}
+
+.hdp__icon.is-on {
+    color: color-mix(in srgb, var(--text-accent, #a99bff) 82%, white);
+}
+
+.hdp__icon--quiet {
+    opacity: 0;
+}
+
+.hdp__row:hover .hdp__icon--quiet,
+.hdp__row:focus-within .hdp__icon--quiet,
+.hdp__icon--quiet:focus-visible {
+    opacity: 1;
+}
+
+.hdp[data-daylight='true'] .hdp__icon {
+    color: rgba(32, 26, 22, 0.5);
+}
+
+.hdp[data-daylight='true'] .hdp__icon:hover {
+    background: rgba(36, 29, 24, 0.08);
+    color: rgba(32, 26, 22, 0.95);
+}
+
+@media (max-width: 620px) {
+    .hdp {
+        width: calc(100vw - 24px);
+        max-height: 62vh;
+    }
+}

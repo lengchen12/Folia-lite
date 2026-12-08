@@ -1,0 +1,262 @@
+import { DualTheme } from "../types";
+import { applyStoredAnimationIntensityToDualTheme } from "./themePreferences";
+import { sanitizeDualTheme } from "./themeSanitizer";
+import { getWebAiProvider, type WebAiProvider } from "./runtimeConfig";
+export {
+  AI_PROVIDER_PRESETS,
+  inferAiProviderFromUrl,
+  modelAlwaysThinks,
+  resolveAiConnection,
+  resolveAiProviderPreset,
+  retiredModelHint,
+} from '../../shared/ai/providerRegistry.mjs';
+
+// src/services/aiText.ts
+
+/**
+ * The window's one way out to the AI text services (Gemini, OpenAI and OpenAI-compatible hosts).
+ * The app asks them for three things: a theme made from a song's lyrics, a segmentation of lyric
+ * lines into words, and the connection test of the settings form. This file is the only place in
+ * src/ that knows how those asks leave the window: the desktop bridge (window.electron's
+ * generateTheme, segmentLyrics and testAiConnection) and our own web routes (/api/generate-theme,
+ * /api/generate-theme_openai, /api/segment-lyrics).
+ *
+ * The window never sends a request to a service itself. The only key it handles is the one typed
+ * into the settings form, which it hands to the main process to store or to test. On the desktop
+ * the main process sends the request, with the service and the key from the user's settings
+ * (electron/aiTextClient.cjs, behind the IPC handlers in electron/main.cjs). On the web our
+ * serverless routes send it, with the deployment's key (worker/, and api-ts/ built into api/;
+ * segmentation in shared/lyricSegmentationService.mjs). Which service the web build uses is the
+ * deployment's choice, read by ./runtimeConfig.
+ *
+ * It lives in src/services/ because the theme controller, the lyric segmentation and the settings
+ * form all use it, and none of them owns it.
+ *
+ * The settings form also reads the provider registry through here (presets, sites, default and
+ * retired models: shared/ai/providerRegistry.mjs), so no component imports shared/ai/ itself.
+ */
+
+/** Our web route for the theme ask, one per service. */
+const THEME_ROUTES: Record<WebAiProvider, string> = {
+  gemini: '/api/generate-theme',
+  openai: '/api/generate-theme_openai',
+};
+
+/** Anything that is not a service of the table goes to Gemini's route. */
+const themeRoute = (provider: WebAiProvider) => THEME_ROUTES[provider] ?? THEME_ROUTES.gemini;
+
+/** Our web route for the segmentation ask. The route picks the service itself. */
+const SEGMENTATION_ROUTE = '/api/segment-lyrics';
+
+const getErrorMessage = (error: unknown) => {
+  if (error instanceof Error) {
+    return error.message;
+  }
+  return String(error ?? '');
+};
+
+/** What our web theme routes answer when the deployment has no key; they say it for nothing else. */
+const WEB_ROUTE_WITHOUT_KEY = 'Server configuration error';
+
+export const isMissingAiApiKeyError = (error: unknown) => {
+  const message = getErrorMessage(error);
+  return message === WEB_ROUTE_WITHOUT_KEY
+    || (/(?:openai_api_key|gemini_api_key|api key)/i.test(message)
+      && /(?:not configured|missing|configure)/i.test(message));
+};
+
+export const generateThemeFromLyrics = async (
+  lyricsText: string,
+  options?: { isPureMusic?: boolean; songTitle?: string }
+): Promise<DualTheme> => {
+  try {
+    // Check if running in Electron environment
+    if ((window as any).electron && typeof (window as any).electron.generateTheme === 'function') {
+      const dualTheme = await (window as any).electron.generateTheme(lyricsText, options);
+      return sanitizeDualTheme(dualTheme);
+    }
+
+    const response = await fetch(themeRoute(getWebAiProvider()), {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+      },
+      body: JSON.stringify({ lyricsText, ...options }),
+    });
+
+    if (!response.ok) {
+      const errorData = await response.json();
+      throw new Error(errorData.error || 'Failed to generate theme');
+    }
+
+    const dualTheme = await response.json();
+    return applyStoredAnimationIntensityToDualTheme(sanitizeDualTheme(dualTheme as DualTheme));
+  } catch (error) {
+    console.error("Failed to generate theme via API:", error);
+    throw error;
+  }
+};
+
+type SegmentationBridge = {
+  segmentLyrics?: (lines: string[]) => Promise<string[][]>;
+};
+
+const getSegmentationBridge = (): SegmentationBridge | null => {
+  if (typeof window === 'undefined') return null;
+  const bridge = (window as unknown as { electron?: SegmentationBridge }).electron;
+  return bridge && typeof bridge.segmentLyrics === 'function' ? bridge : null;
+};
+
+/** Whether an AI segmentation request can be made at all from this build. */
+export const isLyricSegmentationAiAvailable = (): boolean => (
+  typeof window !== 'undefined' && (Boolean(getSegmentationBridge()) || typeof fetch === 'function')
+);
+
+/**
+ * One segmentation request: the desktop build goes through IPC so it can use the model the user
+ * configured in settings, and the web build posts to the deployment's own route because its
+ * credentials live server-side. Resolves to the rows as they were answered; checking them against
+ * the lines is the caller's. `signal` only reaches the web path; ipcRenderer.invoke cannot be
+ * cancelled.
+ */
+export const requestLyricSegmentation = async (lines: string[], signal?: AbortSignal): Promise<unknown> => {
+  const bridge = getSegmentationBridge();
+  if (bridge?.segmentLyrics) {
+    return bridge.segmentLyrics(lines);
+  }
+
+  const response = await fetch(SEGMENTATION_ROUTE, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ lines }),
+    signal,
+  });
+
+  const payload = await response.json().catch(() => ({}));
+  if (!response.ok) {
+    throw new Error((payload as { error?: string }).error || 'Failed to segment lyrics');
+  }
+
+  return (payload as { lines?: unknown }).lines;
+};
+
+export type LyricsPolishMeta = {
+  title?: string | null;
+  artist?: string | null;
+};
+
+type PolishBridge = {
+  polishLyrics?: (payload: { lines: string[]; title?: string | null; artist?: string | null }) => Promise<unknown>;
+};
+
+const getPolishBridge = (): PolishBridge | null => {
+  if (typeof window === 'undefined') return null;
+  const bridge = (window as unknown as { electron?: PolishBridge }).electron;
+  return bridge && typeof bridge.polishLyrics === 'function' ? bridge : null;
+};
+
+/**
+ * Whether a draft can be sent for polishing. Desktop only: the request needs the key the user
+ * stored in settings, and that key never reaches the renderer.
+ */
+export const isLyricsPolishAvailable = (): boolean => Boolean(getPolishBridge());
+
+/**
+ * One polish request for one run of lines. Resolves to the model's raw answer; validating it
+ * against the lines is the caller's job (`parsePolishResponse` in shared/lyricsPolishPrompt).
+ * `ipcRenderer.invoke` cannot be cancelled, so there is no signal here on purpose.
+ */
+export const polishLyricLines = async (
+  lines: string[],
+  meta: LyricsPolishMeta = {},
+): Promise<unknown> => {
+  const bridge = getPolishBridge();
+  if (!bridge?.polishLyrics) {
+    throw new Error('Lyrics polish needs the desktop app');
+  }
+  return bridge.polishLyrics({ lines, title: meta.title ?? null, artist: meta.artist ?? null });
+};
+
+export type LyricLookupMeta = {
+  title?: string | null;
+  artist?: string | null;
+  durationMs?: number | null;
+};
+
+type LyricTextBridge = {
+  lookupLyrics?: (payload: { title?: string | null; artist?: string | null; durationMs?: number | null }) => Promise<unknown>;
+  translateLyrics?: (payload: { lines: string[]; language: string }) => Promise<unknown>;
+  romanizeLyrics?: (payload: { lines: string[] }) => Promise<unknown>;
+};
+
+const getLyricTextBridge = (): LyricTextBridge | null => {
+  if (typeof window === 'undefined') return null;
+  const bridge = (window as unknown as { electron?: LyricTextBridge }).electron;
+  return bridge && (typeof bridge.lookupLyrics === 'function' || typeof bridge.translateLyrics === 'function' || typeof bridge.romanizeLyrics === 'function')
+    ? bridge
+    : null;
+};
+
+/** Whether the model can be asked for a song's lyrics here. Desktop only, same reason as polish. */
+export const isLyricLookupAvailable = (): boolean => Boolean(getLyricTextBridge()?.lookupLyrics);
+
+/** Whether lyric translation can run here. Desktop only. */
+export const isLyricTranslationAvailable = (): boolean => Boolean(getLyricTextBridge()?.translateLyrics);
+
+/**
+ * One lookup request. Resolves to the model's raw answer; the caller validates it with
+ * parseLookupResponse (shared/lyricsTextPrompt), which also rejects implausible line counts.
+ */
+export const lookupSongLyrics = async (meta: LyricLookupMeta = {}): Promise<unknown> => {
+  const bridge = getLyricTextBridge();
+  if (!bridge?.lookupLyrics) {
+    throw new Error('Lyric lookup needs the desktop app');
+  }
+  return bridge.lookupLyrics({
+    title: meta.title ?? null,
+    artist: meta.artist ?? null,
+    durationMs: meta.durationMs ?? null,
+  });
+};
+
+/** Whether the reading (romanization) layer can be produced here. Desktop only. */
+export const isLyricRomanizationAvailable = (): boolean => Boolean(getLyricTextBridge()?.romanizeLyrics);
+
+/** One romanization request for one run of lines; the caller pairs the answer with its lines. */
+export const romanizeLyricLines = async (lines: string[]): Promise<unknown> => {
+    const bridge = getLyricTextBridge();
+    if (!bridge?.romanizeLyrics) {
+        throw new Error('Lyric romanization needs the desktop app');
+    }
+    return bridge.romanizeLyrics({ lines });
+};
+
+/** One translation request for one run of lines; the caller pairs the answer with its lines. */
+export const translateLyricLines = async (lines: string[], language: string): Promise<unknown> => {
+  const bridge = getLyricTextBridge();
+  if (!bridge?.translateLyrics) {
+    throw new Error('Lyric translation needs the desktop app');
+  }
+  return bridge.translateLyrics({ lines, language });
+};
+
+/** Whether model discovery can run here; saved credentials stay in the desktop main process. */
+export const canListAiModels = (): boolean => Boolean(window.electron?.listAiModels);
+
+/** Loads the current connection's models without exposing its saved key to the renderer. */
+export const fetchAiModels = (payload: AiConnectionTestPayload): Promise<AiModelListResult> => (
+  window.electron?.listAiModels
+    ? window.electron.listAiModels(payload)
+    : Promise.resolve({ ok: false, errorKind: 'config' })
+);
+
+/** Whether the connection test can run here. It is desktop only: there is no web route for it. */
+export const canRunAiConnectionTest = (): boolean => Boolean(window.electron?.testAiConnection);
+
+/**
+ * Hands the unsaved values of the settings form to the main process, which sends one "hello" with
+ * them and answers with what came back. Only where canRunAiConnectionTest() says yes.
+ */
+export const runAiConnectionTest = (payload: AiConnectionTestPayload): Promise<AiConnectionTestResult> => (
+  window.electron!.testAiConnection(payload)
+);

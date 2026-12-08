@@ -1,0 +1,80 @@
+.generative-art {
+    display: block;
+    width: 100%;
+    height: 100%;
+    /* 程序化封面是纯装饰：不吃指针事件，也不给屏幕阅读器添内容 */
+    pointer-events: none;
+    user-select: none;
+}
+
+/* 需要按画幅留比例的宿主（列表行、缝侧栏缩略图）套这一层，别让 svg 自己撑开布局 */
+.generative-art-frame {
+    position: relative;
+    overflow: hidden;
+    background: var(--generative-art-paper, #141414);
+}
+
+.generative-art-frame > .generative-art {
+    position: absolute;
+    inset: 0;
+}
+
+/*
+ * 动效只在这一层发生：构图（节点、颜色、位置）是 seed 的纯函数，时间不参与。
+ * fill-box 让 transform-origin 落在每个节点自己的中心——轨道弧绕的是圆心，不是整张图的中心。
+ */
+.generative-art__spin,
+.generative-art__pulse,
+.generative-art__drift {
+    transform-box: fill-box;
+    transform-origin: center;
+    animation-delay: var(--ga-delay, 0s);
+}
+
+.generative-art__spin {
+    animation: ga-spin var(--ga-spin, 40s) linear infinite;
+}
+
+.generative-art__pulse {
+    animation: ga-pulse var(--ga-pulse, 7s) ease-in-out infinite;
+}
+
+/* 波浪、流线这类构图绕中心转会露馅，整块极慢地左右晃才像水 */
+.generative-art__drift {
+    animation: ga-drift var(--ga-drift, 26s) ease-in-out infinite;
+    animation-delay: var(--ga-delay, 0s);
+}
+
+@keyframes ga-spin {
+    to { transform: rotate(360deg); }
+}
+
+@keyframes ga-drift {
+    0%,
+    100% {
+        transform: translateX(-4px);
+    }
+    50% {
+        transform: translateX(4px);
+    }
+}
+
+@keyframes ga-pulse {
+    0%, 100% { opacity: 0.55; transform: scale(1); }
+    50% { opacity: 1; transform: scale(1.04); }
+}
+
+/* 系统里关了动效，或者调用方明确要静止：保留第一帧，不闪。 */
+@media (prefers-reduced-motion: reduce) {
+    .generative-art__spin,
+    .generative-art__pulse,
+    .generative-art__drift {
+        animation: none;
+    }
+}
+
+.generative-art[data-generative-motion='none'] .generative-art__spin,
+.generative-art[data-generative-motion='none'] .generative-art__pulse,
+.generative-art[data-generative-motion='none'] .generative-art__drift {
+    animation: none;
+}

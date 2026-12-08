@@ -1,0 +1,247 @@
+#!/usr/bin/env node
+/**
+ * 打一份可发布的 Windows 便携包（契约 I4 / D5，docs/plans/release-contract.md）。
+ *
+ *   node dev/packaging/buildPortable.mjs                  # 构建 + 组包
+ *   node dev/packaging/buildPortable.mjs --skip-build     # 复用 release/win-unpacked
+ *   node dev/packaging/buildPortable.mjs --out D:\dist    # 换个输出目录
+ *
+ * 产物：
+ *   release/folia-v<版本>-win-x64.zip      解压即用；zip 根就是应用根
+ *   release/folia-v<版本>-win-x64.zip.sha256
+ *
+ * 为什么要自己做 zip，而不让 electron-builder 打 portable：
+ *   electron-builder 的 zip/portable 目标会把 dist 包进一个以应用名命名的子目录，而且
+ *   不会给我们机会在 zip 里放 `data/` 占位。用户直接把它解到应用根上就会多套一层
+ *   （release-contract 的 R5）。这里显式规定 zip 内部结构，并保证 `data/` 只带占位文件。
+ */
+
+import { spawnSync } from 'node:child_process';
+import crypto from 'node:crypto';
+import fs from 'node:fs';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { zipSync } from 'fflate';
+
+const REPO = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..');
+const args = process.argv.slice(2);
+const has = name => args.includes(name);
+const valueOf = (name, fallback) => {
+    const index = args.indexOf(name);
+    return index >= 0 && args[index + 1] ? args[index + 1] : fallback;
+};
+
+const skipBuild = has('--skip-build');
+const skipRenderer = has('--skip-renderer');
+const outDir = path.resolve(REPO, valueOf('--out', 'release'));
+const unpacked = path.join(REPO, 'release', 'win-unpacked');
+const pkg = JSON.parse(fs.readFileSync(path.join(REPO, 'package.json'), 'utf8'));
+const zipName = `folia-v${pkg.version}-win-x64.zip`;
+
+const DATA_README = [
+    '这个文件夹是 Folia 的「数据根」：曲库索引、评级、歌词草稿、设置、缓存都写在这里。',
+    '',
+    '升级时整包覆盖应用目录不会碰它——但请你仍然先复制一份备份。',
+    '想彻底重来：关掉 Folia，把这个文件夹改名或删掉，下次启动会得到一份新的空数据。',
+    '',
+    'This folder is Folia\'s data root: library index, ratings, lyric drafts, settings and caches.',
+    'Overwriting the application folder on upgrade does not touch it, but keep a backup anyway.',
+    '',
+].join('\n');
+
+const MODELS_README = [
+    '外接权重/模型放这里（声音分离、ASR、拍点检测等）。',
+    '组件页下载的模型也会落到这个目录，校验通过才会被使用。',
+    '',
+    'Put optional weights/models here (stem separation, ASR, beat detection).',
+    'Models downloaded from the Components page land here too, after their manifest checks pass.',
+    '',
+].join('\n');
+
+const UPGRADE_README = [
+    '升级说明 / Upgrading',
+    '====================',
+    '',
+    '1. 先退出 Folia（托盘图标 → 退出，或用任务管理器确认没有 Folia.exe）。',
+    '2. 把你现有的应用目录整体复制一份做备份（或至少备份 data 文件夹）。',
+    '3. 把新 zip 解压到一个空目录，再把其中的文件**全部**拖进原来的应用目录，',
+    '   选择「覆盖」。不要整个文件夹拖进去——会多套一层目录。',
+    '   你也可以直接解压到原来的应用目录（先把旧的 exe 删掉再解压，避免文件被占用）。',
+    '4. 启动。第一次启动会自动迁移数据版本，失败会弹框告诉你停在哪一步，',
+    '   不会删你的文件。',
+    '',
+    '这个 zip 里没有 data 文件夹里的真实数据，只有两个说明文件；',
+    '你原来的 data 会原样保留。',
+    '',
+    '1. Quit Folia first (tray icon -> Quit, or confirm in Task Manager that Folia.exe is gone).',
+    '2. Back up the current application folder (at minimum, the data folder).',
+    '3. Extract the new zip to an empty folder, then drag everything inside it into the old',
+    '   application folder and choose "Replace". Do not drop the folder itself: that nests it.',
+    '4. Start Folia. The first start migrates the data version; a failure stops with a dialog and',
+    '   never deletes your files.',
+    '',
+    'The zip carries no real data, only the two readmes under data/.',
+    '',
+].join('\n');
+
+function fail(message) {
+    console.error(`[pack] ${message}`);
+    process.exit(1);
+}
+
+function assertUnpacked() {
+    if (!fs.existsSync(unpacked)) fail(`找不到 ${unpacked}，先跑一次 npm run build:electron:dir`);
+    const entries = fs.readdirSync(unpacked);
+    const exe = entries.find(name => name.toLowerCase().endsWith('.exe'));
+    if (!exe) fail(`${unpacked} 里没有 exe`);
+    if (!fs.existsSync(path.join(unpacked, 'resources', 'app.asar'))) {
+        fail(`${unpacked} 里没有 resources/app.asar（asar 没打出来？）`);
+    }
+    return exe;
+}
+
+function writePlaceholders() {
+    const files = [
+        ['data/README.txt', DATA_README],
+        ['data/components/models/README.txt', MODELS_README],
+        ['README-upgrade.txt', UPGRADE_README],
+    ];
+    for (const [relative, content] of files) {
+        const target = path.join(unpacked, relative);
+        fs.mkdirSync(path.dirname(target), { recursive: true });
+        fs.writeFileSync(target, content, 'utf8');
+    }
+}
+
+function collectFiles(root, relative = '') {
+    /** @type {Record<string, Uint8Array>} */
+    const files = {};
+    for (const entry of fs.readdirSync(path.join(root, relative), { withFileTypes: true })) {
+        const next = relative ? `${relative}/${entry.name}` : entry.name;
+        if (entry.isDirectory()) {
+            Object.assign(files, collectFiles(root, next));
+        } else if (entry.isFile()) {
+            files[next] = fs.readFileSync(path.join(root, next));
+        }
+    }
+    return files;
+}
+
+/**
+ * 直接用 node 跑构建步骤，不依赖 npm 在 PATH 上。
+ *   DSH 之类的托管运行时只带 node.exe，没有 npm.cmd；npm run X 会 "'npm' 不是内部或外部命令"。
+ * 步骤与 package.json 的 build:electron:dir 对得上：模型不随包（不需要 models 步骤）、
+ * 壁纸 helper 已经在仓库里就复用、vite 构建、electron-builder 组目录。
+ */
+function mergeEnv(overrides) {
+    const merged = { ...process.env };
+    for (const [key, value] of Object.entries(overrides ?? {})) {
+        for (const existing of Object.keys(merged)) {
+            if (existing.toUpperCase() === key.toUpperCase()) delete merged[existing];
+        }
+        merged[key] = value;
+    }
+    return merged;
+}
+
+function runNodeStep(label, args, env) {
+    console.log(`[pack] ${label}`);
+    const result = spawnSync(process.execPath, args, {
+        cwd: REPO,
+        stdio: 'inherit',
+        env: mergeEnv(env),
+    });
+    if (result.error) fail(`${label} 起不来：${result.error.message}`);
+    if (result.status !== 0) fail(`${label} 失败（退出码 ${result.status}）`);
+}
+
+/**
+ * electron-builder 收集生产依赖时要调 npm（npm list / npm config list）。有些托管运行时只带
+ * node.exe，没有 npm.cmd，于是 builder 拿到空输出直接报 "No JSON content found in output"。
+ * 这里造一个最小垫片：npm list 交回 {}，builder 就会退到它自己的 node_modules 目录遍历器
+ * （只读 package.json 的 dependencies/optionalDependencies），打包结果一致。
+ * 机器上本来有 npm 时不会走到这里。
+ */
+function hasNpm() {
+    // 不用 shell 探 'npm --version'：Windows 上 spawn + shell 会打 DEP0190。
+    const probe = spawnSync(process.platform === 'win32' ? 'where.exe' : 'which', ['npm'], {
+        encoding: 'utf8',
+        stdio: ['ignore', 'pipe', 'ignore'],
+    });
+    return probe.status === 0 && (probe.stdout ?? '').trim().length > 0;
+}
+
+function ensureNpmShim() {
+    if (hasNpm()) return process.env.PATH;
+
+    const dir = path.join(REPO, '.tmp', 'npm-shim');
+    fs.mkdirSync(dir, { recursive: true });
+    const script = [
+        `const args = process.argv.slice(2);`,
+        `if (args[0] === 'config') { process.stdout.write(''); process.exit(0); }`,
+        `if (args[0] === 'list') { process.stdout.write('{}'); process.exit(0); }`,
+        `process.stdout.write('');`,
+        '',
+    ].join('\n');
+    fs.writeFileSync(path.join(dir, 'npm.js'), script);
+    fs.writeFileSync(
+        path.join(dir, 'npm.cmd'),
+        `@echo off\r\n"${process.execPath}" "${path.join(dir, 'npm.js')}" %*\r\n`,
+    );
+    console.log('[pack] no npm on PATH; using the dependency shim at .tmp/npm-shim');
+    return `${dir}${path.delimiter}${process.env.PATH ?? ''}`;
+}
+
+function buildUnpacked() {
+    const helper = path.join(REPO, 'build', 'folia-wallpaper-helper.exe');
+    if (!fs.existsSync(helper)) {
+        runNodeStep('building the wallpaper helper', [path.join(REPO, 'packaging', 'windows', 'build-wallpaper-helper.mjs')]);
+    }
+    if (!skipRenderer) {
+        runNodeStep('building the renderer', [path.join(REPO, 'node_modules', 'vite', 'bin', 'vite.js'), 'build'], {
+            ELECTRON: 'true',
+            ELECTRON_DEV: 'false',
+        });
+    }
+    const builderPath = ensureNpmShim();
+    runNodeStep(
+        'assembling release/win-unpacked',
+        [
+            path.join(REPO, 'node_modules', 'electron-builder', 'cli.js'),
+            '--config',
+            'packaging/portable/electron-builder.json',
+            '--win',
+            '--x64',
+        ],
+        { PATH: builderPath },
+    );
+}
+
+function main() {
+    // 仓库里留一份解出来的应用副本（`.tmp/release-smoke`、手工拷的 release/copy-test）会让
+    // vite 构建从 7 秒掉进十几分钟都出不来——构建插件会去扫它们。每次打包前先清掉。
+    for (const stale of ['.tmp/release-smoke', '.tmp/smoke-in', 'release/copy-test']) {
+        fs.rmSync(path.join(REPO, stale), { recursive: true, force: true });
+    }
+    if (!skipBuild) {
+        buildUnpacked();
+    }
+    const exe = assertUnpacked();
+    writePlaceholders();
+
+    const files = collectFiles(unpacked);
+    const zipped = zipSync(files, { level: 6 });
+    fs.mkdirSync(outDir, { recursive: true });
+    const zipPath = path.join(outDir, zipName);
+    fs.writeFileSync(zipPath, zipped);
+    const digest = crypto.createHash('sha256').update(zipped).digest('hex');
+    const sumsPath = `${zipPath}.sha256`;
+    fs.writeFileSync(sumsPath, `${digest}  ${zipName}\n`, 'utf8');
+
+    const megabytes = (zipped.length / (1024 * 1024)).toFixed(1);
+    console.log(`[pack] ${zipPath}  (${megabytes} MB, exe: ${exe})`);
+    console.log(`[pack] ${sumsPath}`);
+    console.log('[pack] 下一步：node dev/packaging/verifyRelease.mjs');
+}
+
+main();

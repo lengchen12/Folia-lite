@@ -1,0 +1,12 @@
+{
+  "note": "Reviewed: these files blur a large surface of their own (the seam, the middle bar, a poster, the search box). Refraction there would cost a frame per resize and warp text, so they keep a plain backdrop-filter on purpose. Anything not on this list must use the glass part.",
+  "known": [
+    "src/components/app/lattice/LatticeSections.css",
+    "src/library/suites/bravais/bravais.css",
+    "src/library/suites/bravais/bravaisCollection.css",
+    "src/library/suites/bravais/bravaisHome.css",
+    "src/library/suites/bravais/history/historyBoard.css",
+    "src/library/suites/bravais/middleBar/middleBar.css",
+    "src/styles/searchBox.css"
+  ]
+}

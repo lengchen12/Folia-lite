@@ -1,0 +1,232 @@
+import type { ActiveLocalLyricsSource, LocalLyricsPriority, LocalSong, LyricData } from '../../types';
+import { LyricParserFactory } from './LyricParserFactory';
+import { readLocalSongLyricInventory, type LocalSongLyricInventoryKey } from './localSongLyricInventory';
+
+// src/utils/lyrics/localSongLyrics.ts
+// 歌词解析的唯一入口：先看数据库里存着的正文，再按设置里的「优先」在内嵌与外挂之间取舍。
+// 2026-11-21 的口径：没有「在线」这一类来源了（在线搜索已经移除），设置里的「优先」只决定
+// 「内嵌标签」和「同名 .lrc 外挂文件」同时存在时先用哪一份。数据库里两份正文都没有时，
+// 由设置页的「重构元数据」重新读一遍文件来补齐，解析路径本身不再去猜。
+
+export type ResolvedLocalSongLyrics = {
+    lyrics: LyricData | null;
+    source: ActiveLocalLyricsSource | null;
+};
+
+/** 这首歌在数据库里存着的那一份正文还在不在（首屏快照只有标志位，正文按曲补读）。 */
+const hasStoredContent = (song: LocalSong, source: ActiveLocalLyricsSource): boolean => {
+    if (source === 'online') return Boolean(song.matchedLyrics || song.matchedIsPureMusic);
+    if (source === 'local') return Boolean(song.hasLocalLyrics || song.localLyricsContent);
+    return Boolean(song.hasEmbeddedLyrics || song.embeddedLyricsContent);
+};
+
+/** 旧的「在线」优先档：在线搜索已经移除，读到时按内嵌处理，别让老设置把歌曲变成无歌词。 */
+const normalizePriority = (priority: LocalLyricsPriority): 'local' | 'embedded' => (
+    priority === 'local' ? 'local' : 'embedded'
+);
+
+/**
+ * 手动钉过的来源已经没正文了（外挂 .lrc 被删、标签被重写）：这种行以前会永久解析成「无歌词」，
+ * 现在先摘掉这个钉，再走正常的优先链。
+ */
+export const hasStaleLyricsSelection = (song: LocalSong): boolean => {
+    if (!song.lyricsSource) return false;
+    return !hasStoredContent(song, song.lyricsSource);
+};
+
+/**
+ * 数据库优先的选源：手动钉住的来源若仍有正文就用它；否则按「优先」在内嵌与外挂之间取舍。
+ * 没有「在线」这一类，也不在解析时读磁盘——磁盘上的东西由导入/重构元数据写进数据库。
+ */
+export const selectLocalSongLyricsSource = (
+    song: LocalSong,
+    priority: LocalLyricsPriority,
+): ActiveLocalLyricsSource | null => {
+    const pinned = song.lyricsSource;
+    if (pinned && hasStoredContent(song, pinned)) return pinned;
+    if (song.markedPureMusic) return null;
+
+    const preferred = normalizePriority(priority);
+    const order: ActiveLocalLyricsSource[] = preferred === 'local'
+        ? ['local', 'embedded']
+        : ['embedded', 'local'];
+    for (const candidate of order) {
+        if (hasStoredContent(song, candidate)) return candidate;
+    }
+    return null;
+};
+
+const hasText = (value: string | undefined): value is string => Boolean(value && value.trim());
+
+const payloadOf = (song: LocalSong, source: ActiveLocalLyricsSource) => (
+    source === 'local' ? song.localLyricsContent : song.embeddedLyricsContent
+);
+
+/**
+ * 首屏快照里没有正文时，按曲补读完整记录；记录里也没有正文时，当场从音频文件修一次。
+ *
+ * 第二步是 2026-11-21 加的：库里出现「标志位说有、正文是空」这种坏行时（被摘要写回擦掉过），
+ * 不该要求用户去设置里重扫一遍才能听歌词——播放到这一首就该自愈。
+ */
+const withLyricPayload = async (
+    song: LocalSong,
+    source: ActiveLocalLyricsSource,
+): Promise<LocalSong> => {
+    let fullSong = song;
+    if (!hasText(payloadOf(song, source))) {
+        const { getLocalSong } = await import('../../services/db');
+        fullSong = (await getLocalSong(song.id)) ?? song;
+    }
+    if (hasText(payloadOf(fullSong, source))) return fullSong;
+    if (source === 'local') return fullSong;
+    const { repairLocalSongLyrics } = await import('../../services/localMusicService');
+    return (await repairLocalSongLyrics(fullSong.id)) ?? fullSong;
+};
+
+const describeForLog = (song: LocalSong) => ({
+    id: song.id,
+    title: song.title,
+    lyricsSource: song.lyricsSource,
+    hasLocalLyrics: Boolean(song.hasLocalLyrics),
+    hasEmbeddedLyrics: Boolean(song.hasEmbeddedLyrics),
+    markedPureMusic: Boolean(song.markedPureMusic),
+});
+
+/** Dev-only breadcrumb: one line per song that ends up without lyrics, with the fields it turned on. */
+const logMissingLyrics = (song: LocalSong, priority: LocalLyricsPriority, reason: string) => {
+    if (!import.meta.env.DEV) return;
+    console.warn(`[Lyrics] ${reason}`, describeForLog(song), 'priority', priority);
+};
+
+/**
+ * Drops a pinned source that no longer exists, once, so the row stops reading as "no lyrics".
+ * Reads the full record first: the in-memory snapshot may be a summary without the payloads, and
+ * writing that back would erase the very lyric we are trying to keep.
+ */
+const dropStaleLyricsSelection = (song: LocalSong) => {
+    if (!hasStaleLyricsSelection(song)) return;
+    logMissingLyrics(song, 'local', 'dropping a lyrics source that no longer exists');
+    void (async () => {
+        try {
+            const { getLocalSong, saveLocalSong } = await import('../../services/db');
+            const fullSong = await getLocalSong(song.id);
+            if (!fullSong) return;
+            await saveLocalSong({ ...fullSong, lyricsSource: undefined, hasManualLyricSelection: false });
+        } catch (error) {
+            if (import.meta.env.DEV) console.warn('[Lyrics] could not drop the stale source', error);
+        }
+    })();
+};
+
+/** Parses the payload selected by the explicit source or the configured priority. */
+export const resolveLocalSongLyrics = async (
+    song: LocalSong,
+    priority: LocalLyricsPriority,
+): Promise<ResolvedLocalSongLyrics> => {
+    dropStaleLyricsSelection(song);
+
+    const source = selectLocalSongLyricsSource(song, priority);
+    if (source === 'local') {
+        const fullSong = await withLyricPayload(song, source);
+        if (!hasText(fullSong.localLyricsContent)) {
+            logMissingLyrics(song, priority, 'the local lyric payload is missing');
+            return { lyrics: null, source: null };
+        }
+        const lyrics = await LyricParserFactory.parse({
+            type: 'local',
+            lrcContent: fullSong.localLyricsContent,
+            tLrcContent: fullSong.localTranslationLyricsContent,
+            formatHint: fullSong.localLyricsFormat,
+        });
+        return { lyrics, source };
+    }
+    if (source === 'embedded') {
+        const fullSong = await withLyricPayload(song, source);
+        if (!hasText(fullSong.embeddedLyricsContent)) {
+            logMissingLyrics(song, priority, 'the embedded lyric payload is missing');
+            return { lyrics: null, source: null };
+        }
+        const lyrics = await LyricParserFactory.parse({
+            type: 'embedded',
+            textContent: fullSong.embeddedLyricsContent,
+            translationContent: fullSong.embeddedTranslationLyricsContent,
+        });
+        return { lyrics, source };
+    }
+    logMissingLyrics(song, priority, 'no lyrics source at all');
+    return { lyrics: null, source: null };
+};
+
+/**
+ * 列出这首歌**同时存在**的每一种本地歌词（内嵌 / 外挂 / 系统），各解析各的。
+ *
+ * 和 `resolveLocalSongLyrics` 的区别：那条是「播放该用哪一份」，会被手动钉住的 `lyricsSource`
+ * 和工作台的「优先」设置压成一份；歌词工作台第一步要同时展示三种来源，用那条会出现
+ * 「钉了 local 之后内嵌的灯永远是灭的」。这里完全不看 `lyricsSource`。
+ *
+ * 某个来源在库里标着有、正文却是空的（摘要行或老记录的坏行），先按曲补读整行，内嵌再当场
+ * 从音频文件修一次；修不出来就返回 null（灯不亮），不猜。
+ */
+export type LocalSongLyricVariants = Record<LocalSongLyricInventoryKey, LyricData | null>;
+
+export const resolveLocalSongLyricVariants = async (song: LocalSong): Promise<LocalSongLyricVariants> => {
+    let fullSong = song;
+    const inventoryNeedsPayload = Object.values(readLocalSongLyricInventory(song))
+        .some(entry => !hasText(entry.content));
+    if (inventoryNeedsPayload) {
+        const { getLocalSong } = await import('../../services/db');
+        fullSong = (await getLocalSong(song.id)) ?? song;
+    }
+
+    let inventory = readLocalSongLyricInventory(fullSong);
+    if (inventory.embedded && !hasText(inventory.embedded.content)) {
+        const { repairLocalSongLyrics } = await import('../../services/localMusicService');
+        const repaired = await repairLocalSongLyrics(fullSong.id);
+        if (repaired) {
+            fullSong = repaired;
+            inventory = readLocalSongLyricInventory(fullSong);
+        }
+    }
+
+    // 内嵌与外挂是文件真值：每次解析都去读盘（只读，不写库）。
+    // 「现有系统」才是库里的工作产物（用户逐字稿），两条路互不覆盖。
+    try {
+        const { readSongLyricsFromDisk } = await import('../../services/localMusicService');
+        const disk = await readSongLyricsFromDisk(fullSong.id);
+        if (disk) {
+            inventory = { ...inventory };
+            if (disk.embeddedLyrics) {
+                inventory.embedded = { ...inventory.embedded, content: disk.embeddedLyrics, translation: disk.embeddedTranslation };
+            }
+            if (disk.sidecarLyrics) {
+                inventory.sidecar = { ...inventory.sidecar, content: disk.sidecarLyrics, translation: disk.sidecarTranslation };
+            }
+        }
+    } catch (error) {
+        console.warn('[Lyrics] falling back to the stored lyric copies', error);
+    }
+
+    const parse = async (key: LocalSongLyricInventoryKey): Promise<LyricData | null> => {
+        const entry = inventory[key];
+        if (!entry || !hasText(entry.content)) return null;
+        if (key === 'embedded') {
+            return LyricParserFactory.parse({
+                type: 'embedded',
+                textContent: entry.content,
+                translationContent: entry.translation,
+            });
+        }
+        return LyricParserFactory.parse({
+            type: 'local',
+            lrcContent: entry.content,
+            tLrcContent: entry.translation,
+            formatHint: entry.format,
+        });
+    };
+
+    return {
+        sidecar: await parse('sidecar'),
+        system: await parse('system'),
+        embedded: await parse('embedded'),
+    };
+};

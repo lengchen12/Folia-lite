@@ -1,0 +1,63 @@
+{
+    "appId": "top.izuna.folialite",
+    "productName": "Folia",
+    "copyright": "AGPL-3.0 · folia-lite, built from the folia project",
+    "directories": {
+        "output": "release",
+        "buildResources": "build"
+    },
+    "electronDist": "node_modules/electron/dist",
+    "electronLanguages": ["en-US", "zh-CN", "vi", "id"],
+    "asar": true,
+    "files": [
+        "dist/**/*",
+        "electron/**/*",
+        "shared/**/*",
+        "package.json",
+        "!**/*.map"
+    ],
+    "extraFiles": [
+        {
+            "from": "packaging/portable/README-portable.txt",
+            "to": "README.txt"
+        }
+    ],
+    "extraResources": [
+        {
+            "from": "build/icon.png",
+            "to": "icon.png"
+        },
+        {
+            "from": "build/trayTemplate.png",
+            "to": "trayTemplate.png"
+        },
+        {
+            "from": "build/trayTemplate@2x.png",
+            "to": "trayTemplate@2x.png"
+        },
+        {
+            "from": "build/miao.png",
+            "to": "miao.png"
+        },
+        {
+            "from": "build/thumbar",
+            "to": "thumbar"
+        },
+        {
+            "from": "models/README.txt",
+            "to": "models/README.txt"
+        },
+        {
+            "from": "build/folia-wallpaper-helper.exe",
+            "to": "folia-wallpaper-helper.exe"
+        }
+    ],
+    "win": {
+        "target": [
+            "dir"
+        ],
+        "icon": "build/icon.png",
+        "executableName": "Folia"
+    },
+    "artifactName": "folia-lite-${version}-portable-${arch}.${ext}"
+}

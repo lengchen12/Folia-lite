@@ -1,0 +1,77 @@
+/* 由 tools/gen-history-poster-tokens.mjs 从 src/assets/history/poster/tokens.json 生成，别手改。 */
+/* 改设计：编辑 tokens.json，然后 node tools/gen-history-poster-tokens.mjs。 */
+
+:root {
+    --hb-ground-top: #141020;
+    --hb-ground-mid: #1b1430;
+    --hb-ground-bottom: #120f1c;
+    --hb-ground: linear-gradient(180deg, #141020 0%, #1b1430 55%, #120f1c 100%);
+    --hb-vignette-alpha: 0.28;
+    --hb-reflection-alpha: 0.06;
+    --hb-aurora-1: radial-gradient(circle at 16% 10%, rgba(123, 108, 246, 0.24) 0%, rgba(123, 108, 246, 0) 58%);
+    --hb-aurora-1-blur: 120px;
+    --hb-aurora-1-drift: 46px;
+    --hb-aurora-2: radial-gradient(circle at 82% 26%, rgba(176, 98, 216, 0.2) 0%, rgba(176, 98, 216, 0) 52%);
+    --hb-aurora-2-blur: 140px;
+    --hb-aurora-2-drift: 58px;
+    --hb-aurora-3: radial-gradient(circle at 58% 74%, rgba(240, 166, 200, 0.16) 0%, rgba(240, 166, 200, 0) 46%);
+    --hb-aurora-3-blur: 160px;
+    --hb-aurora-3-drift: 38px;
+    --hb-ink-primary: #F6F2FF;
+    --hb-ink-secondary: rgba(246, 242, 255, 0.66);
+    --hb-ink-faint: rgba(246, 242, 255, 0.42);
+    --hb-ink-ghost: rgba(246, 242, 255, 0.10);
+    --hb-accent-from: #8B7CF8;
+    --hb-accent-via: #D06BD8;
+    --hb-accent-to: #F2A6C6;
+    --hb-accent: linear-gradient(90deg, #8B7CF8 0%, #D06BD8 52%, #F2A6C6 100%);
+    --hb-stroke-card: rgba(255, 255, 255, 0.08);
+    --hb-stroke-divider: rgba(255, 255, 255, 0.10);
+    --hb-stroke-baseline: rgba(255, 255, 255, 0.12);
+    --hb-stroke-top-light: rgba(255, 255, 255, 0.06);
+    --hb-radius-card: 20px;
+    --hb-radius-panel: 16px;
+    --hb-radius-thumb: 6px;
+    --hb-radius-bar: 3px;
+    --hb-radius-ring: 5px;
+    --hb-space-page-x: 32px;
+    --hb-space-page-y: 40px;
+    --hb-space-block: 32px;
+    --hb-space-inner: 14px;
+    --hb-type-title: 48px;
+    --hb-type-title-weight: 500;
+    --hb-type-title-tracking: 0.02em;
+    --hb-type-title-line-height: 1.08;
+    --hb-type-eyebrow: 11px;
+    --hb-type-eyebrow-tracking: 0.3em;
+    --hb-type-hero: 88px;
+    --hb-type-hero-weight: 500;
+    --hb-type-hero-line-height: 1;
+    --hb-type-hero-unit: 30px;
+    --hb-type-section-title: 14px;
+    --hb-type-section-title-tracking: 0.01em;
+    --hb-type-body: 13px;
+    --hb-type-small: 11px;
+    --hb-type-rank: 14px;
+    --hb-type-streak-hero: 44px;
+    --hb-type-streak-hero-weight: 500;
+    --hb-type-stamp: 18px;
+    --hb-bar-height: 104px;
+    --hb-bar-width: 8px;
+    --hb-bar-gap: 6px;
+    --hb-bar-radius: 3px;
+    --hb-bar-min-stub: 2px;
+    --hb-bar-grow-ms: 450ms;
+    --hb-ring-diameter: 132px;
+    --hb-ring-tick-width: 3px;
+    --hb-ring-min-tick: 2px;
+    --hb-ring-tick-gap: 3deg;
+    --hb-motion-enter: 600ms;
+    --hb-motion-enter-step: 60ms;
+    --hb-motion-reduce: 200ms;
+    --hb-motion-enter-rise: 8px;
+    --hb-bp-two-column: 420px;
+    /* compact 档（<1120）：与 src/utils/layoutBand.ts 的 LAYOUT_BAND_MID_MIN_PX 对齐（原来是 944）。 */
+    --hb-bp-stack: 1120px;
+    --hb-bp-wide: 1200px;
+}

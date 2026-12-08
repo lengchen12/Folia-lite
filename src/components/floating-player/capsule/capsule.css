@@ -1,0 +1,553 @@
+/* src/components/floating-player/capsule/capsule.css
+ *
+ * 播放胶囊的皮：材质、尺寸、进度珠、封面键。
+ * 与业务完全无关——颜色只从 --capsule-accent / --text-primary / --bg-color 取，
+ * 尺寸只从 capsuleMetrics.ts 的同一套数字来（这里用 CSS 变量复述一遍，两处必须同步）。
+ *
+ * 状态用 data 属性表达，不要在组件里拼条件类名：
+ *   data-capsule-state="rest | expanded | quick"
+ *   data-daylight="true | false"
+ */
+
+.capsule {
+    /* 尺寸口径，与 capsuleMetrics.ts 一一对应 */
+    --capsule-width: 640px;
+    --capsule-radius: 28px;
+    --capsule-rest-h: 32px;
+    --capsule-expanded-h: 72px;
+    --capsule-quick-h: 104px;
+    --capsule-cover: 48px;
+    --capsule-bead: 24px;
+    --capsule-slot: 36px;
+    /* 两端「上一首 / 下一首」的珠子：比主珠小一号，读得出层级 */
+    --capsule-peek: 14px;
+    /* rest 态轨道两头的留白 = 热区盒的一半 + 视觉珠子半径：轨道端头正好顶在珠子边上 */
+    --capsule-rest-inset: calc(12px + var(--capsule-peek) / 2);
+    --capsule-track: 3px;
+    --capsule-hit: 20px;
+
+    --capsule-accent: var(--text-accent, #6e9bd4);
+
+    /* 玻璃：夜间黑 40% + 白 5% 描边 */
+    --capsule-surface: rgba(10, 10, 14, 0.4);
+    --capsule-surface-rest: rgba(10, 10, 14, 0.3);
+    --capsule-line: rgba(255, 255, 255, 0.06);
+    --capsule-line-inner: rgba(255, 255, 255, 0.05);
+    --capsule-track-rest: rgba(255, 255, 255, 0.13);
+    --capsule-shadow: 0 25px 50px -12px rgba(0, 0, 0, 0.25);
+
+    position: relative;
+    display: flex;
+    flex-direction: column;
+    justify-content: center;
+    box-sizing: border-box;
+    width: 100%;
+    max-width: var(--capsule-width);
+    /* 撑开锚点：底边 + 水平中心。宽度在 rest/expanded/quick/timeline 之间变化时，
+       只有上沿往上长，下沿和左右中心都不动，免得切换时整条横向挪一下。 */
+    transform-origin: 50% 100%;
+    border: 1px solid var(--capsule-line);
+    border-radius: var(--capsule-radius);
+    background: var(--capsule-surface);
+    color: var(--text-primary, #f2eced);
+    box-shadow: var(--capsule-shadow), inset 0 1px 0 var(--capsule-line-inner);
+    -webkit-backdrop-filter: blur(24px) saturate(1.08);
+    backdrop-filter: blur(24px) saturate(1.08);
+    overflow: hidden;
+    transition:
+        background-color 0.3s ease,
+        border-color 0.3s ease,
+        box-shadow 0.3s ease;
+}
+
+/* 日间：白 60% + 白 20% 内描边 */
+.capsule[data-daylight='true'] {
+    --capsule-surface: rgba(255, 255, 255, 0.6);
+    --capsule-surface-rest: rgba(255, 255, 255, 0.56);
+    --capsule-line: rgba(255, 255, 255, 0.88);
+    --capsule-line-inner: rgba(255, 255, 255, 0.7);
+    --capsule-track-rest: rgba(20, 22, 30, 0.1);
+    --capsule-shadow: 0 18px 40px -18px rgba(20, 18, 26, 0.28);
+}
+
+/* 沉浸光感（data-glass="on"）：一层材质，只有折射 + 染色 + 玻璃厚度。
+   backdrop-filter 完全交给组件内联的 url(#…)，这里不加模糊——叠了就是「亚克力上面压玻璃」。
+   染色浓度由设置里的「底色」给，组件写 --capsule-glass-tint。 */
+.capsule[data-glass='on'] {
+    /* 只有一条边：折射本身在水晶边上会折出一道亮线，再补一圈 inset 描边就成了「双层边框」。 */
+    border-color: transparent;
+    background-color: var(--capsule-glass-tint, rgba(10, 10, 14, 0.34));
+    -webkit-backdrop-filter: var(--capsule-glass-filter, none);
+    backdrop-filter: var(--capsule-glass-filter, none);
+    /* 一条边，但这条边要有厚度：四边亮环 + 顶亮底暗 + 内侧一圈柔光 + 落在地面上的淡影。
+       环的亮度、柔光半径、投影的远近全部跟着「玻璃厚度」走 —— 厚度是物理量，
+       不该只体现在折射图里（那是一块 2px 的倒角差，肉眼看不出来）。 */
+    box-shadow:
+        var(--capsule-glass-shadow, var(--capsule-shadow)),
+        inset 0 0 0 1px var(--capsule-glass-rim, rgba(255, 255, 255, 0.13)),
+        inset 0 1px 0 var(--capsule-glass-rim-top, rgba(255, 255, 255, 0.26)),
+        inset 0 -1px 0 var(--capsule-glass-rim-bottom, rgba(0, 0, 0, 0.32)),
+        inset 0 0 var(--capsule-glass-glow, 34px) var(--capsule-glass-glow-color, rgba(255, 255, 255, 0.05));
+}
+
+.capsule[data-glass='on'][data-daylight='true'] {
+    box-shadow:
+        var(--capsule-glass-shadow, var(--capsule-shadow)),
+        inset 0 0 0 1px var(--capsule-glass-rim-light, rgba(255, 255, 255, 0.46)),
+        inset 0 1px 0 rgba(255, 255, 255, 0.82),
+        inset 0 -1px 0 rgba(90, 74, 56, 0.16),
+        inset 0 0 var(--capsule-glass-glow, 34px) var(--capsule-glass-glow-color-light, rgba(255, 255, 255, 0.16));
+}
+
+/* 关掉开关、以及形变的那 420ms：回到原来的模糊，像素级等于旧实现。 */
+.capsule[data-glass='off'],
+.capsule[data-glass='morph'] {
+    -webkit-backdrop-filter: blur(24px) saturate(1.08);
+    backdrop-filter: blur(24px) saturate(1.08);
+}
+
+/* 折射滤镜常驻在胶囊里，是 0×0 的 SVG：不参与布局、不吃指针。 */
+.capsule__refraction {
+    position: absolute;
+    top: 0;
+    left: 0;
+    width: 0;
+    height: 0;
+    pointer-events: none;
+}
+
+.capsule[data-capsule-state='rest'] {
+    height: var(--capsule-rest-h);
+    padding: 0 16px;
+    background: var(--capsule-surface-rest);
+    border-radius: calc(var(--capsule-rest-h) / 2);
+}
+
+.capsule[data-capsule-state='expanded'] {
+    height: var(--capsule-expanded-h);
+    padding: 11px 12px;
+}
+
+.capsule[data-capsule-state='quick'] {
+    height: var(--capsule-quick-h);
+    padding: 5px 12px 10px;
+}
+
+/* ── 收起态：轨道 + 封面珠 ───────────────────────────────── */
+
+.capsule__rest {
+    position: relative;
+    display: flex;
+    align-items: center;
+    width: 100%;
+    /* 热区撑到 20px，但轨道本身还是 3px */
+    min-height: var(--capsule-hit);
+}
+
+.capsule__rail {
+    position: relative;
+    /* 两头让给端点的珠子，主珠走到尽头时正好相切 */
+    margin: 0 var(--capsule-rest-inset);
+    width: auto;
+    flex: 1 1 auto;
+    height: var(--capsule-track);
+    border-radius: 2px;
+    background: var(--capsule-track-rest);
+}
+
+.capsule__fill {
+    position: absolute;
+    inset: 0;
+    border-radius: 2px;
+    background: var(--capsule-accent);
+    transform-origin: left center;
+    pointer-events: none;
+}
+
+.capsule__bead {
+    position: absolute;
+    top: 50%;
+    width: var(--capsule-bead);
+    height: var(--capsule-bead);
+    margin: calc(var(--capsule-bead) / -2) 0 0 calc(var(--capsule-bead) / -2);
+    border-radius: 50%;
+    overflow: hidden;
+    background: var(--capsule-accent);
+    /* 描边 = 轨道粗细，颜色 = 已播放段，两段连成一条 */
+    box-shadow:
+        0 0 0 var(--capsule-track) var(--capsule-accent),
+        0 2px 8px rgba(0, 0, 0, 0.45);
+    pointer-events: auto;
+    z-index: 2;
+    cursor: grab;
+    touch-action: none;
+    will-change: left;
+}
+
+.capsule__bead img {
+    display: block;
+    width: 100%;
+    height: 100%;
+    object-fit: cover;
+    user-select: none;
+    -webkit-user-drag: none;
+}
+
+/* 浅色封面上再补一圈发丝线，否则和纸底糊成一片 */
+.capsule__bead::after {
+    content: '';
+    position: absolute;
+    inset: 0;
+    border-radius: 50%;
+    box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.42);
+    pointer-events: none;
+}
+
+.capsule__bead[data-empty='true'] {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    color: rgba(255, 255, 255, 0.85);
+}
+
+/* 轨道两端「顶」着两颗更小的珠子：队列里的上一首 / 下一首封面。
+   轨道两头内缩 --capsule-rest-inset（热区盒一半 + 视觉珠子半径），轨道端头正好顶在珠子边缘；
+   主珠被夹在轨道内部，走到 0% / 100% 时与邻居相切。珠子坐在轨道外面，24px 的点击热区不压 20px 的拖拽区。
+   视觉上沿用主珠的语法（圆 + 一圈 3px 暗缝 + 发丝线），但小一号、没有强调色描边。 */
+.capsule__peek {
+    position: absolute;
+    top: 50%;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    width: 24px;
+    height: 24px;
+    margin: -12px 0 0;
+    padding: 0;
+    border: 0;
+    border-radius: 50%;
+    background: transparent;
+    -webkit-appearance: none;
+    appearance: none;
+    cursor: pointer;
+    z-index: 3;
+    transition: transform 0.16s ease;
+    touch-action: manipulation;
+}
+
+.capsule__peek--prev {
+    left: 0;
+}
+
+.capsule__peek--next {
+    right: 0;
+}
+
+.capsule__peek img {
+    display: block;
+    width: var(--capsule-peek);
+    height: var(--capsule-peek);
+    border-radius: 50%;
+    object-fit: cover;
+    background: var(--capsule-track-rest);
+    box-shadow:
+        0 0 0 var(--capsule-track) rgba(10, 9, 14, 0.92),
+        0 0 0 calc(var(--capsule-track) + 1px) rgba(255, 255, 255, 0.16),
+        0 1px 4px rgba(0, 0, 0, 0.34);
+    user-select: none;
+    -webkit-user-drag: none;
+    transition: transform 0.16s ease;
+}
+
+.capsule__peek:hover img {
+    transform: scale(1.08);
+}
+
+.capsule__peek:active img {
+    transform: scale(0.96);
+}
+
+.capsule__peek:focus-visible {
+    outline: 2px solid var(--capsule-accent);
+    outline-offset: 2px;
+}
+
+/* 没接切歌时只当装饰：不吃指针，拖拽照旧归下面的 range */
+.capsule__peek[disabled] {
+    pointer-events: none;
+    cursor: default;
+}
+
+/* 真身的 seek 控件：透明铺满，键盘、拖拽、iOS 的 pointerup 次序都白拿 */
+.capsule__range {
+    position: absolute;
+    inset: calc(var(--capsule-hit) / -2) 0;
+    width: 100%;
+    height: var(--capsule-hit);
+    margin: 0;
+    padding: 0;
+    opacity: 0;
+    cursor: pointer;
+    -webkit-appearance: none;
+    appearance: none;
+    background: transparent;
+}
+
+.capsule__range:disabled {
+    cursor: default;
+}
+
+.capsule__range:focus-visible {
+    opacity: 1;
+    outline: 2px solid var(--capsule-accent);
+    outline-offset: 4px;
+    border-radius: 999px;
+}
+
+/* ── 展开态：48 封面键 ───────────────────────────────────── */
+
+.capsule__cover {
+    position: relative;
+    display: flex;
+    flex-shrink: 0;
+    align-items: center;
+    justify-content: center;
+    width: var(--capsule-cover);
+    height: var(--capsule-cover);
+    border: 0;
+    border-radius: 50%;
+    overflow: hidden;
+    color: var(--bg-color, #0c0a16);
+    background: color-mix(in srgb, var(--capsule-accent) 88%, #000);
+    cursor: pointer;
+    transition:
+        transform 0.12s ease,
+        filter 0.2s ease;
+}
+
+.capsule__cover img {
+    position: absolute;
+    inset: 0;
+    width: 100%;
+    height: 100%;
+    object-fit: cover;
+    -webkit-user-drag: none;
+}
+
+/* 播放/暂停图标坐在一层 40% 的暗罩上：亮封面、暗封面都看得清 */
+.capsule__cover-glyph {
+    position: relative;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    width: 100%;
+    height: 100%;
+    color: #fff;
+    background: rgba(8, 8, 12, 0.4);
+}
+
+.capsule__cover[data-daylight='true'] .capsule__cover-glyph {
+    background: rgba(255, 255, 255, 0.34);
+    color: #14121b;
+}
+
+.capsule__cover:hover {
+    filter: brightness(1.06);
+}
+
+.capsule__cover:active {
+    transform: scale(0.96);
+}
+
+.capsule__cover:disabled {
+    opacity: 0.45;
+    cursor: default;
+    filter: none;
+}
+
+.capsule__cover:disabled:active {
+    transform: none;
+}
+
+/* 混音外环：只画一圈，不动布局 */
+.capsule__cover-ring {
+    position: absolute;
+    inset: -2px;
+    border-radius: 50%;
+    border: 2px solid transparent;
+    border-top-color: var(--capsule-accent);
+    border-right-color: var(--capsule-accent);
+    pointer-events: none;
+}
+
+/* ── 展开态：标题行 / 槽位 / 进度行 ───────────────────────── */
+
+/* 展开态是两列：左边一颗 48 封面（占满整行高），右边上标题行、下进度行。
+   加起来正好 48 + 12×2 = 72，不要改成「封面一行、进度另起一行」——那样 72 装不下。 */
+.capsule__main {
+    display: grid;
+    grid-template-columns: auto minmax(0, 1fr);
+    align-items: center;
+    gap: 10px;
+    min-width: 0;
+}
+
+.capsule__body {
+    display: flex;
+    flex-direction: column;
+    justify-content: center;
+    /* 36（标题行，被两个 36 槽位撑起来）+ 12（时间行）= 48，正好等于封面高度。
+       这里不能加 gap，一加就超出 72 的被裁掉。 */
+    gap: 0;
+    min-width: 0;
+}
+
+.capsule__headline {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    min-width: 0;
+}
+
+.capsule__meta {
+    display: flex;
+    flex-direction: column;
+    gap: 1px;
+    min-width: 0;
+    flex: 1;
+}
+
+/* 标题与备注同一行：备注小一号、压到 55%，没备注时整行只剩标题。 */
+.capsule__meta-row {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    gap: 6px;
+    min-width: 0;
+}
+
+.capsule__title {
+    font-size: 14px;
+    font-weight: 650;
+    line-height: 17px;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    min-width: 0;
+}
+
+.capsule__sub {
+    font-size: 11px;
+    line-height: 16px;
+    opacity: 0.55;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    flex-shrink: 0;
+}
+
+.capsule__progress {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    min-width: 0;
+}
+
+.capsule__time {
+    flex-shrink: 0;
+    font-family: var(--font-mono, ui-monospace, SFMono-Regular, Menlo, monospace);
+    font-size: 10px;
+    line-height: 11px;
+    font-variant-numeric: tabular-nums;
+    opacity: 0.65;
+}
+
+.capsule__time--lead {
+    text-align: right;
+}
+
+
+/* ── 无障碍与降级 ───────────────────────────────────────── */
+
+@media (prefers-reduced-motion: reduce) {
+    .capsule,
+    .capsule * {
+        transition-duration: 0.01ms !important;
+        animation-duration: 0.01ms !important;
+    }
+}
+
+@media (prefers-contrast: more) {
+    .capsule {
+        --capsule-line: rgba(255, 255, 255, 0.32);
+    }
+
+    .capsule[data-daylight='true'] {
+        --capsule-line: rgba(20, 18, 26, 0.28);
+    }
+}
+
+/* 播放时封面绕自己的圆心顺时针转 —— 唱片的感觉，不抢戏。 */
+@keyframes capsule-bead-spin {
+    from {
+        transform: rotate(0deg);
+    }
+    to {
+        transform: rotate(360deg);
+    }
+}
+
+.capsule__bead[data-playing='true'] img,
+.capsule__lyr-bead[data-playing='true'] .capsule__lyr-bead-img {
+    animation: capsule-bead-spin 10s linear infinite;
+}
+
+.capsule__bead:active {
+    cursor: grabbing;
+}
+
+@media (prefers-reduced-motion: reduce) {
+    .capsule__bead[data-playing='true'] img,
+    .capsule__lyr-bead[data-playing='true'] .capsule__lyr-bead-img {
+        animation: none;
+    }
+}
+
+/* 标题右侧那两颗：36px 的圆，与六格里的按钮同一套行为，只是常驻在标题旁。 */
+.capsule__slots {
+    display: flex;
+    align-items: center;
+    /* 与上面那排八格保持一致：2px。标题旁四颗之间不需要比工具条更松。 */
+    gap: 2px;
+    flex-shrink: 0;
+}
+
+.capsule__slot {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    width: var(--capsule-slot);
+    height: var(--capsule-slot);
+    border: 0;
+    border-radius: 50%;
+    color: inherit;
+    background: transparent;
+    opacity: 0.55;
+    cursor: pointer;
+    transition: background-color 0.18s, opacity 0.18s;
+}
+
+.capsule__slot:hover {
+    background: color-mix(in srgb, var(--text-primary, #fff) 10%, transparent);
+    opacity: 1;
+}
+
+.capsule__slot[data-active='true'] {
+    color: var(--capsule-accent);
+    opacity: 1;
+}
+
+.capsule__slot:disabled {
+    opacity: 0.25;
+    cursor: default;
+}

@@ -1,0 +1,1086 @@
+/* src/library/suites/bravais/history/historyBoard.css
+   看板海报（docs/plans/history-board-poster-design.md）的版式与材质。
+
+   这一张是「作品」，不是面板：底色、极光雾、暗角、顶光全在这里画，不借用 .bravais-poster 的纸面，
+   因为海报的底要压得住那层紫辉，而面板纸面是给卡片用的。
+   除 TOP5 的封面外没有任何位图：柱、环、光斑都是 div 与内联 SVG。
+
+   前缀 hb- = history board。 */
+
+/* 海报倾斜着进场：整页要读，既不能缩放也不能裁字，于是只在**左侧**让出排版宽度
+   （数值由 stage 按倾斜角写进 --bravais-poster-clear-x，见 bravaisFrame 的 posterTiltInset）。
+   右侧只留基准内边距，底子与背景照旧铺满整条缝、可以转出屏外。 */
+.bravais-seam[data-bravais-seam='poster'] .hb-poster {
+    padding-left: calc(22px + var(--bravais-poster-clear-x, 0px) * 0.6);
+    padding-right: 22px;
+}
+
+.hb-poster {
+    /* 墨与强调色：强调色由封面取色在行内覆盖（--hb-a/--hb-b/--hb-c），
+       这三支只是取不到色时的中性回退 —— 不再默认落成紫色。 */
+    --hb-ink: #f6f2ff;
+    --hb-ink-2: rgba(246, 242, 255, 0.66);
+    --hb-ink-3: rgba(246, 242, 255, 0.42);
+    --hb-a: #857f74;
+    --hb-b: #a9a294;
+    --hb-c: #cfc8ba;
+    --hb-line: rgba(255, 255, 255, 0.1);
+    --hb-hair: rgba(255, 255, 255, 0.06);
+    --hb-serif: 'Noto Serif SC', 'Source Han Serif SC', 'Songti SC', STSong, 'SimSun', serif;
+
+    position: relative;
+    display: flex;
+    flex-direction: column;
+    width: 100%;
+    /* 高度跟着缝走（父层是定高的）：min-height 只有在父层定高时才解析得到，
+       用它时窗口一高，海报就停在内容高度上，底部留一大片空。 */
+    height: 100%;
+    box-sizing: border-box;
+    padding: 30px 22px 24px;
+    overflow-x: hidden;
+    overflow-y: auto;
+    /* 一整页底：和卡片同款圆角、只有一层很淡的压暗（有封面时见下面那条），
+       比卡片更透明；高度可以超过缝的底边，让「TOP 5」不被悬浮播放器压住。 */
+    border-radius: 16px;
+    background: transparent;
+    box-shadow: none;
+    color: var(--hb-ink);
+    container-type: inline-size;
+    isolation: isolate;
+    overscroll-behavior: contain;
+    scrollbar-width: none;
+}
+
+/* ── 图片背景（海报墙的做法：一张封面做大景，压暗去色） ─────────── */
+
+/* 有封面时只留一层很淡的压暗，让图与缝的纸面都透出来。 */
+.hb-poster[data-has-backdrop='true'] {
+    background: linear-gradient(180deg, rgba(12, 10, 20, 0.3) 0%, rgba(16, 12, 28, 0.4) 52%, rgba(8, 7, 14, 0.58) 100%);
+}
+
+.hb-backdrop {
+    position: absolute;
+    z-index: 0;
+    inset: 0;
+    overflow: hidden;
+    border-radius: inherit;
+    pointer-events: none;
+}
+
+.hb-backdrop img {
+    width: 100%;
+    height: 100%;
+    object-fit: cover;
+    object-position: 50% 38%;
+    filter: blur(26px) saturate(1.08) brightness(0.82);
+    transform: scale(1.16);
+    opacity: 0.62;
+}
+
+/* 图上再压一层同色系的雾（颜色跟着封面走），保证白字始终有底（文案不被图吃掉）。 */
+.hb-backdrop::after {
+    position: absolute;
+    inset: 0;
+    background:
+        radial-gradient(120% 92% at 16% 0%, color-mix(in srgb, var(--hb-a) 46%, transparent) 0%, transparent 62%),
+        radial-gradient(96% 84% at 100% 28%, color-mix(in srgb, var(--hb-b) 34%, transparent) 0%, transparent 58%),
+        linear-gradient(180deg, rgba(10, 8, 18, 0.22) 0%, rgba(10, 8, 18, 0.58) 100%);
+    content: '';
+}
+
+.hb-poster::-webkit-scrollbar {
+    width: 0;
+    height: 0;
+}
+
+/* 顶部那道「玻璃反光」：只压在内容之上，不参与命中。 */
+.hb-poster::before {
+    position: absolute;
+    z-index: 0;
+    top: 0;
+    right: 0;
+    left: 0;
+    height: 160px;
+    background: linear-gradient(180deg, rgba(255, 255, 255, 0.07), transparent);
+    pointer-events: none;
+    content: '';
+}
+
+/* 四角压暗（20–30%）：让极光雾的边自己消失，而不是被圆角切断。 */
+.hb-poster::after {
+    position: absolute;
+    z-index: 0;
+    inset: 0;
+    border-radius: inherit;
+    box-shadow: inset 0 0 120px rgba(0, 0, 0, 0.42);
+    pointer-events: none;
+    content: '';
+}
+
+/* ── 极光雾 ─────────────────────────────────────────────── */
+
+.hb-aurora {
+    position: absolute;
+    z-index: 0;
+    inset: 0;
+    overflow: hidden;
+    border-radius: inherit;
+    pointer-events: none;
+}
+
+.hb-aurora__blob {
+    position: absolute;
+    width: 46%;
+    aspect-ratio: 1;
+    border-radius: 50%;
+    filter: blur(64px);
+    opacity: 0.24;
+    will-change: transform;
+}
+
+.hb-aurora__blob--a {
+    top: -10%;
+    left: -16%;
+    background: radial-gradient(circle, color-mix(in srgb, var(--hb-a) 82%, transparent) 0%, transparent 70%);
+    animation: hb-drift-a 46s ease-in-out infinite alternate;
+}
+
+.hb-aurora__blob--b {
+    top: 12%;
+    right: -20%;
+    width: 52%;
+    background: radial-gradient(circle, color-mix(in srgb, var(--hb-b) 78%, transparent) 0%, transparent 70%);
+    opacity: 0.22;
+    animation: hb-drift-b 58s ease-in-out infinite alternate;
+}
+
+.hb-aurora__blob--c {
+    bottom: -6%;
+    left: 6%;
+    width: 58%;
+    background: radial-gradient(circle, color-mix(in srgb, var(--hb-c) 72%, transparent) 0%, transparent 72%);
+    opacity: 0.16;
+    animation: hb-drift-c 64s ease-in-out infinite alternate;
+}
+
+@keyframes hb-drift-a {
+    from { transform: translate3d(0, 0, 0) scale(1); }
+    to { transform: translate3d(2%, 1.5%, 0) scale(1.04); }
+}
+
+@keyframes hb-drift-b {
+    from { transform: translate3d(0, 0, 0) scale(1.02); }
+    to { transform: translate3d(-2%, 2%, 0) scale(1); }
+}
+
+@keyframes hb-drift-c {
+    from { transform: translate3d(0, 0, 0) scale(1); }
+    to { transform: translate3d(1.5%, -2%, 0) scale(1.03); }
+}
+
+/* ── 阅读序列 ───────────────────────────────────────────── */
+
+.hb-stack {
+    position: relative;
+    z-index: 1;
+    display: flex;
+    flex-direction: column;
+    gap: 14px;
+    width: 100%;
+    /* 整叠内容撑满海报高度（父层是竖向 flex，这里吃掉所有多余高度），
+       多出来的那一截再交给最后一张卡（词云）吃掉 —— margin: auto 会把它居中、
+       反而撑不满，所以这里不能写 auto。 */
+    flex: 1 1 auto;
+    margin: 0;
+}
+
+/* 入场：八块依次上浮 8px + 淡入，间隔 60ms，总时长 ≤ 600ms。 */
+.hb-stack > * {
+    animation: hb-rise 0.42s cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+.hb-stack > :nth-child(2) { animation-delay: 60ms; }
+.hb-stack > :nth-child(3) { animation-delay: 120ms; }
+.hb-stack > :nth-child(4) { animation-delay: 180ms; }
+.hb-stack > :nth-child(5) { animation-delay: 240ms; }
+.hb-stack > :nth-child(6) { animation-delay: 300ms; }
+
+@keyframes hb-rise {
+    from {
+        opacity: 0;
+        transform: translateY(8px);
+    }
+    to {
+        opacity: 1;
+        transform: none;
+    }
+}
+
+/* ── 半透明底纹 ─────────────────────────────────────────── */
+/* 图在下面、字在上面：每块自带一层薄玻璃（强调色 12–20% 叠在图上），
+   卡片之间靠 .hb-stack / .hb-grid 的间距分开。连续收听那块自带卡片，不再套一层。
+   抬头不套玻璃（标题直接压在图上传，靠描边阴影立住）。 */
+.hb-hero,
+.hb-carousel,
+.hb-zone:not(.hb-zone--streak) {
+    position: relative;
+    z-index: 1;
+    box-sizing: border-box;
+    padding: 14px;
+    border: 1px solid rgba(255, 255, 255, 0.1);
+    border-radius: 16px;
+    background: linear-gradient(
+        150deg,
+        color-mix(in srgb, var(--hb-b) 20%, transparent) 0%,
+        color-mix(in srgb, var(--hb-a) 12%, transparent) 52%,
+        rgba(255, 255, 255, 0.02) 100%
+    );
+    backdrop-filter: blur(14px) saturate(1.05);
+}
+
+/* ── 抬头（无容器感，整块贴右缘） ───────────────────────── */
+
+.hb-head {
+    display: flex;
+    align-items: flex-end;
+    justify-content: flex-end;
+    gap: 18px;
+    text-align: right;
+}
+
+.hb-head__title h2 {
+    margin: 0;
+    font-family: var(--hb-serif);
+    font-size: clamp(26px, 8cqw, 34px);
+    font-weight: 650;
+    line-height: 1.06;
+    letter-spacing: 0.02em;
+    /* 标题直接压在图上传，没有玻璃垫底：靠这层阴影立住。 */
+    text-shadow: 0 2px 18px rgba(0, 0, 0, 0.55), 0 1px 2px rgba(0, 0, 0, 0.4);
+}
+
+.hb-head__title p {
+    margin: 8px 0 0;
+    font-size: 10px;
+    font-weight: 500;
+    letter-spacing: 0.3em;
+    color: var(--hb-ink-3);
+    text-transform: uppercase;
+    text-shadow: 0 1px 10px rgba(0, 0, 0, 0.5);
+}
+
+/* 日期在标题左侧、同一个水平线上：抬头因此只占一行，卡片整体上移一截。 */
+.hb-head__window {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    padding-bottom: 8px;
+    font-family: var(--hb-serif);
+    font-size: 15px;
+    color: var(--hb-ink-2);
+    white-space: nowrap;
+}
+
+.hb-head__rule {
+    width: 24px;
+    height: 1px;
+    background: var(--hb-ink-2);
+    opacity: 0.5;
+}
+
+/* ── 陪伴行（累计时长 + 播完曲目数） ─────────────────────── */
+
+.hb-hero__caption {
+    margin: 0 0 6px;
+    font-size: 12px;
+    color: var(--hb-ink-2);
+}
+
+.hb-hero__value {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: baseline;
+    gap: 8px;
+    margin: 0;
+}
+
+/* 字号随位数收缩：3 位是设计稿的 88px，之后每多一位按比例缩；
+   单位是 em、竖线是 em，所以整组一起缩，不会被挤成一条长条。 */
+.hb-hero__figure {
+    display: inline-flex;
+    align-items: baseline;
+    gap: 4px;
+    min-width: 0;
+    font-size: clamp(18px, calc(min(11.5cqw, 52px) * 3 / var(--hb-len, 3)), 52px);
+}
+
+.hb-hero__figure b {
+    font-family: var(--hb-serif);
+    font-size: 1em;
+    font-weight: 600;
+    line-height: 1;
+    letter-spacing: -0.01em;
+    font-variant-numeric: tabular-nums;
+}
+
+.hb-hero__unit {
+    font-family: var(--hb-serif);
+    font-size: 0.3em;
+    color: var(--hb-ink-2);
+    transform: translateY(-0.06em);
+}
+
+/* 图标挂在这一格里，所以按 em 跟着数字一起缩。 */
+.hb-hero__icon {
+    flex: none;
+    align-self: center;
+    width: 0.26em;
+    height: 0.26em;
+    margin-left: 0.04em;
+    color: var(--hb-ink-2);
+    opacity: 0.75;
+}
+
+/* 两格之间一条细竖线：比空格更清楚地说明这是两件事。 */
+.hb-hero__divider {
+    flex: none;
+    align-self: center;
+    width: 1px;
+    height: 1.8em;
+    margin: 0 4px;
+    background: var(--hb-line);
+}
+
+.hb-zone {
+    display: flex;
+    flex-direction: column;
+    min-width: 0;
+}
+
+.hb-zone__title {
+    margin: 0 0 8px;
+    font-size: 13px;
+    font-weight: 600;
+    color: var(--hb-ink-2);
+}
+
+/* ── 年度热力图 ─────────────────────────────────────────── */
+
+/*
+ * 一年 365 格：列 = 周，行 = 星期（周一在上）。格子尺寸由容器宽度推出来，所以海报变窄时
+ * 只缩格子、不横向滚动；52/53 列都靠 --hb-weeks 这一个变量。
+ * 五个强度级别全部走 color-mix(var(--hb-a|b|c))，即跟着封面取色走。
+ */
+
+/* 卡片里那句说明：轮播两页共用一条，样式与「陪伴您」那句一致（13px，不加重）。 */
+.hb-caption {
+    margin: 0 0 8px;
+    font-size: 12px;
+    color: var(--hb-ink-2);
+}
+
+/* 轮播卡：只有这一层底纹，两页共用。两页叠在同一个网格格里，
+   卡片高度取更高的那一页（表盘组），换页时海报不会跟着缩。 */
+.hb-carousel {
+    position: relative;
+    display: grid;
+    min-width: 0;
+}
+
+.hb-carousel__switch {
+    position: absolute;
+    top: 8px;
+    right: 8px;
+    z-index: 2;
+    display: grid;
+    place-items: center;
+    width: 22px;
+    height: 22px;
+    padding: 0;
+    border: 0;
+    background: none;
+    color: var(--hb-ink-3);
+    cursor: pointer;
+    transition: color 160ms ease, transform 160ms ease;
+}
+
+.hb-carousel__switch:hover,
+.hb-carousel__switch:focus-visible {
+    color: var(--hb-ink);
+    transform: rotate(180deg);
+}
+
+/* 两页共用同一个网格格：谁高卡片就跟谁走，换页只换内容不做任何位移。
+   隐藏用 visibility，不画出来也不吃掉鼠标——这样两页之间不会互相透出来。 */
+.hb-slide {
+    grid-area: 1 / 1;
+    display: flex;
+    flex-direction: column;
+    min-width: 0;
+    transition: opacity 240ms ease;
+}
+
+.hb-slide[data-active='false'] {
+    opacity: 0;
+    visibility: hidden;
+    pointer-events: none;
+}
+
+/* 表盘贴左、右边留给「最喜欢哪三个时段」那句话；两栏都按内容走。 */
+/* 表盘在左、那句话在右，一行读完；只有窄到放不下时才改成上下。 */
+.hb-hours {
+    display: flex;
+    flex-wrap: nowrap;
+    align-items: center;
+    gap: 16px;
+    min-width: 0;
+    margin: 2px 0 0;
+}
+
+@container (max-width: 400px) {
+    .hb-hours {
+        flex-wrap: wrap;
+        gap: 10px;
+    }
+}
+
+.hb-favorite {
+    flex: 1 1 0;
+    min-width: 9em;
+    max-width: 22em;
+    margin: 0;
+    font-size: 14px;
+    line-height: 1.7;
+    color: var(--hb-ink-2);
+}
+
+/* 只有数字跳出来：「时」「:00」「jam」都跟正文同一档，读起来先看到时间。 */
+.hb-favorite__value {
+    font-size: 19px;
+    font-weight: 600;
+    line-height: 1.2;
+    font-variant-numeric: tabular-nums;
+    color: var(--hb-ink);
+}
+
+.hb-favorite__time {
+    white-space: nowrap;
+}
+
+.hb-favorite__sep {
+    white-space: pre;
+}
+
+@media (prefers-reduced-motion: reduce) {
+    .hb-slide {
+        transition: none;
+    }
+}
+
+.hb-heat {
+    --hb-heat-gap: 4px;
+    /* 减去薄玻璃那 18px×2 的内边距：格子铺满可用宽度，窄海报只缩格子。
+       下界 7px 是「能看清哪天有听」的最小尺寸；真挤不下时允许横向滚动，
+       宁可多一截滚动条，也不要缩成一团噪点。 */
+    --hb-heat-cell: clamp(7px, calc((100cqw - 34px) / var(--hb-weeks, 36) - var(--hb-heat-gap)), 18px);
+
+    position: relative;
+    display: flex;
+    flex-direction: column;
+    min-width: 0;
+}
+
+/* 热力图底部那行「年度盘点」：贴着容器底边、靠右，和网格同宽。
+   刻意做得像一行注释而不是按钮——它是这一块的收尾，不是第二个焦点。 */
+.hb-heat__review {
+    display: inline-flex;
+    align-self: flex-end;
+    align-items: center;
+    gap: 2px;
+    margin-top: 6px;
+    padding: 2px 2px 2px 8px;
+    border: 0;
+    background: none;
+    font-family: var(--hb-serif, inherit);
+    font-size: 11.5px;
+    letter-spacing: 0.06em;
+    color: var(--hb-ink-3);
+    cursor: pointer;
+    transition: color 160ms ease;
+}
+
+.hb-heat__review:hover,
+.hb-heat__review:focus-visible {
+    color: var(--hb-ink);
+}
+
+.hb-heat__review-arrow {
+    font-size: 15px;
+    line-height: 1;
+    transform: translateY(-0.5px);
+}
+
+/* 容器窄就先退间距，仍放不下才让网格自己横向滚动（滚动条隐藏，不占高度）。 */
+@container (max-width: 720px) {
+    .hb-heat {
+        --hb-heat-gap: 3px;
+    }
+}
+
+.hb-heat__grid {
+    display: grid;
+    grid-auto-flow: column;
+    grid-template-rows: repeat(7, var(--hb-heat-cell));
+    grid-auto-columns: var(--hb-heat-cell);
+    gap: var(--hb-heat-gap);
+    min-width: 0;
+    /* 极窄海报上格子有 7px 下限，放不下就自己滚，别把方块压成噪点。 */
+    overflow-x: auto;
+    overflow-y: hidden;
+    scrollbar-width: none;
+}
+
+.hb-heat__grid::-webkit-scrollbar {
+    display: none;
+}
+
+.hb-heat__cell {
+    width: var(--hb-heat-cell);
+    height: var(--hb-heat-cell);
+    border-radius: 2px;
+    background: rgba(255, 255, 255, 0.055);
+    transition: background-color 120ms ease;
+}
+
+.hb-heat__cell[data-level='1'] { background: color-mix(in srgb, var(--hb-a) 22%, transparent); }
+.hb-heat__cell[data-level='2'] { background: color-mix(in srgb, var(--hb-a) 46%, transparent); }
+.hb-heat__cell[data-level='3'] { background: color-mix(in srgb, var(--hb-b) 70%, transparent); }
+.hb-heat__cell[data-level='4'] { background: color-mix(in srgb, var(--hb-c) 96%, transparent); }
+
+/* 较亮的格子给一点内发光；最亮那档再叠一道缓慢扫过的斜光。
+   流光只挂在 level 4（通常几十格），不是 365 格一起动，CPU/GPU 都不吃紧。 */
+.hb-heat__cell[data-level='3'] {
+    box-shadow: inset 0 0 6px color-mix(in srgb, var(--hb-c) 34%, transparent);
+}
+
+.hb-heat__cell[data-level='4'] {
+    position: relative;
+    overflow: hidden;
+    box-shadow: inset 0 0 8px color-mix(in srgb, var(--hb-c) 46%, transparent);
+}
+
+.hb-heat__cell[data-level='4']::after {
+    content: '';
+    position: absolute;
+    inset: -60% -45%;
+    background: linear-gradient(
+        112deg,
+        transparent 36%,
+        rgba(255, 255, 255, 0.72) 50%,
+        transparent 64%
+    );
+    transform: translate3d(-130%, 0, 0);
+    animation: hb-sheen 6.4s ease-in-out infinite;
+    /* 负延迟 = 一进场就各自处在不同相位，不会同时闪。 */
+    animation-delay: calc(var(--hb-index, 0) * -37ms);
+    pointer-events: none;
+}
+
+@keyframes hb-sheen {
+    0%,
+    58% {
+        transform: translate3d(-130%, 0, 0);
+    }
+
+    84%,
+    100% {
+        transform: translate3d(130%, 0, 0);
+    }
+}
+
+/* 没听的那天是一块低对比的底，不是纯黑。 */
+.hb-heat__cell[data-empty='true'] {
+    opacity: 0.65;
+}
+
+.hb-heat__cell:hover {
+    outline: 1px solid rgba(255, 255, 255, 0.85);
+    outline-offset: 1px;
+}
+
+.hb-heat__tip {
+    position: absolute;
+    top: 0;
+    left: 0;
+    z-index: 3;
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+    max-width: 168px;
+    padding: 7px 10px;
+    border-radius: 8px;
+    background: rgba(12, 10, 18, 0.92);
+    box-shadow: 0 0 0 1px rgba(255, 255, 255, 0.08);
+    color: var(--hb-ink);
+    font-size: 11px;
+    line-height: 1.4;
+    pointer-events: none;
+    will-change: transform;
+}
+
+.hb-heat__tip[data-visible='false'] {
+    display: none;
+}
+
+.hb-heat__tip b {
+    font-size: 11px;
+    font-weight: 600;
+    font-variant-numeric: tabular-nums;
+}
+
+.hb-heat__tip span {
+    color: var(--hb-ink-2);
+}
+
+/* ── 上午 / 下午两个表盘 ────────────────────────────────── */
+
+.hb-clocks {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 6px;
+    margin-top: 2px;
+}
+
+.hb-clocks {
+    flex: 0 0 auto;
+    gap: 4px;
+    margin: 0;
+}
+
+.hb-clock {
+    position: relative;
+    width: min(150px, 30cqw);
+    margin: 0;
+    aspect-ratio: 1;
+}
+
+.hb-clock svg {
+    display: block;
+    width: 100%;
+    height: 100%;
+}
+
+/* 表盘：一圈细线 + 十二根刻度，12 / 3 / 6 / 9 点那四根更长。
+   柱从圈外沿往外长，空小时只留刻度，所以任何一天都是完整的十二格。 */
+.hb-clock__face {
+    fill: none;
+    stroke: var(--hb-hair);
+    stroke-width: 0.9;
+}
+
+.hb-clock__tick {
+    stroke: var(--hb-line);
+    stroke-width: 1.1;
+    stroke-linecap: round;
+}
+
+.hb-clock g[data-active='true'] .hb-clock__tick {
+    stroke: var(--hb-ink-2);
+}
+
+/* 表盘中心只放一枚小图标（上午 / 下午），四周不带任何时间文本。 */
+.hb-clock__icon {
+    position: absolute;
+    inset: 0;
+    display: grid;
+    place-items: center;
+    color: var(--hb-ink-3);
+    opacity: 0.6;
+    pointer-events: none;
+}
+
+.hb-clock__icon svg {
+    width: 11%;
+    height: 11%;
+    stroke-width: 1.3;
+}
+
+/* 悬停任意一格，出「16:00」这样的小标签，落在那一格朝外的方向上。 */
+.hb-clock__tip {
+    position: absolute;
+    z-index: 2;
+    transform: translate(-50%, -50%);
+    padding: 3px 7px;
+    border-radius: 6px;
+    background: rgba(12, 10, 18, 0.92);
+    box-shadow: 0 0 0 1px rgba(255, 255, 255, 0.08);
+    color: var(--hb-ink);
+    font-size: 11px;
+    font-variant-numeric: tabular-nums;
+    white-space: nowrap;
+    pointer-events: none;
+}
+
+/* ── 热力图下面那一排：两格数字 + 周度横条 ──────────────── */
+
+.hb-heat-foot {
+    display: flex;
+    flex-wrap: nowrap;
+    align-items: center;
+    gap: 18px;
+    margin-top: 8px;
+}
+
+/* 三格之间用一道不显眼的竖线分开，比留白更能说明「这是三件事」。 */
+.hb-heat-foot > .hb-figure + .hb-figure,
+.hb-heat-foot > .hb-weekbars {
+    padding-left: 22px;
+    border-left: 1px solid rgba(255, 255, 255, 0.08);
+}
+
+.hb-poster[data-daylight='true'] .hb-heat-foot > .hb-figure + .hb-figure,
+.hb-poster[data-daylight='true'] .hb-heat-foot > .hb-weekbars {
+    border-left-color: rgba(36, 29, 24, 0.1);
+}
+
+.hb-figure {
+    flex: 0 0 auto;
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+    min-width: 0;
+}
+
+.hb-figure__value {
+    display: flex;
+    align-items: baseline;
+    gap: 4px;
+    margin: 0;
+    line-height: 1;
+    color: var(--hb-ink);
+}
+
+.hb-figure__value b {
+    font-size: 26px;
+    font-weight: 600;
+    font-variant-numeric: tabular-nums;
+}
+
+.hb-figure__value span {
+    font-size: 11px;
+    color: var(--hb-ink-3);
+}
+
+.hb-figure__caption {
+    margin: 0;
+    font-size: 11px;
+    color: var(--hb-ink-3);
+}
+
+.hb-weekbars {
+    flex: 0 1 auto;
+    display: flex;
+    flex-direction: column;
+    gap: 1px;
+    width: min(190px, 40%);
+    max-width: 100%;
+    min-width: 0;
+    overflow: hidden;
+    margin-left: auto;
+    font-size: 8px;
+    line-height: 1;
+}
+
+/* 一行一根细条：行高压到 9px，七行加起来比一个数字还矮。 */
+.hb-weekbars__row {
+    display: grid;
+    grid-template-columns: 2.4em minmax(0, 1fr);
+    align-items: center;
+    gap: 4px;
+    height: 8px;
+    line-height: 1;
+}
+
+.hb-weekbars__row em {
+    font-size: 8px;
+    font-style: normal;
+    line-height: 1;
+    color: var(--hb-ink-3);
+    text-align: right;
+    white-space: nowrap;
+}
+
+.hb-weekbars__row i {
+    display: block;
+    height: 2.5px;
+    border-radius: 1.5px;
+    background: linear-gradient(90deg, var(--hb-a), var(--hb-b));
+}
+
+.hb-weekbars__row[data-peak='true'] i {
+    background: linear-gradient(90deg, var(--hb-b), var(--hb-c));
+}
+
+.hb-weekbars__row[data-peak='true'] em {
+    color: var(--hb-ink-2);
+}
+
+@container (max-width: 420px) {
+    .hb-heat-foot {
+        gap: 12px;
+    }
+
+    .hb-figure__value b {
+        font-size: 22px;
+    }
+}
+
+/* ── 总计行 ─────────────────────────────────────────────── */
+
+/* ── 您常听这些（词云 + 缩略图） ─────────────────────────── */
+
+/* 最后一张卡是这个竖列里唯一会长高的：海报剩下的高度都给它。 */
+.hb-zone--top {
+    flex: 1 1 auto;
+    min-height: 0;
+    /* 第二道闸：就算画布自己没兜住，卡片也不让词露到外面。 */
+    overflow: hidden;
+}
+
+.hb-zone__empty {
+    margin: 8px 0 0;
+    font-size: 12px;
+    color: var(--hb-ink-3);
+}
+
+.hb-cloud__head {
+    display: flex;
+    align-items: flex-start;
+    justify-content: space-between;
+    gap: 10px;
+    /* 标题永远压在词上面：词被扫到画布上缘也不会盖住它。 */
+    position: relative;
+    z-index: 3;
+}
+
+.hb-cloud__switch {
+    display: grid;
+    flex: 0 0 auto;
+    place-items: center;
+    width: 22px;
+    height: 22px;
+    margin-top: -2px;
+    border: 0;
+    border-radius: 6px;
+    background: transparent;
+    color: var(--hb-ink-3);
+    cursor: pointer;
+    transition: color 160ms ease, background 160ms ease;
+}
+
+.hb-cloud__switch:hover {
+    color: var(--hb-ink);
+    background: rgba(255, 255, 255, 0.07);
+}
+
+/* 词云画布：字体以 cqw 起算，词的字号是它的倍数，所以海报缩放时整套一起缩。 */
+.hb-cloud__canvas {
+    position: relative;
+    flex: 1 1 auto;
+    /* 必须是 0：给死 min-height 时，窗口一矮画布就比卡片高，四个边都会裁到字。 */
+    min-height: 0;
+    margin: 8px 0 10px;
+    /* 自己是查询容器：词的字号按「画布宽度的千分比」给，和布局用的虚拟画布同一把尺子。 */
+    container-type: inline-size;
+    /* 硬边界：词再怎么被扫，也只能在这块里露头（标题下面、缩略图上面）。 */
+    overflow: hidden;
+    contain: paint;
+    border-radius: 4px;
+    line-height: 1;
+}
+
+.hb-cloud__word {
+    position: absolute;
+    z-index: 1;
+    transform: translate(-50%, -50%);
+    font-family: var(--hb-serif);
+    font-weight: 400;
+    /* 字墨会超出 line-height: 1 的行盒（衬线的升降部 / 回退字体），
+       留出行高与内边距，四边裁切才不会切到字本身。 */
+    line-height: 1.3;
+    padding: 0.04em 0.16em;
+    color: rgba(255, 255, 255, 0.92);
+    /* 扫过词云时逐帧只改 transform，先给它自己一层。 */
+    will-change: transform;
+    white-space: nowrap;
+    text-shadow: 0 1px 10px rgba(0, 0, 0, 0.45);
+    transition: opacity 200ms ease;
+}
+
+.hb-cloud__word[data-top1='true'] {
+    /* 第一名永远压在别的词上面（扫过时也不会被盖住）。 */
+    z-index: 3;
+    color: color-mix(in srgb, var(--hb-c) 74%, #fff);
+    text-shadow: 0 1px 16px color-mix(in srgb, var(--hb-b) 46%, transparent);
+}
+
+.hb-cloud__thumbs {
+    display: flex;
+    flex: 0 0 auto;
+    justify-content: center;
+    gap: 6px;
+    margin: 0;
+    padding: 0;
+    list-style: none;
+}
+
+.hb-cloud__thumb {
+    flex: 0 0 auto;
+    width: 30px;
+    aspect-ratio: 1;
+    overflow: hidden;
+    border-radius: 5px;
+    background: rgba(255, 255, 255, 0.08);
+}
+
+.hb-cloud__thumb img {
+    display: block;
+    width: 100%;
+    height: 100%;
+    object-fit: cover;
+}
+
+.hb-cloud__thumb-empty {
+    display: grid;
+    place-items: center;
+    width: 100%;
+    height: 100%;
+    font-size: 10px;
+    color: var(--hb-ink-2);
+    background: linear-gradient(135deg, color-mix(in srgb, var(--hb-a) 62%, transparent), color-mix(in srgb, var(--hb-c) 42%, transparent));
+}
+
+/* ── 空窗口 / 骨架 ─────────────────────────────────────── */
+
+.hb-empty {
+    margin: 12px 0 0;
+    font-size: 15px;
+    line-height: 1.7;
+    color: var(--hb-ink-2);
+    text-align: center;
+}
+
+.hb-skeleton {
+    border-radius: 12px;
+    background: rgba(255, 255, 255, 0.06);
+}
+
+.hb-skeleton--hero { height: 96px; }
+.hb-skeleton--chart { height: 176px; }
+.hb-skeleton--rows { height: 190px; }
+
+/* ── 矮窗口：先压间距，再缩热力图（TOP5 永不裁） ────────── */
+
+@media (max-height: 820px) {
+    .hb-stack { gap: 20px; }
+    .hb-heat { --hb-heat-cell: clamp(6px, calc((100cqw - 40px) / var(--hb-weeks, 36) - var(--hb-heat-gap)), 18px); }
+    .hb-poster { padding: 32px 28px; }
+}
+
+/* ── 亮色：纸面 + 淡极光（海报本身保持一套结构） ────────── */
+
+.hb-poster[data-daylight='true'] {
+    --hb-ink: #241d18;
+    --hb-ink-2: rgba(36, 29, 24, 0.68);
+    --hb-ink-3: rgba(36, 29, 24, 0.46);
+    --hb-line: rgba(36, 29, 24, 0.14);
+    --hb-hair: rgba(36, 29, 24, 0.08);
+
+    background: transparent;
+    box-shadow: none;
+}
+
+.hb-poster[data-daylight='true']::before {
+    background: linear-gradient(180deg, rgba(255, 255, 255, 0.7), transparent);
+}
+
+.hb-poster[data-daylight='true']::after {
+    box-shadow: inset 0 0 110px rgba(126, 92, 52, 0.16);
+}
+
+.hb-poster[data-daylight='true'] .hb-aurora__blob {
+    opacity: 0.16;
+}
+
+/* 亮色下图片只做一点肌理：白纸上的玻璃要透，不能糊成一张灰图。 */
+.hb-poster[data-daylight='true'] .hb-backdrop img {
+    opacity: 0.26;
+    filter: blur(24px) saturate(0.85) brightness(1.06);
+}
+
+.hb-poster[data-daylight='true'] .hb-backdrop::after {
+    background: linear-gradient(180deg, rgba(249, 245, 238, 0.5) 0%, rgba(232, 222, 208, 0.8) 100%);
+}
+
+.hb-poster[data-daylight='true'] .hb-hero,
+.hb-poster[data-daylight='true'] .hb-zone:not(.hb-zone--streak),
+.hb-poster[data-daylight='true'] .hb-heat {
+    border-color: rgba(36, 29, 24, 0.1);
+    background: linear-gradient(150deg, rgba(255, 255, 255, 0.62) 0%, rgba(255, 255, 255, 0.4) 60%, rgba(255, 255, 255, 0.24) 100%);
+}
+
+.hb-poster[data-daylight='true'] .hb-streak {
+    border-color: rgba(36, 29, 24, 0.12);
+    background: linear-gradient(150deg, color-mix(in srgb, var(--hb-c) 16%, transparent) 0%, color-mix(in srgb, var(--hb-a) 10%, transparent) 56%, rgba(255, 255, 255, 0.4) 100%);
+}
+
+/* 亮色纸上标题是深字，阴影换成浅色光晕，否则会糊成一团黑。 */
+.hb-poster[data-daylight='true'] .hb-head__title h2 {
+    text-shadow: 0 1px 0 rgba(255, 255, 255, 0.72), 0 2px 16px rgba(255, 253, 248, 0.6);
+}
+
+.hb-poster[data-daylight='true'] .hb-head__title p {
+    text-shadow: 0 1px 10px rgba(255, 255, 255, 0.65);
+}
+
+.hb-poster[data-daylight='true'] .hb-heat__cell {
+    background: rgba(36, 29, 24, 0.07);
+}
+
+.hb-poster[data-daylight='true'] .hb-heat__cell[data-level='1'] { background: color-mix(in srgb, var(--hb-a) 26%, transparent); }
+.hb-poster[data-daylight='true'] .hb-heat__cell[data-level='2'] { background: color-mix(in srgb, var(--hb-a) 52%, transparent); }
+.hb-poster[data-daylight='true'] .hb-heat__cell[data-level='3'] { background: color-mix(in srgb, var(--hb-b) 74%, transparent); }
+.hb-poster[data-daylight='true'] .hb-heat__cell[data-level='4'] { background: color-mix(in srgb, var(--hb-c) 100%, transparent); }
+
+.hb-poster[data-daylight='true'] .hb-heat__tip {
+    background: rgba(250, 246, 238, 0.96);
+    color: var(--hb-ink);
+    box-shadow: 0 0 0 1px rgba(36, 29, 24, 0.12);
+}
+
+.hb-poster[data-daylight='true'] .hb-skeleton {
+    background: rgba(36, 29, 24, 0.07);
+}
+
+/* ── 减少动态效果：只留一次性淡入 ───────────────────────── */
+
+@media (prefers-reduced-motion: reduce) {
+    .hb-stack > *,
+    .hb-aurora__blob {
+        animation: none !important;
+    }
+
+    .hb-heat__cell {
+        transition: none;
+    }
+
+    .hb-heat__cell[data-level='4']::after {
+        animation: none;
+        opacity: 0;
+    }
+
+    .hb-stack > * {
+        opacity: 1;
+        transform: none;
+    }
+}

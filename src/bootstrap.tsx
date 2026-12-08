@@ -1,0 +1,132 @@
+import React from 'react';
+import ReactDOM from 'react-dom/client';
+import './i18n/config';
+import './index.css';
+import './styles/searchBox.css';
+import App from './App';
+import { ErrorBoundary } from './components/system/ErrorBoundary';
+import i18n from './i18n/config';
+import AppSplashGate from './components/AppSplashGate';
+import RemoteControlApp from './components/remote/RemoteControlApp';
+import { migrateLegacyLocalCoverAssetsInBackground } from './services/localCoverAssetService';import { sweepOrphanArtifacts } from './services/artifactHousekeeping';
+import { seedAffinityFromLibrary } from './services/taste/affinityStore';
+import { ensureBuiltinPlaylists } from './services/builtinPlaylists';
+import { normalizeSongRatings } from './services/songRating';
+import { installLibrarySuiteChromeCommands } from './library/app/installLibrarySuiteChromeCommands';
+import { installNativeDragGuard } from './utils/nativeDragGuard';
+import { prewarmSavedVisualizer, prewarmVisualizersWhenIdle } from './components/visualizer/prewarmVisualizers';
+import { isMainAppSurface, isRemoteControlSurface } from './utils/appSurface';
+// 副作用 import：store 在模块加载时就把 `<html data-reduce-motion>` 写好并保持同步。放在 bootstrap
+// 而不是 App 里，是因为下面按 URL 挂的根不止 App —— 远程控制窗口的进度辉光也读这个属性。
+import './stores/useMotionSettingsStore';
+
+// src/bootstrap.tsx
+// Mounts the React app after index.tsx installs runtime-level browser shims.
+
+
+// #394: with a selection on the page, native drag-and-drop would hijack slider gestures. Installed
+// here, for every surface this bundle mounts, rather than inside App so the remote-control root is
+// covered too and App.tsx does not grow. See utils/nativeDragGuard.ts.
+installNativeDragGuard();
+
+const rootElement = document.getElementById('root');
+if (!rootElement) {
+    throw new Error('Could not find root element to mount to');
+}
+
+const root = ReactDOM.createRoot(rootElement);
+const isRemoteControl = isRemoteControlSurface;
+const isMainApp = isMainAppSurface;
+
+const FirstScreenMounted: React.FC<{ children: React.ReactNode }> = ({ children }) => {
+    React.useEffect(() => {
+        prewarmVisualizersWhenIdle();
+    }, []);
+    return <>{children}</>;
+};
+
+// 最后一道保险：App 自己抛错时至少给一句人话和一个重新加载，而不是整片黑。
+// 包在 <AppSplashGate> 外面，因为出错的来源可能就在 gate 里。
+const AppCrashFallback: React.FC = () => (
+    <div
+        style={{
+            position: 'fixed', inset: 0, display: 'flex', flexDirection: 'column',
+            alignItems: 'center', justifyContent: 'center', gap: 18, padding: 32,
+            background: '#12101a', color: '#f2eefc', textAlign: 'center',
+            fontFamily: 'system-ui, -apple-system, "Segoe UI", sans-serif',
+        }}
+    >
+        <p style={{ margin: 0, fontSize: 16, opacity: 0.86 }}>{i18n.t('crash.appCrashed')}</p>
+        <button
+            type="button"
+            onClick={() => window.location.reload()}
+            style={{
+                padding: '8px 18px', borderRadius: 999, border: '1px solid rgba(255,255,255,.28)',
+                background: 'rgba(255,255,255,.08)', color: 'inherit', fontSize: 14, cursor: 'pointer',
+            }}
+        >
+            {i18n.t('crash.reload')}
+        </button>
+    </div>
+);
+
+const renderApp = () => root.render(
+    // dev 下 StrictMode 会把整棵树双次渲染：换层那一跳在 dev 里约 350ms，production 只有 31ms，
+    // 91% 是这个放大。生产构建里 StrictMode 本来就不产生任何运行时开销，所以这里去掉它只影响开发观感。
+    <ErrorBoundary label="app" fallback={<AppCrashFallback />}>
+        <AppSplashGate>
+            {isRemoteControl
+                ? <RemoteControlApp />
+                : <FirstScreenMounted><App /></FirstScreenMounted>}
+        </AppSplashGate>
+    </ErrorBoundary>
+);
+
+// Library suites declare their chrome actions in their manifests; the palette cannot import the
+// registry, so the commands are put into its list here, before anything renders (main window only,
+// like the mod commands below). A clashing execute shortcut throws here, at startup.
+if (isMainApp) installLibrarySuiteChromeCommands();
+
+// 保存的歌词样式可以趁首屏加载遮罩还在时先准备（雾笺在后台编着色器，见 visualizer/prewarmVisualizers.ts）。
+// 不等它，和下面的 mod 加载一起跑；别的启动慢的样式等首屏出来、页面空闲时再准备（FirstScreenMounted）。
+if (isMainApp) prewarmSavedVisualizer();
+
+// Covers written by older builds may still sit in IndexedDB as Blobs; move them into the Electron
+// store in the background, as startup did through the removed Web cover runtime.
+void migrateLegacyLocalCoverAssetsInBackground();
+
+// 没有歌再引用的封面（删歌、删目录、重扫换过的老封面）会一直躺在 `local-cover-assets/` 里。
+// 首屏之后、等一会儿再扫：这一趟要遍历整张 `local_music`，抢在封面解码前面只会让第一帧变慢。
+if (isMainApp) {
+    window.setTimeout(() => {
+        void sweepOrphanArtifacts()
+            .then(result => {
+                if (result.removed > 0) {
+                    console.log(`[Storage] swept ${result.removed} of ${result.orphans} orphan artifacts`);
+                }
+            })
+            .catch((error: unknown) => console.warn('[Storage] orphan sweep failed', error));
+    }, 8000);
+}
+
+// 曲库里的播放次数在喜爱度引擎之前就积着，拿它们播一次种，免得升级后每首歌都从 50 分重新开始。
+// 只跑一次（标记写在库里），总开关关着时直接返回；失败只留一行日志，绝不挡启动。
+if (isMainApp) {
+    window.setTimeout(() => {
+        void seedAffinityFromLibrary()
+            .then(seeded => {
+                if (seeded > 0) console.log(`[Taste] seeded ${seeded} affinity rows from the library`);
+            })
+            .catch((error: unknown) => console.warn('[Taste] seeding the affinity rows failed', error));
+    }, 10_000);
+}
+// 内置播放列表：收藏播放列表改名，并且第一次启动时布下四张星级分组。
+// 只跑一次（标记写在本地存储）：被删掉的分组不会在下次启动又长回来。
+if (isMainApp) {
+    window.setTimeout(() => {
+        void ensureBuiltinPlaylists(key => i18n.t(key))
+            .then(() => normalizeSongRatings())
+            .catch((error: unknown) => console.warn('[Playlists] seeding the built-in playlists failed', error));
+    }, 3000);
+}
+renderApp();

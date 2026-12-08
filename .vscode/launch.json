@@ -1,0 +1,12 @@
+{
+    "version": "0.2.0",
+    "configurations": [
+        {
+            "name": "Folia 桌面版（F5 一键启动）",
+            "type": "node-terminal",
+            "request": "launch",
+            "command": "cmd /c tools\\start-dev.cmd",
+            "cwd": "${workspaceFolder}"
+        }
+    ]
+}

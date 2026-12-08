@@ -1,0 +1,13 @@
+<svg width="512" height="512" viewBox="0 0 512 512" fill="none" xmlns="http://www.w3.org/2000/svg">
+  <defs>
+    <linearGradient id="foliaGreen" x1="0" y1="1" x2="1" y2="0">
+      <stop offset="0" stop-color="#5ED1A4"/>
+      <stop offset="0.5" stop-color="#8FE8AE"/>
+      <stop offset="1" stop-color="#AFF7B6"/>
+    </linearGradient>
+  </defs>
+  <rect x="32" y="32" width="448" height="448" rx="106" fill="url(#foliaGreen)"/>
+    <rect x="151" y="131" width="96" height="280" rx="48" fill="#FFFFFF"/>
+    <rect x="227" y="131" width="176" height="87" rx="43.5" fill="#FFFFFF"/>
+    <rect x="151" y="247" width="220" height="63" rx="31.5" fill="#FFFFFF"/>
+</svg>
