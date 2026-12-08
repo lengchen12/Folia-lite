@@ -140,6 +140,7 @@
 | T4 | `test/unit/electron/localAppServer.test.ts` | 只 bind 127.0.0.1；`..%2f` 越界返回 400；`no-store`；未知路径回 index；端口占用返回可读错误 |
 | T5 | `tools/check-release-layout.mjs`（新增 `npm run check:release`，挂进 gate） | 静态检查 R1/R3/R4 + `VitePWA` 必须按 `ELECTRON` 关；`electron-builder.json files` 不含 `data` |
 | T6 | `dev/packaging/verifyRelease.mjs` | 解 zip 到临时目录：`data/` 只有占位；`resources/app.asar` 存在；无 `data/session`、无 `data/config.json`、无 `ai-usage.jsonl`；`--smoke` 跑通退出码 0 |
+| T7 | `dev/packaging/verifyDataCompat.mjs`（`npm run verify:data-compat`） | 解 zip，只搬旧 `config.json`、`session/IndexedDB`、`session/Local Storage`，起包断言 `origin`、`storage=ok`、`store` 含 `local_music`、条数 ≥ `--min-songs`、`dbv` 正常 | 把旧 `data/` 指向新包时必须读出原来的库；探针读的是 Dexie 的 `local_music`，不是已废弃的 `songs` 表 |
 
 ### 6.2 人工（发布清单，`docs/packaging.md` §冒烟）
 

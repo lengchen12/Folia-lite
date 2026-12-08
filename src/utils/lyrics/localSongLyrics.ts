@@ -1,6 +1,8 @@
-import type { ActiveLocalLyricsSource, LocalLyricsPriority, LocalSong, LyricData } from '../../types';
+﻿import type { ActiveLocalLyricsSource, LocalLyricsPriority, LocalSong, LyricData } from '../../types';
 import { LyricParserFactory } from './LyricParserFactory';
 import { readLocalSongLyricInventory, type LocalSongLyricInventoryKey } from './localSongLyricInventory';
+import { NO_LYRICS_STATUS, deriveLyricsProvenance, granularityOfLyrics, rankLyricsCandidates, type LyricsCandidateKind, type LyricsStatus } from './lyricsStatus';
+import { lyricsSourceOrderForPriority, readStoredLyricsSourceOrder, readStoredLyricsWordFirst } from '../../services/lyrics/lyricsSelectionSettings';
 
 // src/utils/lyrics/localSongLyrics.ts
 // 歌词解析的唯一入口：先看数据库里存着的正文，再按设置里的「优先」在内嵌与外挂之间取舍。
@@ -11,6 +13,8 @@ import { readLocalSongLyricInventory, type LocalSongLyricInventoryKey } from './
 export type ResolvedLocalSongLyrics = {
     lyrics: LyricData | null;
     source: ActiveLocalLyricsSource | null;
+    /** 这一份的粒度与来源，给角标用；没有歌词时是 NO_LYRICS_STATUS。 */
+    status: LyricsStatus;
 };
 
 /** 这首歌在数据库里存着的那一份正文还在不在（首屏快照只有标志位，正文按曲补读）。 */
@@ -119,18 +123,118 @@ const dropStaleLyricsSelection = (song: LocalSong) => {
 };
 
 /** Parses the payload selected by the explicit source or the configured priority. */
+type LyricsCandidate = {
+    kind: LyricsCandidateKind;
+    content: string;
+    translation?: string;
+    format?: LocalSong['localLyricsFormat'];
+    source: ActiveLocalLyricsSource;
+};
+
+const parseCandidate = async (candidate: LyricsCandidate): Promise<LyricData | null> => {
+    if (candidate.kind === 'embedded') {
+        return LyricParserFactory.parse({
+            type: 'embedded',
+            textContent: candidate.content,
+            translationContent: candidate.translation,
+        });
+    }
+    return LyricParserFactory.parse({
+        type: 'local',
+        lrcContent: candidate.content,
+        tLrcContent: candidate.translation,
+        formatHint: candidate.format,
+    });
+};
+
+/**
+ * 把「库里同时存在的正文」列成三个候选：
+ *   app     = 本应用生成/校对过的那一份（工作台写库的 folia 文档）
+ *   sidecar = 外挂（写在 local 槽位的 sidecar 正文，或上传后仍保留的外挂镜像）
+ *   embedded = 文件自带标签
+ *
+ * 只有数量 ≥ 2 时才值得走排序：一份正文没什么可选的，走老路径更快。
+ */
+const candidatePayloads = (song: LocalSong): LyricsCandidate[] => {
+    const candidates: LyricsCandidate[] = [];
+    const localContent = song.localLyricsContent;
+    if (hasText(localContent)) {
+        const fromSidecarSlot = song.localLyricsOrigin === 'sidecar';
+        const provenance = deriveLyricsProvenance(song);
+        candidates.push({
+            kind: fromSidecarSlot || provenance === 'external' ? 'sidecar' : 'app',
+            content: localContent,
+            translation: song.localTranslationLyricsContent,
+            format: song.localLyricsFormat,
+            source: 'local',
+        });
+        // 用户上传/写库之后，外挂文件本身仍在旁边；镜像就是它的正文，独立参与排序。
+        if (hasText(song.localSidecarLyricsContent)) {
+            candidates.push({
+                kind: 'sidecar',
+                content: song.localSidecarLyricsContent,
+                format: song.localSidecarLyricsFormat,
+                source: 'local',
+            });
+        }
+    }
+    if (hasText(song.embeddedLyricsContent)) {
+        candidates.push({
+            kind: 'embedded',
+            content: song.embeddedLyricsContent,
+            translation: song.embeddedTranslationLyricsContent,
+            source: 'embedded',
+        });
+    }
+    return candidates;
+};
+
+/** Parses the payload selected by the explicit source, the user's order, or the configured priority. */
 export const resolveLocalSongLyrics = async (
     song: LocalSong,
     priority: LocalLyricsPriority,
 ): Promise<ResolvedLocalSongLyrics> => {
     dropStaleLyricsSelection(song);
 
+    const pinned = song.lyricsSource;
+    const pinnedUsable = Boolean(pinned && hasStoredContent(song, pinned));
+    const candidates = song.markedPureMusic ? [] : candidatePayloads(song);
+
+    // 手动钉住的来源是用户显式选择，永远第一；没有钉住且同时有多份正文时，按「逐字优先 + 用户排序」挑。
+    if (candidates.length >= 2 && !pinnedUsable) {
+        // 没显式存过顺序时，沿用旧的「内嵌 / 外挂 优先」：它就是这个顺序的默认值。
+        const order = readStoredLyricsSourceOrder() ?? lyricsSourceOrderForPriority(priority === 'embedded' ? 'embedded' : 'local');
+        const lyricsWordFirst = readStoredLyricsWordFirst();
+        const parsed: Array<LyricsCandidate & { lyrics: LyricData }> = [];
+        for (const candidate of candidates) {
+            const lyrics = await parseCandidate(candidate);
+            if (lyrics && lyrics.lines.length > 0) parsed.push({ ...candidate, lyrics });
+        }
+        const ranked = rankLyricsCandidates(
+            parsed.map(entry => ({ entry, kind: entry.kind, granularity: granularityOfLyrics(entry.lyrics) })),
+            order,
+            lyricsWordFirst,
+        );
+        // 数组下标在类型上是 T（没开 noUncheckedIndexedAccess），先显式判长度，if (best) 才不是恒真。
+        const best = ranked.length > 0 ? ranked[0].entry : undefined;
+        if (best) {
+            return {
+                lyrics: best.lyrics,
+                source: best.source,
+                status: {
+                    granularity: granularityOfLyrics(best.lyrics),
+                    provenance: best.kind === 'app' ? 'app' : 'external',
+                },
+            };
+        }
+    }
+
     const source = selectLocalSongLyricsSource(song, priority);
     if (source === 'local') {
         const fullSong = await withLyricPayload(song, source);
         if (!hasText(fullSong.localLyricsContent)) {
             logMissingLyrics(song, priority, 'the local lyric payload is missing');
-            return { lyrics: null, source: null };
+            return { lyrics: null, source: null, status: NO_LYRICS_STATUS };
         }
         const lyrics = await LyricParserFactory.parse({
             type: 'local',
@@ -138,23 +242,34 @@ export const resolveLocalSongLyrics = async (
             tLrcContent: fullSong.localTranslationLyricsContent,
             formatHint: fullSong.localLyricsFormat,
         });
-        return { lyrics, source };
+        return {
+            lyrics,
+            source,
+            status: {
+                granularity: granularityOfLyrics(lyrics),
+                provenance: deriveLyricsProvenance(fullSong),
+            },
+        };
     }
     if (source === 'embedded') {
         const fullSong = await withLyricPayload(song, source);
         if (!hasText(fullSong.embeddedLyricsContent)) {
             logMissingLyrics(song, priority, 'the embedded lyric payload is missing');
-            return { lyrics: null, source: null };
+            return { lyrics: null, source: null, status: NO_LYRICS_STATUS };
         }
         const lyrics = await LyricParserFactory.parse({
             type: 'embedded',
             textContent: fullSong.embeddedLyricsContent,
             translationContent: fullSong.embeddedTranslationLyricsContent,
         });
-        return { lyrics, source };
+        return {
+            lyrics,
+            source,
+            status: { granularity: granularityOfLyrics(lyrics), provenance: 'external' },
+        };
     }
     logMissingLyrics(song, priority, 'no lyrics source at all');
-    return { lyrics: null, source: null };
+    return { lyrics: null, source: null, status: NO_LYRICS_STATUS };
 };
 
 /**

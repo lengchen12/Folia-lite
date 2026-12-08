@@ -50,6 +50,8 @@ const REST_BADGE_SCALE = 0.72;
 import { prepareHifiSeek } from './hifi/hifiRouteTransport';
 import { useAutomixProgress } from './floating-player/chrome/useCapsuleChrome';
 import { selectWallLocate, useBottomDockStore, type DockCapsuleState } from '../stores/useBottomDockStore';
+import { useLyricsStatusStore } from '../stores/useLyricsStatusStore';
+import LyricsStatusBadge from './ui/LyricsStatusBadge';
 import { CAPSULE_TIMING } from './floating-player/capsuleTiming';
 import { resolveCapsuleMode } from './floating-player/resolveCapsuleMode';
 import { resolveCapsuleVisibility } from './floating-player/capsuleVisibility';
@@ -1257,6 +1259,20 @@ const ExpandedView: React.FC<ExpandedViewProps> = ({
     // 紧凑胶囊里的牌子要按比例缩一号（0.85），与 CompactCapsuleContent 保持一致。
     const compactLayout = useBottomDockStore(state => state.layout === 'compact');
     const { t } = useTranslation();
+    // 这首歌的歌词是哪一种：形状看粒度、深浅看来源。rest 与 timeline 不挂，
+    // 而这里本来就不是 rest（rest 走 CapsuleRest）；timeline 的封面被串走了（coverUrl 为空），
+    // 所以用 coverUrl 一起兜住。
+    const capsuleLyricsStatus = useLyricsStatusStore(state => state.status);
+    const lyricsBadgeTitle = capsuleLyricsStatus.granularity === null
+        ? t('lyricsWorkspace.sidecarIngestNoLyrics')
+        : [
+            capsuleLyricsStatus.granularity === 'word'
+                ? t('lyricsWorkspace.lyricsStatusWord')
+                : t('lyricsWorkspace.lyricsStatusLine'),
+            capsuleLyricsStatus.provenance === 'app'
+                ? t('lyricsWorkspace.lyricsStatusApp')
+                : t('lyricsWorkspace.lyricsStatusExternal'),
+        ].join(' · ');
     // 混音那一圈：0–1 的 MotionValue，逐帧走；没有混音时是 null，环不画。
     const automixProgress = useAutomixProgress();
     // 曲末那 5 秒由 TrackEndCountdownHost 判定，这里只读结果，不自己数时间。
@@ -1290,7 +1306,7 @@ const ExpandedView: React.FC<ExpandedViewProps> = ({
         <div className="capsule__main">
             {/* 时间线形态：封面已经串到竹签上，但这里仍然占着 48px 的位置，
                 否则标题、上一首/下一首、右侧槽位会整体左移。 */}
-            <span className="shrink-0" onClick={stopCapsuleClick}>
+            <span className="relative shrink-0" onClick={stopCapsuleClick}>
                     <CapsuleCoverButton
                         coverUrl={coverUrl}
                         isPlaying={playerState === PlayerState.PLAYING}
@@ -1302,6 +1318,16 @@ const ExpandedView: React.FC<ExpandedViewProps> = ({
                         onLongPress={onOpenCoverPanel}
                         label={playerState === PlayerState.PLAYING ? t('player.pause') : t('player.play')}
                     />
+                    {coverUrl ? (
+                        <span className="pointer-events-none absolute -bottom-1 -right-1" data-capsule-lyrics-badge="">
+                            <LyricsStatusBadge
+                                granularity={capsuleLyricsStatus.granularity}
+                                provenance={capsuleLyricsStatus.provenance}
+                                size={13}
+                                title={lyricsBadgeTitle}
+                            />
+                        </span>
+                    ) : null}
                 </span>
 
             <div className="capsule__body">

@@ -22,9 +22,23 @@ import { unzipSync } from 'fflate';
 
 const REPO = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..');
 const args = process.argv.slice(2);
-const smokeIndex = args.indexOf('--smoke');
-const smokeDir = smokeIndex >= 0 ? args[smokeIndex + 1] : null;
-const positional = args.filter((arg, index) => !arg.startsWith('--') && (smokeIndex < 0 || index !== smokeIndex + 1));
+// `--smoke` 后面跟的才是目录；紧跟着的另一个开关（`--smoke --keep-smoke`）不能被当成路径，
+// 否则会在仓库根建出一个叫 `--keep-smoke` 的目录，GitHub Desktop 里就多出几百个「未跟踪文件」。
+let smokeDir = null;
+const positional = [];
+for (let index = 0; index < args.length; index += 1) {
+    const arg = args[index];
+    if (arg === '--smoke') {
+        const next = args[index + 1];
+        if (next !== undefined && !next.startsWith('--')) {
+            smokeDir = next;
+            index += 1;
+        }
+        continue;
+    }
+    if (arg.startsWith('--')) continue;
+    positional.push(arg);
+}
 const zipArg = positional[0];
 
 const problems = [];
@@ -80,6 +94,12 @@ for (const forbidden of ['data/config.json', 'data/session', 'data/ai-usage.json
         problem(`zip 里打包了真实数据：${forbidden}`);
     }
 }
+
+// 3b. 权重不进包：契约要求模型与权重一律落在 <数据根>/components/models，由用户在组件页按需下载
+//     （M3-22 起 beat_this 与 htdemucs 都不随包）。resources/models 只该留一份说明。
+const modelWeights = names.filter(name => name.startsWith('resources/models/') && name.endsWith('.bin'));
+if (modelWeights.length > 0) problem(`安装包带了模型权重：${modelWeights.slice(0, 3).join(', ')}（应改为按需下载到 data/components/models）`);
+if (!names.includes('resources/models/README.txt')) note('提示：resources/models/README.txt 不在包里（可选）');
 
 // 4. 可选：真的跑一次
 async function smoke() {

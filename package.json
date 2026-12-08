@@ -57,7 +57,9 @@
         "test:unit:watch": "vitest -c vitest.config.ts",
         "typecheck": "tsc --noEmit",
         "verify:release": "node dev/packaging/verifyRelease.mjs",
-        "verify:upgrade": "node dev/packaging/upgradeSmoke.mjs"
+        "verify:upgrade": "node dev/packaging/upgradeSmoke.mjs",
+        "verify:data-compat": "node dev/packaging/verifyDataCompat.mjs",
+        "fixture:data": "node dev/packaging/makeDataFixture.mjs"
     },
     "build": {
         "appId": "top.izuna.foliamajor",

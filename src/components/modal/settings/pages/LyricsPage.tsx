@@ -7,6 +7,7 @@ import { useLyricSettingsStore } from '../../../../stores/useLyricSettingsStore'
 import { useTypographySettingsStore } from '../../../../stores/useTypographySettingsStore';
 import { setStatusMessage } from '../../../../stores/useStatusMessageStore';
 import { DEFAULT_LOCAL_LYRIC_FORMAT_ORDER, isSameLocalLyricFormatOrder, type LocalLyricFileFormat } from '../../../../utils/lyrics/localLyricFormatOrder';
+import { LYRICS_SOURCE_ORDER_OPTIONS, normalizeLyricsSourceOrder } from '../../../../utils/lyrics/lyricsStatus';
 import { Button, Group, OrderList, Reveal, Row, Segmented, Select, Slider, TextField, Toggle, Value, option, type SettingsGroupDef, type SettingsOptionDef } from '../kit';
 import { DEFAULT_INSTRUMENTAL_GENRES } from '../../../../services/instrumentalGenres';
 import SubtitleOverlayRowsSetting from '../../../visualizer/window/SubtitleOverlayRowsSetting';
@@ -48,6 +49,8 @@ const O = {
     // Not a row of its own: it lives in the scene window, so a search for it lands on the group with the scene row.
     soundTracing: option(RENDER, 'soundTracing', 'ui.soundTracing'),
     localPriority: option(SOURCE, 'localLyricsPriority', 'options.localLyricsPriority'),
+    wordFirst: option(SOURCE, 'lyricsWordFirst', 'options.lyricsWordFirst'),
+    sourceOrder: option(SOURCE, 'lyricsSourceOrder', 'options.lyricsSourceOrder'),
     instrumentalGenres: option(SOURCE, 'instrumentalGenres', 'options.instrumentalGenres'),
     globalOffset: option(ADJUST, 'globalLyricTimelineOffset', 'options.globalLyricTimelineOffset'),
     filter: option(ADJUST, 'lyricFilterRegex', 'options.lyricFilterRegex'),
@@ -79,12 +82,16 @@ const LyricsPage: React.FC = () => {
     const lyric = useLyricSettingsStore(useShallow(state => ({
         preferredSource: state.preferredAlternativeLyricSource,
         localPriority: state.localLyricsPriority,
+        wordFirst: state.lyricsWordFirst,
+        sourceOrder: state.lyricsSourceOrder,
         formatOrder: state.localLyricFormatOrder,
         globalOffsetMs: state.globalLyricTimelineOffsetMs,
         autoAiSegmentation: state.autoAiLyricSegmentation,
         instrumentalGenres: state.instrumentalGenres,
         setPreferredSource: state.handleSetPreferredAlternativeLyricSource,
         setLocalPriority: state.handleSetLocalLyricsPriority,
+        setWordFirst: state.handleToggleLyricsWordFirst,
+        setSourceOrder: state.handleSetLyricsSourceOrder,
         setFormatOrder: state.handleSetLocalLyricFormatOrder,
         setAutoAiSegmentation: state.handleToggleAutoAiLyricSegmentation,
         setInstrumentalGenres: state.handleSetInstrumentalGenres,
@@ -157,6 +164,21 @@ const LyricsPage: React.FC = () => {
                             { value: 'embedded', label: t('options.localLyricsPriorityEmbedded') },
                         ]}
                         onChange={lyric.setLocalPriority}
+                    />
+                </Row>
+                <Row option={O.wordFirst} hint={t('options.lyricsWordFirstDesc')}>
+                    <Toggle checked={lyric.wordFirst} onChange={lyric.setWordFirst} />
+                </Row>
+                <Row option={O.sourceOrder} hint={t('options.lyricsSourceOrderDesc')}>
+                    <Select
+                        value={lyric.sourceOrder.join(',')}
+                        options={LYRICS_SOURCE_ORDER_OPTIONS.map(order => ({
+                            value: order.join(','),
+                            label: order.map(kind => t(kind === 'app'
+                                ? 'options.lyricsSourceApp'
+                                : kind === 'sidecar' ? 'options.lyricsSourceSidecar' : 'options.lyricsSourceEmbedded')).join(' → '),
+                        }))}
+                        onChange={value => lyric.setSourceOrder(normalizeLyricsSourceOrder(value.split(',')))}
                     />
                 </Row>
                 <Row

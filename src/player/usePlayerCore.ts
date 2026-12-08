@@ -24,6 +24,7 @@ import { buildLocalQueue } from '../services/playbackAdapters';
 import { rememberedQueue } from '../components/app/playback/persistPlaybackCache';
 import { applyQueueAddBehavior } from '../utils/queueAddBehavior';
 import { resolveLocalSongLyrics } from '../utils/lyrics/localSongLyrics';
+import { clearLyricsStatus, publishLyricsStatus } from '../stores/useLyricsStatusStore';
 import { applyUploadedLocalLyrics } from '../utils/lyrics/localLyricsUpload';
 import { shouldRestartTrackOnPrev } from '../utils/prevTrackRestart';
 import { setLocalSongPureMusicMark } from '../services/localSongMatchSelectionService';
@@ -286,6 +287,7 @@ export const usePlayerCore = (params: PlayerCoreParams) => {
     const loadLyricsFor = useCallback(async (song: SongResult | null) => {
         if (!song || !isLocalPlaybackSong(song)) {
             setLyrics(null);
+            clearLyricsStatus();
             return;
         }
         const localSong = await getLocalSong(song.localRef.songId);
@@ -296,6 +298,7 @@ export const usePlayerCore = (params: PlayerCoreParams) => {
             const resolved = await resolveLocalSongLyrics(localSong, 'local');
             if (shownSongRef.current !== song) return;
             setLyrics(resolved.lyrics);
+            publishLyricsStatus(localSong.id, resolved.status);
             setActiveLocalLyricsSource(resolved.source);
             setCurrentLineIndex(-1);
         } finally {

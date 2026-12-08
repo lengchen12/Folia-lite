@@ -1,4 +1,4 @@
-// src/stores/useLyricSettingsStore.ts
+﻿// src/stores/useLyricSettingsStore.ts
 // How lyrics are sourced, filtered and timed: which provider wins, the staff-credits policy,
 // the rules that remove lyric lines, and this machine's timeline offset.
 //
@@ -15,6 +15,8 @@ import { normalizeLocalLyricFormatOrder, type LocalLyricFileFormat } from '../ut
 import { DEFAULT_PREFERRED_LYRIC_SOURCE, migratePreferredLyricSource } from '../utils/lyrics/sourcePriority';
 import { DEFAULT_LYRIC_STAFF_ABSORB_MODE, DEFAULT_LYRIC_STAFF_MIN_DWELL_SECONDS, DEFAULT_LYRIC_STAFF_POLICY, LYRIC_STAFF_MIN_DWELL_RANGE, type LyricStaffAbsorbMode, type LyricStaffPolicy } from '../utils/lyrics/staffCreditsPolicy';
 import { getStoredBoolean, getStoredString, removeStoredKey, setStoredBoolean, setStoredString } from './storagePrimitives';
+import { normalizeLyricsSourceOrder, type LyricsSourceOrder } from '../utils/lyrics/lyricsStatus';
+import { LYRICS_WORD_FIRST_STORAGE_KEY, readStoredLyricsSourceOrder, readStoredLyricsWordFirst, writeStoredLyricsSourceOrder } from '../services/lyrics/lyricsSelectionSettings';
 import { DEFAULT_INSTRUMENTAL_GENRES, normalizeInstrumentalGenres } from '../services/instrumentalGenres';
 import { setStatusMessage } from './useStatusMessageStore';
 
@@ -139,6 +141,10 @@ export type LyricSettingsState = {
      */
     localLyricsPriority: LocalLyricsPriority;
     localLyricFormatOrder: LocalLyricFileFormat[];
+    /** 同粒度时的取用顺序：本应用产物 / 外挂 / 内嵌。 */
+    lyricsSourceOrder: LyricsSourceOrder;
+    /** 逐字优先于行级（粒度是硬规则；关掉后只按上面的顺序）。 */
+    lyricsWordFirst: boolean;
     globalLyricTimelineOffsetMs: number;
     lyricLineRules: LyricLineRule[];
     // 开头制作人员信息的处理策略，与上面的通用逐行过滤是两套独立机制。
@@ -156,6 +162,8 @@ export type LyricSettingsState = {
     handleSetPreferredAlternativeLyricSource: (source: LyricProviderSource) => void;
     handleSetLocalLyricsPriority: (priority: LocalLyricsPriority) => void;
     handleSetLocalLyricFormatOrder: (order: LocalLyricFileFormat[]) => void;
+    handleSetLyricsSourceOrder: (order: LyricsSourceOrder) => void;
+    handleToggleLyricsWordFirst: (wordFirst: boolean) => void;
     handleSetGlobalLyricTimelineOffsetMs: (offsetMs: number) => void;
     handleSetLyricLineRules: (rules: LyricLineRule[]) => void;
     handleSetLyricStaffPolicy: (policy: LyricStaffPolicy) => void;
@@ -170,6 +178,8 @@ export const useLyricSettingsStore = create<LyricSettingsState>((set, get) => ({
     preferredAlternativeLyricSource: readStoredPreferredAlternativeLyricSource(),
     localLyricsPriority: readStoredLocalLyricsPriority(),
     localLyricFormatOrder: readStoredLocalLyricFormatOrder(),
+    lyricsSourceOrder: readStoredLyricsSourceOrder() ?? ['app', 'sidecar', 'embedded'],
+    lyricsWordFirst: readStoredLyricsWordFirst(),
     globalLyricTimelineOffsetMs: readStoredGlobalLyricTimelineOffsetMs(),
     lyricLineRules: readStoredLyricLineRules(),
     lyricStaffPolicy: readStoredLyricStaffPolicy(),
@@ -201,6 +211,15 @@ export const useLyricSettingsStore = create<LyricSettingsState>((set, get) => ({
             localStorage.setItem(LOCAL_LYRIC_FORMAT_ORDER_STORAGE_KEY, JSON.stringify(next));
         }
         set({ localLyricFormatOrder: next });
+    },
+    handleSetLyricsSourceOrder: (order) => {
+        const next = normalizeLyricsSourceOrder(order);
+        writeStoredLyricsSourceOrder(next);
+        set({ lyricsSourceOrder: next });
+    },
+    handleToggleLyricsWordFirst: (wordFirst) => {
+        setStoredBoolean(LYRICS_WORD_FIRST_STORAGE_KEY, wordFirst);
+        set({ lyricsWordFirst: wordFirst });
     },
     handleSetGlobalLyricTimelineOffsetMs: (offsetMs) => {
         const nextOffsetMs = clampGlobalLyricTimelineOffsetMs(offsetMs);
@@ -286,6 +305,8 @@ export const selectLyricSettingsSnapshot = (state: LyricSettingsState) => ({
     preferredAlternativeLyricSource: state.preferredAlternativeLyricSource,
     localLyricsPriority: state.localLyricsPriority,
     localLyricFormatOrder: state.localLyricFormatOrder,
+    lyricsSourceOrder: state.lyricsSourceOrder,
+    lyricsWordFirst: state.lyricsWordFirst,
     globalLyricTimelineOffsetMs: state.globalLyricTimelineOffsetMs,
     lyricLineRules: state.lyricLineRules,
     lyricStaffPolicy: state.lyricStaffPolicy,
@@ -297,6 +318,8 @@ export const selectLyricSettingsSnapshot = (state: LyricSettingsState) => ({
     handleSetPreferredAlternativeLyricSource: state.handleSetPreferredAlternativeLyricSource,
     handleSetLocalLyricsPriority: state.handleSetLocalLyricsPriority,
     handleSetLocalLyricFormatOrder: state.handleSetLocalLyricFormatOrder,
+    handleSetLyricsSourceOrder: state.handleSetLyricsSourceOrder,
+    handleToggleLyricsWordFirst: state.handleToggleLyricsWordFirst,
     handleSetGlobalLyricTimelineOffsetMs: state.handleSetGlobalLyricTimelineOffsetMs,
     handleSetLyricLineRules: state.handleSetLyricLineRules,
     handleSetLyricStaffPolicy: state.handleSetLyricStaffPolicy,

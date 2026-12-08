@@ -86,14 +86,14 @@ describe('local song lyric resolution', () => {
         });
 
         expect(selectLocalSongLyricsSource(onlyOnline, 'embedded')).toBeNull();
-        await expect(resolveLocalSongLyrics(onlyOnline, 'embedded')).resolves.toEqual({ lyrics: null, source: null });
+        await expect(resolveLocalSongLyrics(onlyOnline, 'embedded')).resolves.toMatchObject({ lyrics: null, source: null, status: { granularity: null, provenance: null } });
     });
 
     it('a song marked as instrumental shows no lyrics unless local or embedded is picked explicitly', async () => {
         const marked = buildSong({ markedPureMusic: true, matchedIsPureMusic: true, matchedLyrics: undefined });
 
         expect(selectLocalSongLyricsSource(marked, 'local')).toBeNull();
-        await expect(resolveLocalSongLyrics(marked, 'local')).resolves.toEqual({ lyrics: null, source: null });
+        await expect(resolveLocalSongLyrics(marked, 'local')).resolves.toMatchObject({ lyrics: null, source: null, status: { granularity: null, provenance: null } });
         expect(buildUnifiedLocalSong({ localSong: marked, matchedSong: null, coverUrl: null, preferOnlineMetadata: false }).isPureMusic).toBe(true);
 
         expect(selectLocalSongLyricsSource({ ...marked, lyricsSource: 'embedded' }, 'local')).toBe('embedded');
@@ -133,7 +133,7 @@ describe('local song lyric resolution', () => {
             embeddedLyricsContent: undefined,
         });
 
-        await expect(resolveLocalSongLyrics(empty, 'local')).resolves.toEqual({ lyrics: null, source: null });
+        await expect(resolveLocalSongLyrics(empty, 'local')).resolves.toMatchObject({ lyrics: null, source: null, status: { granularity: null, provenance: null } });
     });
 
     it('drops the stale source once, so the row stops reading as "no lyrics"', async () => {

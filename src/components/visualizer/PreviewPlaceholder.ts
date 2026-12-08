@@ -1,7 +1,7 @@
 import { type Line, type VisualizerMode } from '../../types';
 import { getLineRenderEndTime } from '../../utils/lyrics/renderHints';
-import placeholderCoverUrl from '../../../assets/placeholder_cover.jpg';
-import placeholderCover2Url from '../../../assets/placeholder_cover-2.jpg';
+import placeholderCoverUrl from '../../assets/visualizer/placeholder_cover.jpg';
+import placeholderCover2Url from '../../assets/visualizer/placeholder_cover-2.jpg';
 import { getVisualizerPreviewStartOffset } from './registry';
 
 const createCharacterWords = (text: string, startTime: number, endTime: number) => {

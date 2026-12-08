@@ -1464,6 +1464,19 @@ export interface LocalSong extends LocalSongPlayStats {
   localLyricsFormat?: 'vtt' | 'ttml' | 'yrc' | 'qrc' | 'krc';
   localLyricsOrigin?: LocalLyricsOrigin;
   /**
+   * 这份歌词的粒度：`line` 只有行首时间，`word` 有逐字时间。
+   *
+   * 库里存的是原始文本，真要判断得解析一遍；这个字段是「写库/扫描时已经知道」的缓存，
+   * 用来给角标与选源一个 O(1) 的答案。旧记录没有它，读时按解析结果推导（见
+   * `utils/lyrics/lyricsStatus.ts`），下次写库时补齐——不是一次性迁移。
+   */
+  localLyricsGranularity?: 'line' | 'word';
+  /**
+   * 这份歌词是谁产出的：`app` 是本应用生成/校对过的产物，`external` 是从外部文件读来的。
+   * 与 `localLyricsOrigin`（哪条路写进来的）正交，推导规则同见 `lyricsStatus.ts`。
+   */
+  localLyricsProvenance?: 'app' | 'external';
+  /**
    * 外挂歌词文件的镜像，与播放槽位（`localLyricsContent`）解耦。
    *
    * 语义：只要音频旁边存在被扫描认出的外挂歌词文件（`.lrc` / `.vtt` / `.ttml` / `.qrc` /

@@ -1,4 +1,4 @@
-import { existsSync, readFileSync, readdirSync } from 'node:fs';
+﻿import { existsSync, readFileSync, readdirSync } from 'node:fs';
 import path from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { libraryLayerOf } from '../../../dev/mcp/ts-code-map/libraryLayers.mjs';
@@ -61,7 +61,7 @@ const tuningFiles = readdirSync(VISUALIZER_DIR, { recursive: true, encoding: 'ut
 // the visualizer tunings add their own keys below, from the registry rather than from the source text.
 // Files that store settings but are not stores themselves: the equalizer's key lives in
 // utils/audioEqualizer.ts as a constant, so a scan of the store files alone cannot see it.
-const COMPANION_FILES = ['src/utils/audioEqualizer.ts'];
+const COMPANION_FILES = ['src/utils/audioEqualizer.ts', 'src/services/lyrics/lyricsSelectionSettings.ts'];
 const storeAndTuningKeys = (): Set<string> => {
     const keys = new Set<string>();
     const files = [

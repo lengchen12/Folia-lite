@@ -903,3 +903,34 @@ QQ 的 `.qrc`、网易云的 `.yrc`、酷狗的 `.krc` 从**导出侧**移除：
 ### 27.5 还欠的一笔
 
 翻译提示词仍未注入「标题 + 歌手」（用户已批准，尚未实现）：`electron/main.cjs:7334` 的 `translate-lyrics` 目前只有「逐行等长」，没有「优先采用公认译本」的指令。
+
+## 二十八、歌词状态看得见，外挂可以变成正式来源（2026-12-08 下午）
+
+### 28.1 「哪一份在播」和「库里存了什么」是两件事
+
+三套歌词（数据库里的那一份、旁边的外挂、文件内嵌）本来只在播放时按设置排一次序，界面上一句话都不说。用户没法从任何地方知道「这首歌现在用的是哪一份、是行级还是逐字」。
+
+这一轮加了两个字段（非索引，不需要 Dexie 迁移）：`localLyricsGranularity: line | word`、`localLyricsProvenance: app | external`。旧记录没有字段，读的时候推导：`.fia` 文档或 `localLyricsProvenance` 记过 app 就是本应用；外挂镜像与内嵌都是外部。粒度以解析结果的 `isWordByWord` 为准——没标的旧数据一律按行级，宁可丢逐字也不编。
+
+### 28.2 角标的四态
+
+- 形状：行级 = 三条横线；逐字 = 三条横线 + 一排小方块；没有歌词 = 灰底斜线。
+- 深浅：本应用 = `#2f8f57`；外部 = `#79c08d`；没有 = `#8a8c93`。
+- 挂载点：悬浮播放器展开/紧凑态的圆形封面右下角（`data-capsule-lyrics-badge`）。`rest` 不挂，`timeline` 的封面已经被串到竹签上（`coverUrl` 为空），一起排除。
+- 状态来源：`src/stores/useLyricsStatusStore.ts`。播放核解析完这一首就 `publish`，切歌或没有本地歌就 `clear`；只写一次、很多地方读，胶囊不必自己解析。
+
+### 28.3 用外挂替换曲库里的那份
+
+用户找到一份更可靠的外挂逐字稿之后，以前只能靠「重新扫描」——而扫描只在 origin 不是 upload 时才让外挂顶进来，工作台写过的库就永远换不回外挂。现在有显式入口：
+
+- 单曲：工作台第一步右栏「用外挂覆盖」。确认框先列两边事实（如「逐字 · 本应用 · 48 行 → 行级 · 外部 · 24 行」），再看看结论。
+- 批量：元数据工作台工具条「用外挂更新歌词」。三类分桶：可以安全升级（外挂逐字 / 库里为空 / 同粒度换文本）、会降级（库里逐字、外挂行级）、没有变化。默认只勾第一类。
+- 两边共用 `src/services/lyrics/sidecarIngest.ts`：`classifySidecarIngest` 做三种判断，`applySidecarToLibraryRecord` 负责写字段，`scanSidecarSync` 只扫有镜像的歌（镜像由扫描写入，不必再读盘）。
+
+### 28.4 写入之后重扫不会把它顶回去
+
+写入把 `localLyricsOrigin` 记成 `upload`（表示「应用写进来的」，不是「谁产出的」），来源另记 `localLyricsProvenance: external`。扫描的 `keepUploadedLyrics` 只保护 origin 为 upload 的记录，所以下次重扫会继续用外挂镜像做候选，但不会覆盖这份已确认的正文。外挂镜像本身也不清空——面板还要靠它判断「旁边有没有一份」。
+
+### 28.5 门禁
+
+`tsc` 0；`lyrics`+`services/lyrics`+`lyrics-workspace`+`i18n`+`stores`+`settings`+`components` 156 文件 / 1685 用例全过；dedicatus 新问题 0（基线 37）；offline 0。

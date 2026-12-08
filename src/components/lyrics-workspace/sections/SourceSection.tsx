@@ -1,7 +1,7 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { Eraser, FileText, MicVocal, Sparkles, X } from 'lucide-react';
+import { ArrowDownToLine, Eraser, FileText, MicVocal, Sparkles, X } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
-import type { LyricData, SongResult, Word } from '../../../types';
+import type { LocalSong, LyricData, SongResult, Word } from '../../../types';
 import { isLocalPlaybackSong } from '../../../utils/appPlaybackGuards';
 import { usePlaybackStore } from '../../../stores/usePlaybackStore';
 import { useLyricSettingsStore } from '../../../stores/useLyricSettingsStore';
@@ -33,6 +33,7 @@ import {
 } from '../../../services/lyrics/lyricsCandidateCache';
 import { useLyricsWorkspaceStore } from '../../../stores/useLyricsWorkspaceStore';
 import { Btn, Hint } from '../ui';
+import SidecarIngestDialog from '../SidecarIngestDialog';
 
 // src/components/lyrics-workspace/sections/SourceSection.tsx
 // 「现有歌词」= 流水线第 1 步，一次看两栏：左边是这首歌现在有的歌词（只读，带时间轴），
@@ -279,6 +280,10 @@ const SourceSection: React.FC = () => {
     const [candidateTimed, setCandidateTimed] = useState(false);
     const [candidateOriginal, setCandidateOriginal] = useState('');
     const [note, setNote] = useState<string | null>(null);
+    // 「用外挂覆盖库里这份」：确认框自己算两边的事实，这里只管开关。
+    const [sidecarOpen, setSidecarOpen] = useState(false);
+    // 有没有外挂这份，要读库才知道；读候选时顺手存下来，按钮据此禁用。
+    const [sidecarSong, setSidecarSong] = useState<LocalSong | null>(null);
     const [applying, setApplying] = useState(false);
     const [paneHeight, setPaneHeight] = useState(300);
 
@@ -324,6 +329,7 @@ const SourceSection: React.FC = () => {
         setCandidates([]);
         setActiveKey(priority === 'embedded' ? 'embedded' : 'local');
         if (!songId) {
+            setSidecarSong(null);
             setReading(false);
             return () => { alive = false; };
         }
@@ -332,6 +338,7 @@ const SourceSection: React.FC = () => {
             try {
                 const localSong = await getLocalSong(songId);
                 if (!localSong) return;
+                if (isAlive()) setSidecarSong(localSong);
                 const variants = await resolveLocalSongLyricVariants(localSong);
                 if (!isAlive()) return;
                 const found: ExistingCandidate[] = [];
@@ -1041,6 +1048,14 @@ const SourceSection: React.FC = () => {
                             {t('lyricsWorkspace.sourceImportButton')}
                         </Btn>
                         <Btn
+                            testId="take-sidecar"
+                            disabled={!songId || busy || !sidecarSong?.localSidecarLyricsContent}
+                            onClick={() => setSidecarOpen(true)}
+                        >
+                            <ArrowDownToLine size={13} strokeWidth={1.9} />
+                            {t('lyricsWorkspace.sourceTakeSidecar')}
+                        </Btn>
+                        <Btn
                             testId="lookup-lyrics"
                             disabled={!song || busy || !lookupAvailable}
                             onClick={() => void askModel()}
@@ -1098,6 +1113,15 @@ const SourceSection: React.FC = () => {
                     </div>
                 </div>
             </div>
+            <SidecarIngestDialog
+                isOpen={sidecarOpen}
+                songId={songId}
+                onClose={() => setSidecarOpen(false)}
+                onApplied={(label) => {
+                    setReloadToken(token => token + 1);
+                    setNote(label);
+                }}
+            />
             <Hint>{statusText}</Hint>
         </div>
     );

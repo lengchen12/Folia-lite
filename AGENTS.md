@@ -16,6 +16,25 @@
 4. **不引新依赖，不改 `productName`。** `productName` 决定 `%APPDATA%` 路径，改了等于让所有用户丢曲库。依赖只剩 5 个（见 `docs/packaging.md`）。
 5. **不写用户的文件。** 不改音乐文件的标签、不删用户的曲库目录；产物一律落在程序目录下的 `data/artifacts/`（见 `docs/plans/asset-storage.md`）。
 
+## 分支与发版（2026-12-08 起）
+
+**日常开发在 `dev`。`main` 是发布线，只在人要发版时才动。**
+
+- 新功能、修复、重构：从 `dev` 切分支（或直接提交到 `dev`），合回 `dev`。
+- `dev` 上的提交会带着完整历史留在本地；**远端 GitHub 上的 `main` 只有一个「发布快照」提交**，没有中间历史。
+- 发版时（人明确说「发版」才做）：
+
+  ```bash
+  git switch main
+  git merge --squash dev        # 只取树，不取历史
+  git commit -m "Release x.y.z"
+  git push origin main
+  ```
+
+- **不要** `git merge dev`（`main` 与 `dev` 没有共同祖先，`--allow-unrelated-histories` 会把 `dev` 的全部历史一次推上 GitHub，等于放弃「无历史发布」）；也不要在 `main` 上直接开发。
+- `upstream` 远端已从本仓库移除（它原本指向 `../folia-major` 的本地镜像）；需要复核上游时用 `git remote add upstream ../folia-major` 临时加回。
+
+
 ## 禁改区（改之前先问人）
 
 有些地方被修坏过不止一次。下面是**已经发生过事故、并立了规矩**的两处（第三条事故出现时，第三处也按同样格式加在这里）：

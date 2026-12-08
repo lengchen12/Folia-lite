@@ -5427,21 +5427,24 @@ app.whenReady().then(async () => {
   if (process.env.FOLIA_SMOKE === '1' && startupWindow) {
     const smokeWindow = startupWindow;
     const probe = `(async () => {
+      // The library table is local_music in the Dexie schema (it was songs in the upstream 0.8 build);
+      // report both the count and the schema version so the data-compatibility gate can assert on them.
       const countSongs = (name) => new Promise((resolve) => {
         try {
           const request = indexedDB.open(name);
-          request.onerror = () => resolve(-1);
+          request.onerror = () => resolve({ count: -1, store: '', version: 0 });
           request.onsuccess = () => {
             const db = request.result;
-            if (!db.objectStoreNames.contains('songs')) { db.close(); resolve(-1); return; }
-            const count = db.transaction('songs', 'readonly').objectStore('songs').count();
-            count.onsuccess = () => { resolve(count.result); db.close(); };
-            count.onerror = () => { resolve(-1); db.close(); };
+            const store = ['local_music', 'songs'].find(candidate => db.objectStoreNames.contains(candidate));
+            if (!store) { db.close(); resolve({ count: -1, store: '', version: db.version }); return; }
+            const count = db.transaction(store, 'readonly').objectStore(store).count();
+            count.onsuccess = () => { const value = { count: count.result, store, version: db.version }; db.close(); resolve(value); };
+            count.onerror = () => { const value = { count: -1, store, version: db.version }; db.close(); resolve(value); };
           };
-        } catch { resolve(-1); }
+        } catch { resolve({ count: -1, store: '', version: 0 }); }
       });
-      // 曲库可能还没建（空数据根就是这样），所以除了找到 songs 表就数条数，
-      // 另外单独证一次「这个 origin 的浏览器存储可写」：localStorage 写读、indexedDB 建临时库再删。
+      // 曲库可能还没建（空数据根就是这样），所以除了数条数，另外单独证一次
+      // 「这个 origin 的浏览器存储可写」：localStorage 写读、indexedDB 建临时库再删。
       const storage = await new Promise((resolve) => {
         try {
           const key = '__folia_smoke__';
@@ -5466,11 +5469,18 @@ app.whenReady().then(async () => {
       });
       let databases = [];
       let songs = -1;
+      let songsStore = '';
+      let dbVersion = 0;
       for (let attempt = 0; attempt < 24 && songs < 0; attempt += 1) {
         databases = (await indexedDB.databases().catch(() => [])).map(entry => entry.name).filter(Boolean);
         for (const name of databases) {
           const value = await countSongs(name);
-          if (value >= 0) { songs = value; break; }
+          if (value.count >= 0) {
+            songs = value.count;
+            songsStore = name + ':' + value.store;
+            dbVersion = value.version;
+            break;
+          }
         }
         if (songs < 0) await new Promise(resolve => setTimeout(resolve, 500));
       }
@@ -5479,7 +5489,7 @@ app.whenReady().then(async () => {
       const sw = await navigator.serviceWorker
         ? (await navigator.serviceWorker.getRegistrations()).length
         : 0;
-      return { origin: location.origin, databases, songs, storage, sw };
+      return { origin: location.origin, databases, songs, songsStore, dbVersion, storage, sw };
     })()`;
     const timeout = setTimeout(() => {
       console.error('[smoke] timed out waiting for the window');
@@ -5489,7 +5499,7 @@ app.whenReady().then(async () => {
       setTimeout(async () => {
         try {
           const info = await smokeWindow.webContents.executeJavaScript(probe, true);
-          console.log(`[smoke] origin=${info.origin} dataRoot=${app.getPath('userData')} storage=${info.storage} sw=${info.sw} songs=${info.songs} dbs=${info.databases.join(',')}`);
+          console.log(`[smoke] origin=${info.origin} dataRoot=${app.getPath('userData')} storage=${info.storage} sw=${info.sw} songs=${info.songs} store=${info.songsStore} dbv=${info.dbVersion} dbs=${info.databases.join(',')}`);
           clearTimeout(timeout);
           app.exit(0);
         } catch (error) {

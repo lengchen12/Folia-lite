@@ -13,6 +13,7 @@ npm run verify:release -- --smoke
                                 # 上一行之外，再解压并真启动一次（FOLIA_SMOKE=1，主进程打印 origin、
                                 # 数据根、存储是否可写、曲库条数后退出）
 npm run verify:upgrade          # 覆盖升级演练：解压 → 起一次 → 再覆盖 → 再起，data/ 内容必须一个字节都不变
+npm run verify:data-compat     # 兼容闸门：把一个旧 data/ 指给新包，必须读出原来的库（默认读仓库 data/，可 -- --data <目录>）
 ```
 
 已经 `npm run build:electron:dir` 过的话，用 `npm run pack:portable:fast` 跳过构建、只重打包；只想跳过
