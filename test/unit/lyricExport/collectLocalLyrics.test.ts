@@ -62,7 +62,7 @@ describe('collectLocalLyrics', () => {
         expect(result.skipped).toEqual([]);
     });
 
-    it('follows the priority setting when a song has both copies', async () => {
+    it('exports the tag copy even when the song also has a sidecar', async () => {
         const both = song('both', {
             hasLocalLyrics: true,
             localLyricsContent: '[00:01.00]on disk',
@@ -71,7 +71,10 @@ describe('collectLocalLyrics', () => {
         });
         localSongsMock.mockResolvedValue([both]);
 
-        expect((await collectLocalLyrics('local')).entries).toHaveLength(0);
+        // 导出的目标就是标签那一份；播放时选哪份不影响导出，所以旧的「优先档」不再改变结果。
+        const result = await collectLocalLyrics('local');
+        expect(result.entries).toHaveLength(1);
+        expect(result.entries[0].lyrics.lines[0].fullText).toBe('[00:01.00]in tags');
         expect((await collectLocalLyrics('embedded')).entries).toHaveLength(1);
     });
 

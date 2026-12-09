@@ -36,7 +36,10 @@ type LocalCollected =
     | { kind: 'skip'; skip: LyricCollectionResult['skipped'][number] };
 
 const collectOne = async (localSong: LocalSong, priority: LocalLyricsPriority): Promise<LocalCollected | null> => {
-    const resolved = await resolveLocalSongLyrics(localSong, priority);
+    // 这一路只导「内嵌标签」：侧车文件本来就在磁盘上，导出只会和它打架。既然目标是标签那一份，
+    // 就显式钉到 embedded 再解析，不让「来源顺序 / 旧优先档」把它换成库里的外挂正文。
+    if (!localSong.hasEmbeddedLyrics && !localSong.embeddedLyricsContent) return null;
+    const resolved = await resolveLocalSongLyrics({ ...localSong, lyricsSource: 'embedded' }, priority);
     // 侧车文件已经在磁盘上；没有正文的也导不出来。只有内嵌标签这一路值得写文件。
     if (resolved.source !== 'embedded') return null;
 

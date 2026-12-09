@@ -1,7 +1,7 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type { CSSProperties } from 'react';
 import { useTranslation } from 'react-i18next';
-import { ArrowDownToLine, ExternalLink, RefreshCw } from 'lucide-react';
+import { ExternalLink, RefreshCw } from 'lucide-react';
 import { FloatingPanelFrame, FloatingPanelHeader } from '../floating-base/FloatingPanelFrame';
 import { SettingsKitThemeContext, settingsTokens } from '../modal/settings/kit/kitTheme';
 import { useMetadataWorkspaceStore, type MetadataWorkspaceSection } from '../../stores/useMetadataWorkspaceStore';

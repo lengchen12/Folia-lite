@@ -5,6 +5,7 @@ import { deriveLyricsProvenance } from '../../utils/lyrics/lyricsStatus';
 import { LOCAL_MUSIC_UPDATED_EVENT } from '../localMusicService';
 import { LyricParserFactory } from '../../utils/lyrics/LyricParserFactory';
 import { applySidecarToLibraryRecord } from './sidecarIngest';
+import { refreshLyricsStatusIfPlaying } from './lyricsStatusRefresh';
 import {
     describeLyricsSheet,
     lyricsQualityIssues,
@@ -24,9 +25,10 @@ import {
 // "decide" is everything that would lose something (a tier, lines, timed lines, a translation), and
 // "same" is the idempotent case that must stay quiet so a second run does not rewrite the library.
 //
-// Disk reads are the expensive part, so the scan caches rows per song and keeps the raw text of both
-// sides for the preview. Writing is deliberately dumb: the caller passes the rows it showed, and
-// each one is written without a second classification.
+// Disk reads are the expensive part, so the scan caches rows per song. A row keeps the facts of both
+// sides but not their text: a whole library's worth of previews would sit in memory for the one row
+// the listener happens to open, so the preview is loaded on demand (`loadLyricsRebuildPreview`) and
+// the sheet is re-read from disk only for the rows that are actually written.
 
 export type LyricsRebuildVerdict = 'direct' | 'decide' | 'same' | 'unreadable';
 
@@ -37,17 +39,19 @@ export interface LyricsRebuildPreview {
     next: string;
 }
 
+/** The facts a row keeps. The sheet text is dropped after classification — see the header note. */
+export type LyricsRebuildFacts = Omit<LyricsSheetFacts, 'text'>;
+
 export interface LyricsRebuildRow {
     songId: string;
     title: string;
     artist: string;
     /** Which external file was chosen: the sidecar wins over the embedded tag. */
     candidate: LyricsRebuildCandidateKind | null;
-    current: LyricsSheetFacts;
-    next: LyricsSheetFacts;
+    current: LyricsRebuildFacts;
+    next: LyricsRebuildFacts;
     verdict: LyricsRebuildVerdict;
     issues: LyricsQualityIssue[];
-    preview: LyricsRebuildPreview;
     error?: string;
 }
 
@@ -71,6 +75,8 @@ export interface LyricsRebuildScanOptions {
     signal?: { aborted: boolean };
     /** Skip the per-song cache after a write. */
     force?: boolean;
+    /** How many songs may read their file at once (1–8, default 4). */
+    concurrency?: number;
 }
 
 export interface LyricsRebuildApplyResult {
@@ -150,13 +156,31 @@ const cacheStamp = (song: LocalSong): string => [
     song.embeddedLyricsContent?.length ?? 0,
 ].join(':');
 
-const buildRow = async (song: LocalSong): Promise<LyricsRebuildRow> => {
-    // The list entry comes from `getLocalSongs()` — a summary whose lyric payloads have been
-    // stripped for the first paint. Classifying it would read "the library has no lyrics" on every
-    // song and turn every external copy into a default-checked "direct" overwrite, so the facts
-    // must come from the full record.
-    const fullSong = (await getLocalSong(song.id)) ?? song;
+interface RebuildSides {
+    current: LyricsSheetFacts;
+    candidate: LyricsRebuildCandidateKind | null;
+    next: LyricsSheetFacts;
+    error?: string;
+}
 
+/** Row facts, minus the text: see the header note on why the scan does not keep previews. */
+const factsOnly = (sheet: LyricsSheetFacts): LyricsRebuildFacts => {
+    const { text: _unused, ...facts } = sheet;
+    return facts;
+};
+
+/**
+ * Both sides of one song: the copy that plays now, and the best external copy on disk. Kept separate
+ * from the row so the preview and the writer can re-read the sheet without re-running the matrix.
+ *
+ * `readDisk: false` is the scan's fast path: when the library already holds the embedded tag text or
+ * the sidecar mirror, the file does not have to be opened for this song. Only songs whose embedded
+ * hint has no cached text pay for a read.
+ */
+const collectSides = async (
+    fullSong: LocalSong,
+    options: { readDisk?: boolean } = {},
+): Promise<RebuildSides> => {
     const current = await describeSheet({
         kind: 'library',
         content: fullSong.localLyricsContent ?? '',
@@ -171,10 +195,12 @@ const buildRow = async (song: LocalSong): Promise<LyricsRebuildRow> => {
     // The disk is the truth for external copies; the scan mirrors are only a fallback for songs
     // whose file handle is gone (a moved folder still has its old mirror).
     let disk: Awaited<ReturnType<typeof readSongLyricsFromDisk>> = null;
-    try {
-        disk = await readSongLyricsFromDisk(song.id);
-    } catch (readError) {
-        error = readError instanceof Error ? readError.message : String(readError);
+    if (options.readDisk !== false) {
+        try {
+            disk = await readSongLyricsFromDisk(fullSong.id);
+        } catch (readError) {
+            error = readError instanceof Error ? readError.message : String(readError);
+        }
     }
 
     const sidecarContent = disk && isText(disk.sidecarLyrics) ? disk.sidecarLyrics : fullSong.localSidecarLyricsContent;
@@ -204,22 +230,63 @@ const buildRow = async (song: LocalSong): Promise<LyricsRebuildRow> => {
         });
     }
 
-    const { verdict, issues } = candidate === null
+    return { current, candidate, next, error };
+};
+
+const buildRow = async (song: LocalSong): Promise<LyricsRebuildRow> => {
+    // The list entry comes from `getLocalSongs()` — a summary whose lyric payloads have been
+    // stripped for the first paint. Classifying it would read "the library has no lyrics" on every
+    // song and turn every external copy into a default-checked "direct" overwrite, so the facts
+    // must come from the full record.
+    const fullSong = (await getLocalSong(song.id)) ?? song;
+
+    // Most of a library has neither a sidecar nor an embedded tag. Those songs cannot produce a row,
+    // so they must cost neither a file open nor a parse — the row is never listed, and `current`
+    // would only be read by the panel through a row that never reaches it.
+    if (!hasExternalLyricsHint(fullSong)) {
+        return {
+            songId: song.id,
+            title: song.title,
+            artist: song.importedMetadata.artistNames.join(', '),
+            candidate: null,
+            current: NO_SHEET_FACTS,
+            next: NO_SHEET_FACTS,
+            verdict: 'unreadable',
+            issues: [],
+        };
+    }
+
+    // A file open is only needed when the tag claims lyrics but the cached text is missing.
+    const needsDisk = Boolean(fullSong.hasEmbeddedLyrics && !isText(fullSong.embeddedLyricsContent));
+    const sides = await collectSides(fullSong, { readDisk: needsDisk });
+
+    const { verdict, issues } = sides.candidate === null
         ? { verdict: 'unreadable' as LyricsRebuildVerdict, issues: [] as LyricsQualityIssue[] }
-        : classifyRow(fullSong, current, next);
+        : classifyRow(fullSong, sides.current, sides.next);
 
     return {
         songId: song.id,
         title: song.title,
         artist: song.importedMetadata.artistNames.join(', '),
-        candidate,
-        current,
-        next,
-        verdict: error !== undefined && next.tier === 'none' ? 'unreadable' : verdict,
+        candidate: sides.candidate,
+        current: factsOnly(sides.current),
+        next: factsOnly(sides.next),
+        verdict: sides.error !== undefined && sides.next.tier === 'none' ? 'unreadable' : verdict,
         issues,
-        preview: { current: current.text, next: next.text },
-        error,
+        error: sides.error,
     };
+};
+
+/**
+ * The two panes of one row, loaded when the listener opens it. Re-reads the sheet from disk (the
+ * scan deliberately does not keep a library's worth of text in memory).
+ */
+export const loadLyricsRebuildPreview = async (songId: string): Promise<LyricsRebuildPreview | null> => {
+    const fullSong = await getLocalSong(songId);
+    if (!fullSong) return null;
+    const sides = await collectSides(fullSong);
+    if (sides.candidate === null || sides.next.tier === 'none') return null;
+    return { current: sides.current.text, next: sides.next.text };
 };
 
 const countRows = (rows: LyricsRebuildRow[]): LyricsRebuildCounts => rows.reduce<LyricsRebuildCounts>((counts, row) => {
@@ -240,27 +307,36 @@ export const scanLyricsRebuild = async (
     const total = songs.length;
     let cancelled = false;
     let noCandidate = 0;
+    // File opens are the cost. A few in flight cover the disk latency without swamping the queue
+    // that playback also reads from.
+    const limit = Math.max(1, Math.min(8, options.concurrency ?? 4));
 
-    for (let index = 0; index < songs.length; index += 1) {
+    /** One song's row, cached by its library stamp so a re-open of the panel does not rescan. */
+    const classifyOne = async (song: LocalSong): Promise<LyricsRebuildRow> => {
+        const stamp = cacheStamp(song);
+        const cached = options.force ? undefined : rowCache.get(song.id);
+        if (cached && cached.stamp === stamp) return cached.row;
+        const row = await buildRow(song);
+        rowCache.set(song.id, { stamp, row });
+        return row;
+    };
+
+    let done = 0;
+    for (let index = 0; index < songs.length; index += limit) {
         if (options.signal?.aborted) {
             cancelled = true;
             break;
         }
-        const song = songs[index];
-        const stamp = cacheStamp(song);
-        const cached = options.force ? undefined : rowCache.get(song.id);
+        const chunk = songs.slice(index, index + limit);
+        const built = await Promise.all(chunk.map(classifyOne));
         // A song with nothing external has no decision to present; the panel must not list it as an
         // "unreadable candidate" (that is the normal case for most of a library).
-        if (cached && cached.stamp === stamp) {
-            if (cached.row.candidate !== null) rows.push(cached.row);
-            else noCandidate += 1;
-        } else {
-            const row = await buildRow(song);
-            rowCache.set(song.id, { stamp, row });
+        for (const row of built) {
             if (row.candidate !== null) rows.push(row);
             else noCandidate += 1;
         }
-        options.onProgress?.(index + 1, total);
+        done += built.length;
+        options.onProgress?.(done, total);
     }
 
     return { rows, counts: { ...countRows(rows), noCandidate }, total, cancelled };
@@ -278,22 +354,27 @@ export const invalidateLyricsRebuildRow = (songId: string): void => {
 export const applyLyricsRebuild = async (rows: LyricsRebuildRow[]): Promise<LyricsRebuildApplyResult> => {
     const result: LyricsRebuildApplyResult = { written: 0, failed: 0, errors: [] };
     for (const row of rows) {
-        if (row.next.tier === 'none' || !isText(row.next.text)) {
-            result.failed += 1;
-            result.errors.push({ songId: row.songId, title: row.title, message: 'empty-sheet' });
-            continue;
-        }
         try {
             const song = await getLocalSong(row.songId);
             if (!song) throw new Error('song-not-found');
-            const granularity = row.next.tier === 'word' ? 'word' : row.next.tier === 'line' ? 'line' : null;
+            // The scan keeps facts, not text; the sheet is re-read here so a stale row cannot write
+            // something the panel never showed.
+            const sides = await collectSides(song);
+            if (sides.next.tier === 'none' || !isText(sides.next.text)) {
+                result.failed += 1;
+                result.errors.push({ songId: row.songId, title: row.title, message: 'empty-sheet' });
+                continue;
+            }
+            const granularity = sides.next.tier === 'word' ? 'word' : sides.next.tier === 'line' ? 'line' : null;
             const nextSong = applySidecarToLibraryRecord(
                 song,
-                { localSidecarLyricsContent: row.next.text },
-                { granularity, provenance: 'external', lines: row.next.lines },
+                { localSidecarLyricsContent: sides.next.text },
+                { granularity, provenance: 'external', lines: sides.next.lines },
             );
             await saveLocalSong(nextSong);
             invalidateLyricsRebuildRow(row.songId);
+            // If this is the song on the deck, the badge should not wait for the next track.
+            void refreshLyricsStatusIfPlaying(row.songId);
             result.written += 1;
         } catch (error) {
             result.failed += 1;
@@ -312,5 +393,8 @@ export const applyLyricsRebuild = async (rows: LyricsRebuildRow[]): Promise<Lyri
 
 /** Songs that are likely to have an external copy; used by callers that want a cheap first pass. */
 export const hasExternalLyricsHint = (song: LocalSong): boolean => (
-    isText(song.localSidecarLyricsContent) || isText(song.embeddedLyricsContent)
+    isText(song.localSidecarLyricsContent)
+    || isText(song.embeddedLyricsContent)
+    || song.hasEmbeddedLyrics === true
+    || song.hasLocalSidecarLyrics === true
 );

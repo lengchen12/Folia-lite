@@ -25,14 +25,16 @@ vi.mock('../../../../src/services/db', () => ({
         store.set(String(song.id), song);
     },
 }));
+const readDisk = vi.hoisted(() => vi.fn(async (..._args: unknown[]): Promise<unknown> => null));
 vi.mock('../../../../src/services/localMusicService', () => ({
     LOCAL_MUSIC_UPDATED_EVENT: 'folia-local-music-updated',
-    readSongLyricsFromDisk: async () => null,
+    readSongLyricsFromDisk: readDisk,
 }));
 
 import type { LocalSong } from '../../../../src/types';
 import {
     applyLyricsRebuild,
+    loadLyricsRebuildPreview,
     scanLyricsRebuild,
 } from '../../../../src/services/lyrics/lyricsRebuild';
 
@@ -60,6 +62,8 @@ const scanOne = async (target: LocalSong, options = {}) => {
 
 beforeEach(() => {
     store.clear();
+    readDisk.mockReset();
+    readDisk.mockResolvedValue(null);
 });
 
 describe('scanLyricsRebuild', () => {
@@ -193,10 +197,64 @@ describe('applyLyricsRebuild', () => {
         expect(events).toEqual(['updated']);
     });
 
-    it('refuses to write an empty sheet', async () => {
+    it('refuses to write a sheet that went missing between the scan and the write', async () => {
         const row = await scanOne(song({ localSidecarLyricsContent: '[00:01.00]x' }));
-        const result = await applyLyricsRebuild([{ ...row, next: { ...row.next, tier: 'none', text: '' } }]);
+        // 扫描之后外挂消失了：写入前会重读两侧，不能拿扫描时的旧事实硬写。
+        store.set('song-1', song({ localLyricsContent: '[00:01.00]x' }) as unknown as Record<string, unknown>);
+        const result = await applyLyricsRebuild([row]);
         expect(result.written).toBe(0);
         expect(result.failed).toBe(1);
+    });
+
+    it('never opens a file for a song with no external copy', async () => {
+        const target = song({ localLyricsContent: '[00:01.00]only library' });
+        store.set(target.id, target as unknown as Record<string, unknown>);
+        const summary = await scanLyricsRebuild([target], { force: true });
+        expect(readDisk).not.toHaveBeenCalled();
+        expect(summary.rows).toHaveLength(0);
+        expect(summary.counts.noCandidate).toBe(1);
+    });
+
+    it('opens the file only when the tag claims text the library does not cache', async () => {
+        readDisk.mockResolvedValueOnce({ embeddedLyrics: '[00:01.00]<00:01.00>tag', sidecarLyrics: null });
+        const target = song({ hasEmbeddedLyrics: true, localLyricsContent: '[00:01.00]lib' });
+        store.set(target.id, target as unknown as Record<string, unknown>);
+        const summary = await scanLyricsRebuild([target], { force: true });
+        expect(readDisk).toHaveBeenCalledTimes(1);
+        expect(summary.rows[0].candidate).toBe('embedded');
+    });
+
+    it('keeps the library order while reading several songs at once', async () => {
+        const songs = ['a', 'b', 'c', 'd', 'e'].map(id => song({
+            id,
+            title: id,
+            localSidecarLyricsContent: `[00:01.00]${id}`,
+        }));
+        for (const target of songs) store.set(target.id, target as unknown as Record<string, unknown>);
+        const summary = await scanLyricsRebuild(songs, { force: true, concurrency: 2 });
+        expect(summary.rows.map(row => row.songId)).toEqual(['a', 'b', 'c', 'd', 'e']);
+        // 侧车镜像已经在库里，所以这一轮一次盘都不用读。
+        expect(readDisk).not.toHaveBeenCalled();
+    });
+});
+
+describe('loadLyricsRebuildPreview', () => {
+    it('loads both panes on demand instead of keeping them in the scan', async () => {
+        const target = song({
+            localLyricsContent: '[00:01.00]one',
+            localSidecarLyricsContent: '[00:01.00]<00:01.00>uno',
+        });
+        const row = await scanOne(target);
+        // 扫描行只留事实：整库的正文不留在内存里。
+        expect(row.current).not.toHaveProperty('text');
+        expect(row.next).not.toHaveProperty('text');
+
+        const preview = await loadLyricsRebuildPreview('song-1');
+        expect(preview?.current).toContain('one');
+        expect(preview?.next).toContain('uno');
+    });
+
+    it('returns null for a song that is gone', async () => {
+        expect(await loadLyricsRebuildPreview('missing')).toBeNull();
     });
 });

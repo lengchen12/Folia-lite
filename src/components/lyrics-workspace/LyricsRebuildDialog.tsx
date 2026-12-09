@@ -4,11 +4,14 @@ import { getLocalSongs } from '../../services/db';
 import type { LocalSong } from '../../types';
 import {
     applyLyricsRebuild,
+    loadLyricsRebuildPreview,
     scanLyricsRebuild,
+    type LyricsRebuildFacts,
+    type LyricsRebuildPreview,
     type LyricsRebuildScanSummary,
     type LyricsRebuildVerdict,
 } from '../../services/lyrics/lyricsRebuild';
-import { QUALITY_ISSUE_KEYS, type LyricsSheetFacts } from '../../services/lyrics/lyricsQuality';
+import { QUALITY_ISSUE_KEYS } from '../../services/lyrics/lyricsQuality';
 
 // src/components/lyrics-workspace/LyricsRebuildDialog.tsx
 //
@@ -35,8 +38,11 @@ type Phase = 'scanning' | 'ready' | 'applying' | 'done';
 
 const VERDICT_GROUPS: LyricsRebuildVerdict[] = ['direct', 'decide', 'same', 'unreadable'];
 
+/** 一个组一次渲染这么多行；4000 首的库不该在首屏铺出四千个 DOM 节点。 */
+const PAGE_SIZE = 200;
+
 const describeFacts = (
-    facts: LyricsSheetFacts,
+    facts: LyricsRebuildFacts,
     t: (key: string, options?: Record<string, unknown>) => string,
 ): string => {
     if (facts.tier === 'none') return t('options.rebuildLyricsNoLyrics');
@@ -107,6 +113,11 @@ const LyricsRebuildDialog: React.FC<LyricsRebuildDialogProps> = ({ isOpen, onClo
     const [summary, setSummary] = useState<LyricsRebuildScanSummary | null>(null);
     const [selected, setSelected] = useState<ReadonlySet<string>>(new Set());
     const [expanded, setExpanded] = useState<ReadonlySet<string>>(new Set());
+    // 预览按需加载：扫描阶段只留事实，不把整库正文塞进内存。
+    const [previews, setPreviews] = useState<Record<string, LyricsRebuildPreview | null>>({});
+    const [previewLoading, setPreviewLoading] = useState<ReadonlySet<string>>(new Set());
+    /** 每组已经铺出来的行数；点「显示更多」加一页。 */
+    const [visible, setVisible] = useState<Record<string, number>>({});
     const [result, setResult] = useState<{ written: number; failed: number } | null>(null);
     const scanRef = useRef<{ aborted: boolean } | null>(null);
     const closeRef = useRef(onClose);
@@ -120,6 +131,9 @@ const LyricsRebuildDialog: React.FC<LyricsRebuildDialogProps> = ({ isOpen, onClo
         setSummary(null);
         setSelected(new Set());
         setExpanded(new Set());
+        setPreviews({});
+        setPreviewLoading(new Set());
+        setVisible({});
         setResult(null);
         setProgress({ done: 0, total: 0 });
         void (async () => {
@@ -161,13 +175,30 @@ const LyricsRebuildDialog: React.FC<LyricsRebuildDialogProps> = ({ isOpen, onClo
     }, []);
 
     const toggleExpanded = useCallback((songId: string) => {
+        const willExpand = !expanded.has(songId);
         setExpanded((current) => {
             const next = new Set(current);
             if (next.has(songId)) next.delete(songId);
             else next.add(songId);
             return next;
         });
-    }, []);
+        if (!willExpand || songId in previews) return;
+        setPreviewLoading((current) => new Set(current).add(songId));
+        void loadLyricsRebuildPreview(songId)
+            .then((preview) => {
+                setPreviews((current) => ({ ...current, [songId]: preview }));
+            })
+            .catch(() => {
+                setPreviews((current) => ({ ...current, [songId]: null }));
+            })
+            .finally(() => {
+                setPreviewLoading((current) => {
+                    const next = new Set(current);
+                    next.delete(songId);
+                    return next;
+                });
+            });
+    }, [expanded, previews]);
 
     const apply = useCallback(async () => {
         if (!summary || phase === 'applying') return;
@@ -194,65 +225,93 @@ const LyricsRebuildDialog: React.FC<LyricsRebuildDialogProps> = ({ isOpen, onClo
 
     if (!isOpen) return null;
 
-    const groupRows = (verdict: LyricsRebuildVerdict): React.ReactNode => (
-        groups[verdict].map((row) => {
-            const isExpanded = expanded.has(row.songId);
-            return (
-                <div key={row.songId} className="rounded-md px-2 py-1.5 hover:bg-[var(--st-fill1)]" data-lyrics-rebuild-row={row.songId}>
-                    <label className="flex cursor-pointer items-start gap-2 text-[12px] leading-5">
-                        <input
-                            type="checkbox"
-                            className="mt-0.5 accent-[var(--st-accent)]"
-                            checked={selected.has(row.songId)}
-                            onChange={() => toggle(row.songId)}
-                            data-lyrics-rebuild-check={row.songId}
-                        />
-                        <span className="min-w-0 flex-1">
-                            <span className="block truncate text-[color:var(--st-t1)]">
-                                {row.title}
-                                {row.artist ? <span className="opacity-60">{` · ${row.artist}`}</span> : null}
-                            </span>
-                            <span className="block text-[11px] text-[color:var(--st-t3)]">
-                                {`${describeFacts(row.current, t)} → ${describeFacts(row.next, t)}`}
-                                {row.candidate
-                                    ? ` · ${t(row.candidate === 'sidecar' ? 'options.rebuildLyricsFromSidecar' : 'options.rebuildLyricsFromEmbedded')}`
-                                    : ''}
-                            </span>
-                            {row.issues.length > 0 ? (
-                                <span className="mt-0.5 flex flex-wrap gap-1" data-lyrics-rebuild-issues={row.songId}>
-                                    {row.issues.map(issue => (
-                                        <span
-                                            key={issue}
-                                            className="rounded border border-rose-400/40 bg-rose-500/10 px-1 text-[10.5px] text-rose-300"
-                                        >
-                                            {t(QUALITY_ISSUE_KEYS[issue])}
+    const groupRows = (verdict: LyricsRebuildVerdict): React.ReactNode => {
+        const all = groups[verdict];
+        const shown = visible[verdict] ?? PAGE_SIZE;
+        const rows = all.slice(0, shown);
+        return (
+            <>
+                {rows.map((row) => {
+                    const isExpanded = expanded.has(row.songId);
+                    const preview = previews[row.songId];
+                    return (
+                        <div key={row.songId} className="rounded-md px-2 py-1.5 hover:bg-[var(--st-fill1)]" data-lyrics-rebuild-row={row.songId}>
+                            <label className="flex cursor-pointer items-start gap-2 text-[12px] leading-5">
+                                <input
+                                    type="checkbox"
+                                    className="mt-0.5 accent-[var(--st-accent)]"
+                                    checked={selected.has(row.songId)}
+                                    onChange={() => toggle(row.songId)}
+                                    data-lyrics-rebuild-check={row.songId}
+                                />
+                                <span className="min-w-0 flex-1">
+                                    <span className="block truncate text-[color:var(--st-t1)]">
+                                        {row.title}
+                                        {row.artist ? <span className="opacity-60">{` · ${row.artist}`}</span> : null}
+                                    </span>
+                                    <span className="block text-[11px] text-[color:var(--st-t3)]">
+                                        {`${describeFacts(row.current, t)} → ${describeFacts(row.next, t)}`}
+                                        {row.candidate
+                                            ? ` · ${t(row.candidate === 'sidecar' ? 'options.rebuildLyricsFromSidecar' : 'options.rebuildLyricsFromEmbedded')}`
+                                            : ''}
+                                    </span>
+                                    {row.issues.length > 0 ? (
+                                        <span className="mt-0.5 flex flex-wrap gap-1" data-lyrics-rebuild-issues={row.songId}>
+                                            {row.issues.map(issue => (
+                                                <span
+                                                    key={issue}
+                                                    className="rounded border border-rose-400/40 bg-rose-500/10 px-1 text-[10.5px] text-rose-300"
+                                                >
+                                                    {t(QUALITY_ISSUE_KEYS[issue])}
+                                                </span>
+                                            ))}
                                         </span>
-                                    ))}
+                                    ) : null}
                                 </span>
+                                <button
+                                    type="button"
+                                    onClick={() => toggleExpanded(row.songId)}
+                                    className="shrink-0 rounded px-1.5 py-0.5 text-[11px] text-[color:var(--st-t3)] hover:bg-[var(--st-fill2)]"
+                                    data-lyrics-rebuild-preview-toggle={row.songId}
+                                >
+                                    {t(isExpanded ? 'options.rebuildLyricsHidePreview' : 'options.rebuildLyricsPreview')}
+                                </button>
+                            </label>
+                            {isExpanded ? (
+                                previewLoading.has(row.songId) ? (
+                                    <div className="px-2 py-1 text-[11px] text-[color:var(--st-t3)]" data-lyrics-rebuild-preview-loading={row.songId}>
+                                        {t('options.rebuildLyricsPreviewLoading')}
+                                    </div>
+                                ) : preview ? (
+                                    <PreviewPane
+                                        leftLabel={t('options.rebuildLyricsCurrent')}
+                                        rightLabel={t(row.candidate === 'embedded' ? 'options.rebuildLyricsFromEmbedded' : 'options.rebuildLyricsFromSidecar')}
+                                        left={preview.current}
+                                        right={preview.next}
+                                        t={t}
+                                    />
+                                ) : (
+                                    <div className="px-2 py-1 text-[11px] text-[color:var(--st-t3)]" data-lyrics-rebuild-preview-empty={row.songId}>
+                                        {t('options.rebuildLyricsPreviewUnavailable')}
+                                    </div>
+                                )
                             ) : null}
-                        </span>
-                        <button
-                            type="button"
-                            onClick={() => toggleExpanded(row.songId)}
-                            className="shrink-0 rounded px-1.5 py-0.5 text-[11px] text-[color:var(--st-t3)] hover:bg-[var(--st-fill2)]"
-                            data-lyrics-rebuild-preview-toggle={row.songId}
-                        >
-                            {t(isExpanded ? 'options.rebuildLyricsHidePreview' : 'options.rebuildLyricsPreview')}
-                        </button>
-                    </label>
-                    {isExpanded ? (
-                        <PreviewPane
-                            leftLabel={t('options.rebuildLyricsCurrent')}
-                            rightLabel={t(row.candidate === 'embedded' ? 'options.rebuildLyricsFromEmbedded' : 'options.rebuildLyricsFromSidecar')}
-                            left={row.preview.current}
-                            right={row.preview.next}
-                            t={t}
-                        />
-                    ) : null}
-                </div>
-            );
-        })
-    );
+                        </div>
+                    );
+                })}
+                {all.length > rows.length ? (
+                    <button
+                        type="button"
+                        onClick={() => setVisible((current) => ({ ...current, [verdict]: rows.length + PAGE_SIZE }))}
+                        className="w-full rounded-md px-2 py-1 text-left text-[11px] text-[color:var(--st-t3)] hover:bg-[var(--st-fill1)]"
+                        data-lyrics-rebuild-show-more={verdict}
+                    >
+                        {t('options.rebuildLyricsShowMore', { n: all.length - rows.length })}
+                    </button>
+                ) : null}
+            </>
+        );
+    };
 
     const groupTitle = (verdict: LyricsRebuildVerdict): string => {
         const count = groups[verdict].length;
@@ -283,12 +342,14 @@ const LyricsRebuildDialog: React.FC<LyricsRebuildDialogProps> = ({ isOpen, onClo
                     <div className="ml-auto shrink-0 text-[11px] text-[color:var(--st-t3)]" data-lyrics-rebuild-progress="">
                         {phase === 'scanning'
                             ? t('options.rebuildLyricsScanning', { done: progress?.done ?? 0, total: progress?.total ?? total })
-                            : t('options.rebuildLyricsCounts', {
+                            : `${t('options.rebuildLyricsCounts', {
                                 direct: groups.direct.length,
                                 decide: groups.decide.length,
                                 same: groups.same.length,
                                 unreadable: groups.unreadable.length,
-                            })}
+                            })}${summary && summary.counts.noCandidate > 0
+                                ? ` · ${t('options.rebuildLyricsNoCandidate', { n: summary.counts.noCandidate })}`
+                                : ''}`}
                     </div>
                 </div>
 

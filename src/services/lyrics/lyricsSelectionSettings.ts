@@ -1,5 +1,5 @@
-﻿import { readStoredString, setStoredBoolean, setStoredString } from '../../stores/storagePrimitives';
-import { DEFAULT_LYRICS_SOURCE_ORDER, normalizeLyricsSourceOrder, type LyricsSourceOrder } from '../../utils/lyrics/lyricsStatus';
+import { readStoredString, setStoredBoolean, setStoredString } from '../../stores/storagePrimitives';
+import { normalizeLyricsSourceOrder, type LyricsSourceOrder } from '../../utils/lyrics/lyricsStatus';
 
 // src/services/lyrics/lyricsSelectionSettings.ts
 // 「播放时用哪一份歌词」的两个设置：来源顺序与逐字优先。
@@ -13,7 +13,7 @@ export const LYRICS_WORD_FIRST_STORAGE_KEY = 'lyrics_word_first';
 
 export const DEFAULT_LYRICS_WORD_FIRST = true;
 
-/** 读回来的顺序；`null` 表示用户从没存过（此时调用方应当按旧设置推导默认值）。 */
+/** 读回来的顺序；`null` 表示用户从没存过（调用方用固定默认顺序，见 `DEFAULT_LYRICS_SOURCE_ORDER`）。 */
 export const readStoredLyricsSourceOrder = (): LyricsSourceOrder | null => {
     const raw = readStoredString(LYRICS_SOURCE_ORDER_STORAGE_KEY);
     if (raw === null) return null;
@@ -38,9 +38,3 @@ export const writeStoredLyricsWordFirst = (wordFirst: boolean): void => {
     setStoredBoolean(LYRICS_WORD_FIRST_STORAGE_KEY, wordFirst);
 };
 
-/** 没存过顺序时，旧的「内嵌 / 外挂 优先」就是它的默认值。 */
-export const lyricsSourceOrderForPriority = (
-    priority: 'local' | 'embedded',
-): LyricsSourceOrder => (
-    priority === 'embedded' ? ['embedded', 'app', 'sidecar'] : DEFAULT_LYRICS_SOURCE_ORDER
-);

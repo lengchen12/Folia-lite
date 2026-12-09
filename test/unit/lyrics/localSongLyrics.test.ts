@@ -62,11 +62,13 @@ describe('local song lyric resolution', () => {
         await expect(resolveLocalSongLyrics(song, 'local')).resolves.toMatchObject({ source: 'local' });
     });
 
-    it('uses the stored embedded lyrics when the priority is the embedded tag', async () => {
+    it('picks the playback copy by the source order, not the retired embedded-first setting', async () => {
         const song = buildSong();
 
+        // 显式的 `selectLocalSongLyricsSource` 仍认这个参数（导出等旧路径在用），但播放选源按
+        // 「来源顺序」的默认值走：设置里那个开关已经删了，不能让用户改不了的旋钮继续生效。
         expect(selectLocalSongLyricsSource(song, 'embedded')).toBe('embedded');
-        await expect(resolveLocalSongLyrics(song, 'embedded')).resolves.toMatchObject({ source: 'embedded' });
+        await expect(resolveLocalSongLyrics(song, 'embedded')).resolves.toMatchObject({ source: 'local' });
     });
 
     it('falls back to the other stored copy when the preferred one is gone', () => {
@@ -118,7 +120,13 @@ describe('local song lyric resolution', () => {
     });
 
     it('falls back to the file when a pinned online source was dropped', async () => {
-        const stale = buildSong({ lyricsSource: 'online', matchedLyrics: undefined, matchedIsPureMusic: undefined });
+        const stale = buildSong({
+            lyricsSource: 'online',
+            matchedLyrics: undefined,
+            matchedIsPureMusic: undefined,
+            hasLocalLyrics: false,
+            localLyricsContent: undefined,
+        });
 
         expect(hasStaleLyricsSelection(stale)).toBe(true);
         expect(selectLocalSongLyricsSource(stale, 'embedded')).toBe('embedded');

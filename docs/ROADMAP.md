@@ -1,5 +1,17 @@
 # 路线图
 
+> 2026-12-09 傍晚（一百零六次重排，架构师复评 `f4c5fc6ec` / `b16bc9c4e`，`dev` = 本轮）：**两笔修得对，但「快路径不解析」与代码不符，已补上。**
+>
+> 复核 §13.5 的四条实现：预览按需、`noCandidate` 上界面、旧优先档退休、并发扫描 + 分页 + 角标刷新，矩阵与代码一致。发现并修三处：①`buildRow` 的无外挂快路径仍会对每首无外部副本的歌跑一次 `describeSheet`（解析库正文），与「不读盘、不解析」的注释和 §13.5 第 1 条不符；改为直接返回 `facts=none`，这类歌的成本降到一次 Dexie 读。②清掉两处未用导入（`lyricsSelectionSettings.ts` 的 `DEFAULT_LYRICS_SOURCE_ORDER`、`MetadataWorkspacePanel.tsx` 的 `ArrowDownToLine`），lint 回到新问题 0。③面板重开时补 `setVisible({})`，分页计数不再沿用上一次的展开量。门禁：`tsc` 0；lint 新问题 0；全量 927 文件 / 11,576 用例（11,554 过 / 22 跳过）；dedicatus 新问题 0（基线 0）；offline 0。未开窗目验（本轮无 UI 行为改动，仅分页重置）。
+
+> 2026-12-09 傍晚（一百零五次重排，`dev` = 本轮）：**重构歌词的扫描不再逐首读盘，写入后角标立刻改口。**
+>
+> 处理 `docs/plans/lyrics-rebuild.md` §13.5：①没有外部副本的歌不再开文件（`hasExternalLyricsHint` 把标签标记也算线索，`collectSides` 加 `readDisk: false` 快路径；只有「标签说有歌词但库里没缓存正文」才读一次盘）；②`scanLyricsRebuild` 加 `concurrency`（1–8，默认 4），按块并发、结果仍按曲库顺序、取消粒度变成每块；③面板每组一次铺 200 行 + 「显示更多」；④新增 `lyricsStatusRefresh.ts`：写入的若是当前在播那首，重解析并发布 `useLyricsStatusStore`，角标不再等下一首。单测：`lyricsRebuild` 16 条、`lyricsStatusRefresh` 2 条。门禁：`tsc` 0；全量 927 文件 / 11,576 用例（926 过 / 1 跳过）；dedicatus 新问题 0（基线 37）；offline 0。仍欠：扫描没搬进 worker；镜像未重扫时会读到旧侧车。
+
+> 2026-12-09 下午（一百零四次重排，`dev` = 本轮）：**重构歌词不再把整库正文抱在内存里，旧优先档彻底退休。**
+>
+> 架构师在 `docs/plans/lyrics-rebuild.md` §13 评审了「重构歌词」，修掉 6 处与矩阵不一致的实现，并把剩下的成本/口径问题记在 §13.2。本轮处理其中三条：①`LyricsRebuildRow` 不再带 `preview`，也不保留新旧两份正文，只留 `LyricsRebuildFacts`；面板展开某行时才 `loadLyricsRebuildPreview(songId)` 重读盘，写入前也重读两侧（扫描后被换掉/删掉的歌词不会按旧事实硬写）。②面板标题在四组计数后追加「· 另有 N 首没有外部副本」，`counts.noCandidate` 上界面。③`localLyricsPriority` 不再影响播放选源（无显式顺序时用固定默认，外挂/本应用优先），`lyricsSourceOrderForPriority` 删除；导出路径改为显式钉到 `embedded`，目标就是标签那一份。门禁：`tsc` 0；全量 926 文件 / 11,571 用例（925 过 / 1 跳过）；dedicatus 新问题 0（基线 37）；offline 0。仍欠：整库扫描逐首读盘串行、面板无分页、写入后角标等下一次解析。
+
 > 2026-12-09（一百零三次重排，`dev` = 本轮）：**重构歌词从「两个对话框」收成「一次矩阵扫描」。**
 >
 > 用户拍板的六条（阈值、侧车优先不反转、app 边界、旧入口去留、需要预览、旧译文一律清）已全部落成 `docs/plans/lyrics-workspace.md` §29。动作：①新增纯函数层 `src/services/lyrics/lyricsQuality.ts`（粒度四档 + 五个变差项，行数/时长比例**都是 50%**，本应用与外部同一把尺子）；②新增扫描/写盘层 `src/services/lyrics/lyricsRebuild.ts`（候选**外挂优先、其次内嵌**，读盘失败回落镜像，结论 `direct / decide / same / unreadable`，按 `songId` 缓存并按内容签名失效）；③新对话框 `src/components/lyrics-workspace/LyricsRebuildDialog.tsx`（四组、`direct` 默认勾、`decide` 逐条勾、两栏预览行号对齐 + diff 底色、批次日志 `data/artifacts/lyrics-rebuild-log.jsonl`，新 IPC `append-lyrics-rebuild-log` 已登记）；④入口：设置→应用数据→**重构歌词**（整库）+ 歌词工作台第一步「用外挂覆盖」（同一对话框只扫当前一首，判定与批量完全一致）；⑤删掉旧的两个对话框与元数据工作台旧按钮，其专属 i18n 键一并清掉；⑥写入清旧译文（旧译文配的是旧行）。门禁：`tsc` 0；全量 926 文件 / 11,564 用例（925 过 / 1 跳过）；新增单测 23 条；dedicatus 新问题 0（基线 37）；offline 0。仍欠：写入后角标不主动刷新（等下一次解析）、整库扫描顺序执行。

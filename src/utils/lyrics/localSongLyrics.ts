@@ -1,8 +1,8 @@
-﻿import type { ActiveLocalLyricsSource, LocalLyricsPriority, LocalSong, LyricData } from '../../types';
+import type { ActiveLocalLyricsSource, LocalLyricsPriority, LocalSong, LyricData } from '../../types';
 import { LyricParserFactory } from './LyricParserFactory';
 import { readLocalSongLyricInventory, type LocalSongLyricInventoryKey } from './localSongLyricInventory';
-import { NO_LYRICS_STATUS, deriveLyricsProvenance, granularityOfLyrics, rankLyricsCandidates, type LyricsCandidateKind, type LyricsStatus } from './lyricsStatus';
-import { lyricsSourceOrderForPriority, readStoredLyricsSourceOrder, readStoredLyricsWordFirst } from '../../services/lyrics/lyricsSelectionSettings';
+import { DEFAULT_LYRICS_SOURCE_ORDER, NO_LYRICS_STATUS, deriveLyricsProvenance, granularityOfLyrics, rankLyricsCandidates, type LyricsCandidateKind, type LyricsStatus } from './lyricsStatus';
+import { readStoredLyricsSourceOrder, readStoredLyricsWordFirst } from '../../services/lyrics/lyricsSelectionSettings';
 
 // src/utils/lyrics/localSongLyrics.ts
 // 歌词解析的唯一入口：先看数据库里存着的正文，再按设置里的「优先」在内嵌与外挂之间取舍。
@@ -202,8 +202,9 @@ export const resolveLocalSongLyrics = async (
 
     // 手动钉住的来源是用户显式选择，永远第一；没有钉住且同时有多份正文时，按「逐字优先 + 用户排序」挑。
     if (candidates.length >= 2 && !pinnedUsable) {
-        // 没显式存过顺序时，沿用旧的「内嵌 / 外挂 优先」：它就是这个顺序的默认值。
-        const order = readStoredLyricsSourceOrder() ?? lyricsSourceOrderForPriority(priority === 'embedded' ? 'embedded' : 'local');
+        // 设置里的「内嵌 / 外挂优先」开关已经折进「来源顺序」；旧字段只留给导出路径，不再改播放
+        // 选源——用户改不了的旋钮不该继续生效（评审 §13.2）。没有显式顺序就用固定默认：外挂优先。
+        const order = readStoredLyricsSourceOrder() ?? DEFAULT_LYRICS_SOURCE_ORDER;
         const lyricsWordFirst = readStoredLyricsWordFirst();
         const parsed: Array<LyricsCandidate & { lyrics: LyricData }> = [];
         for (const candidate of candidates) {

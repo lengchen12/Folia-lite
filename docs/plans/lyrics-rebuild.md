@@ -280,3 +280,27 @@ localSidecarLyricsContent 不动                  // 镜像仍是「旁边那份
 ### 13.3 旧入口
 
 第 11 节表里两行（`SidecarSyncDialog` / `SidecarIngestDialog`）已在 `780b015dc` 删除：批量入口并入本面板，单曲入口在歌词工作台第一步打开同一个对话框。二期「合并还是保留两个入口」的选项作废。
+
+### 13.4 2026-12-09 下午：先处理 13.2 的前三条
+
+1. **预览按需解析**：`LyricsRebuildRow` 不再带 `preview`，也不再保留两份正文——只留 `LyricsRebuildFacts`（`Omit<LyricsSheetFacts, 'text'>`）。面板展开某一行时才调 `loadLyricsRebuildPreview(songId)` 重读盘，整库扫描的内存占用从「每首两份正文」降到「每首几十字节事实」。写入同理：`applyLyricsRebuild` 不再用扫描时的正文，而是写每一首前重读两侧（`collectSides`）——扫描之后被换掉或删掉的歌词不会被按旧事实硬写，写入契约里的「空稿拒绝」也因此有了真实的落点（单测改成「扫描后外挂消失」）。
+2. **「没有外部副本」上界面**：面板标题在四组计数后追加「· 另有 N 首没有外部副本」（`options.rebuildLyricsNoCandidate`），`counts.noCandidate` 不再只是一个没人看见的字段。
+3. **退役 `localLyricsPriority` 对播放选源的影响**：`localSongLyrics.ts` 在没有显式来源顺序时改用固定默认（`DEFAULT_LYRICS_SOURCE_ORDER`，本应用/外挂优先），不再从 `lyricsSourceOrderForPriority` 推导，那个函数一并删除。导出路径（`collectLocalLyrics`）也改成显式钉到 `embedded` 再解析——它的目标本来就是「标签那一份」，不该被优先档换成库里的外挂正文。于是这个旧字段在渲染层彻底不再改变「选哪一份」，只作为历史数据留在备份里。对应的三条单测已按新规则改写。
+4. **欠账（未变）**：整库扫描仍是逐首读盘串行（1687 首 1–3 分钟），面板没有分页，写入后角标仍等下一次解析。「先扫元数据、预览按需解析」的前半段（预览）已落地，后半段是下一次成本专项。
+
+### 13.5 2026-12-09 傍晚：扫描成本与角标刷新一起结清
+
+1. **没有外部副本的歌不再开文件**：`hasExternalLyricsHint` 现在把 `hasEmbeddedLyrics` / `hasLocalSidecarLyrics` 也算作线索；`buildRow` 见不到任何线索就直接给出 `candidate: null`，不读盘、不解析。`collectSides` 新增 `readDisk: false` 快路径——侧车候选读库里已有的镜像，只有「标签声称有歌词、但库里没缓存正文」才开一次文件（`needsDisk`）。整库绝大多数歌的成本降到一次 Dexie 读。
+2. **并发读盘**：`scanLyricsRebuild` 新增 `concurrency`（1–8，默认 4），按块 `Promise.all`，结果仍按曲库顺序落进 `rows`，进度按块回调；取消的粒度从「每首」变成「每块（≤8 首）」。
+3. **面板分页**：每组一次只铺 200 行（`PAGE_SIZE`），底部「还有 N 首，显示更多」按页追加；四组各自计数，选中集不受影响。
+4. **写入后角标立刻改口**：新文件 `src/services/lyrics/lyricsStatusRefresh.ts` 的 `refreshLyricsStatusIfPlaying(songId)` 只在「写入的正是当前在播那首」时重新解析并发布；`applyLyricsRebuild` 每写成功一首就调一次（不是当前歌就直接返回，不会触发整库重算）。
+5. **单测**：`lyricsRebuild.test.ts` 新增三条（无外部副本不读盘、只有标签缺正文才读盘、并发读仍保持曲库顺序），`lyricsStatusRefresh.test.ts` 两条（非当前歌不动、当前歌重发布）。门禁见路线图同名条目。
+6. **仍然欠**：扫描没有搬进 worker（主线程仍要解析，但只对真有外部副本的歌）；「重扫元数据」之后镜像未更新时，侧车候选读到的是上一次扫描的镜像。
+
+### 13.6 2026-12-09 架构师复评（`f4c5fc6ec` / `b16bc9c4e`）
+
+矩阵与实现一致，§13.5 的四条都落地了。补了三处小账：
+
+1. **快路径其实还在解析**：`buildRow` 的 `!hasExternalLyricsHint` 分支仍对每首无外部副本的歌调 `describeSheet` 解析库正文（`current` 只写进一个永远不会进 `rows` 的行），与「不读盘、不解析」的注释和 §13.5 第 1 条相反。改为直接返回 `current: NO_SHEET_FACTS`。
+2. **两处未用导入**：`src/services/lyrics/lyricsSelectionSettings.ts` 的 `DEFAULT_LYRICS_SOURCE_ORDER`、`src/components/metadata-workspace/MetadataWorkspacePanel.tsx` 的 `ArrowDownToLine`（都是本轮改动之后才失效的），删掉后 lint 回到 0。
+3. **面板分页计数不重置**：`LyricsRebuildDialog` 重开时补 `setVisible({})`，否则上一次「显示更多」的页数会带进这次扫描。
