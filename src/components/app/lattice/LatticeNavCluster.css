@@ -1,0 +1,77 @@
+/* src/components/app/lattice/LatticeNavCluster.css
+ *
+ * 探索墙左上角那五颗板块入口。底板是玻璃（useGlassSurface 写在行内），
+ * 这里只负责尺寸、间距与"没有玻璃时的退路"。
+ */
+
+.lattice-nav-cluster {
+    display: flex;
+    gap: 2px;
+    align-items: center;
+    height: 40px;
+    padding: 0 4px;
+    border: 1px solid rgb(255 255 255 / 0%);
+    border-radius: 999px;
+    background: rgb(255 255 255 / 8%);
+    box-shadow: 0 10px 30px rgb(0 0 0 / 24%);
+    backdrop-filter: blur(12px);
+    transition: background-color 200ms ease, border-color 200ms ease;
+}
+
+/* 玻璃开起来之后，底板自己的底色要让位：再叠一层半透明色就等于"磨砂玻璃上又贴了张磨砂纸"。 */
+.lattice-nav-cluster[data-glass='on'] {
+    border-color: rgb(255 255 255 / 14%);
+    background: transparent;
+    backdrop-filter: none;
+    box-shadow: 0 12px 34px rgb(0 0 0 / 30%), inset 0 1px 0 rgb(255 255 255 / 20%);
+}
+
+.lattice-root.is-daylight .lattice-nav-cluster[data-glass='on'] {
+    border-color: rgb(0 0 0 / 12%);
+    box-shadow: 0 12px 34px rgb(0 0 0 / 14%), inset 0 1px 0 rgb(255 255 255 / 60%);
+}
+
+.lattice-nav-cluster__key {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    width: 32px;
+    height: 32px;
+    border: 0;
+    border-radius: 999px;
+    background: transparent;
+    color: var(--lattice-poster-ink, #f4f1ea);
+    opacity: 0.68;
+    cursor: pointer;
+    transition: opacity 160ms ease, background-color 160ms ease, transform 160ms ease;
+}
+
+.lattice-nav-cluster__key:hover,
+.lattice-nav-cluster__key:focus-visible {
+    opacity: 1;
+    transform: translateY(-1px);
+    background: rgb(255 255 255 / 10%);
+    outline: none;
+}
+
+.lattice-nav-cluster__key:active {
+    transform: translateY(0) scale(0.94);
+}
+
+.lattice-nav-cluster__key[data-active='true'] {
+    opacity: 1;
+    color: var(--text-accent, var(--lattice-poster-ink, #f4f1ea));
+    background: rgb(255 255 255 / 12%);
+}
+
+@media (max-width: 900px) {
+    .lattice-nav-cluster {
+        height: 34px;
+        padding: 0 3px;
+    }
+
+    .lattice-nav-cluster__key {
+        width: 28px;
+        height: 28px;
+    }
+}

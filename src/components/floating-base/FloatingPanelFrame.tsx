@@ -23,6 +23,8 @@ type Props = {
     className?: string;
     /** 幕布强度：面板自带底色时可关掉，免得两层压得太黑。 */
     scrim?: 'dim' | 'none';
+    /** 玻璃预设：默认 overlay-panel（≤900px 宽）；比它更宽的工作面板传 work-window。 */
+    glassPreset?: 'overlay-panel' | 'work-window';
     testId?: string;
     children: React.ReactNode;
 };
@@ -35,6 +37,7 @@ export const FloatingPanelFrame: React.FC<Props> = ({
     label,
     className,
     scrim = 'dim',
+    glassPreset = 'overlay-panel',
     testId,
     children,
 }) => {
@@ -43,7 +46,7 @@ export const FloatingPanelFrame: React.FC<Props> = ({
     // 但这一层的进出场没有任何位移/缩放动画（`.fpf` 只有 translate 居中），
     // 采样基准是稳的，闸门只会造成「先闪一块普通底色，再切成玻璃」。
     const isActive = useFloatingLayerStore(state => state.active === id);
-    const glass = useGlassSurface({ preset: 'overlay-panel', targetRef: panelRef, daylight: isDaylight });
+    const glass = useGlassSurface({ preset: glassPreset, targetRef: panelRef, daylight: isDaylight });
     useFloatingPanelHost({ id, open, onClose });
 
     const onCloseRef = useRef(onClose);

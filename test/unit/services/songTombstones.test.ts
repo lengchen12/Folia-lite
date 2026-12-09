@@ -3,23 +3,24 @@ import 'fake-indexeddb/auto';
 import { beforeEach, describe, expect, it } from 'vitest';
 import { appDatabase } from '@/services/appDatabase';
 import type { LocalSong } from '@/types';
+import type { SongTombstone } from '@/types/localHistory';
 import {
-    TOMBSTONE_LIMIT,
-    TOMBSTONE_RETENTION_DAYS,
     carryTombstoneStats,
     claimTombstone,
     claimTombstoneByFingerprint,
-    pruneTombstones,
+    claimTombstoneByPath,
     rememberDeletedSong,
     rememberDeletedSongById,
 } from '@/services/history/songTombstones';
 
 // test/unit/services/songTombstones.test.ts
 // A deleted row leaves a marker; a file that comes back takes it. The rules worth holding on to are
-// the refusals: nothing to restore means nothing to remember, a key with two markers is ambiguous so
-// nobody claims it, and a marker is spent once.
+// the refusals: a row without an identity key is remembered by nobody, a key (or a path) with two
+// markers is ambiguous so nobody claims it, and a marker is spent once. A row that was never played
+// is remembered too — its id and its arrival date are what the playlists and the clock need.
+//
+// Markers are permanent now: no test asserts an age or a count would drop one.
 
-const DAY_MS = 24 * 60 * 60 * 1000;
 const NOW = new Date('2026-11-19T10:00:00+07:00').getTime();
 
 const song = (overrides: Partial<LocalSong> = {}): LocalSong => ({
@@ -66,7 +67,7 @@ describe('rememberDeletedSong', () => {
         expect(await appDatabase.local_music_tombstones.count()).toBe(0);
     });
 
-    it('remembers nothing when the row was never listened to', async () => {
+    it('remembers an unplayed row too, with its id, path and arrival date', async () => {
         expect(await rememberDeletedSong(song({
             playCount: 0,
             completedCount: 0,
@@ -74,8 +75,20 @@ describe('rememberDeletedSong', () => {
             totalHeardMs: 0,
             firstPlayedAt: undefined,
             lastPlayedAt: undefined,
-        }), NOW)).toBe(false);
-        expect(await appDatabase.local_music_tombstones.count()).toBe(0);
+            addedAt: 1_700_000_000_000,
+            filePath: 'Library/Album/01 - Song.flac',
+        }), NOW)).toBe(true);
+        const markers = await appDatabase.local_music_tombstones.toArray();
+        expect(markers).toHaveLength(1);
+        expect(markers[0]).toMatchObject({
+            id: 'local_old',
+            identityKey: 'song|artist|album|120',
+            filePath: 'Library/Album/01 - Song.flac',
+            addedAt: 1_700_000_000_000,
+            deletedAt: NOW,
+        });
+        expect('playCount' in markers[0]).toBe(true);
+        expect(markers[0].playCount ?? 0).toBe(0);
     });
 
     it('looks the row up by id for the delete paths', async () => {
@@ -131,36 +144,44 @@ describe('carryTombstoneStats', () => {
         expect('completedCount' in returning).toBe(false);
         expect('skipCount' in returning).toBe(false);
     });
-});
 
-describe('pruneTombstones', () => {
-    it('drops markers that waited out their stay', async () => {
-        await appDatabase.local_music_tombstones.put({
-            id: 'old',
-            identityKey: 'a',
-            deletedAt: NOW - (TOMBSTONE_RETENTION_DAYS + 1) * DAY_MS,
-        });
-        await appDatabase.local_music_tombstones.put({
-            id: 'fresh',
-            identityKey: 'b',
-            deletedAt: NOW - 1 * DAY_MS,
-        });
-        expect(await pruneTombstones(NOW)).toBe(1);
-        expect(await appDatabase.local_music_tombstones.count()).toBe(1);
-        expect(await appDatabase.local_music_tombstones.get('fresh')).toBeTruthy();
+    it('restores the date the song first arrived', async () => {
+        await rememberDeletedSong(song({ addedAt: 1_700_000_000_000 }), NOW);
+        const marker = await claimTombstone('song|artist|album|120', NOW);
+        const returning: Partial<LocalSong> = { id: 'local_new', addedAt: 1_790_000_000_000 } as Partial<LocalSong>;
+        carryTombstoneStats(returning as LocalSong, marker!);
+        expect(returning.addedAt).toBe(1_700_000_000_000);
     });
 
-    it('keeps the table under its ceiling, oldest first', async () => {
-        const bulk = Array.from({ length: TOMBSTONE_LIMIT + 3 }, (_value, index) => ({
-            id: `m${index}`,
-            identityKey: `k${index}`,
-            deletedAt: NOW - index * 1000,
-        }));
-        await appDatabase.local_music_tombstones.bulkPut(bulk);
-        expect(await pruneTombstones(NOW)).toBe(3);
-        expect(await appDatabase.local_music_tombstones.count()).toBe(TOMBSTONE_LIMIT);
-        expect(await appDatabase.local_music_tombstones.get('m0')).toBeTruthy();
-        expect(await appDatabase.local_music_tombstones.get(`m${TOMBSTONE_LIMIT + 2}`)).toBeUndefined();
+    it('leaves the arrival date alone when the marker has none', () => {
+        const marker = { id: 'local_old', identityKey: 'k', deletedAt: NOW } as SongTombstone;
+        const returning: Partial<LocalSong> = { id: 'local_new', addedAt: 1_790_000_000_000 } as Partial<LocalSong>;
+        carryTombstoneStats(returning as LocalSong, marker);
+        expect(returning.addedAt).toBe(1_790_000_000_000);
+    });
+});
+
+describe('claimTombstoneByPath', () => {
+    it('claims the marker filed under the same path when the key and the bytes both changed', async () => {
+        await rememberDeletedSong(song({ filePath: 'Library/Album/01 - Song.flac' }), NOW);
+        const marker = await claimTombstoneByPath('Library/Album/01 - Song.flac', NOW + 1);
+        expect(marker?.id).toBe('local_old');
+        expect(await appDatabase.local_music_tombstones.count()).toBe(0);
+    });
+
+    it('refuses a path two markers share, an unknown path and an empty one', async () => {
+        await rememberDeletedSong(song({ id: 'local_a', filePath: 'Library/Album/01 - Song.flac' }), NOW);
+        await rememberDeletedSong(song({ id: 'local_b', filePath: 'Library/Album/01 - Song.flac' }), NOW);
+        expect(await claimTombstoneByPath('Library/Album/01 - Song.flac', NOW)).toBeNull();
+        expect(await claimTombstoneByPath('Library/Other.flac', NOW)).toBeNull();
+        expect(await claimTombstoneByPath(null, NOW)).toBeNull();
+        expect(await claimTombstoneByPath(undefined, NOW)).toBeNull();
+        expect(await appDatabase.local_music_tombstones.count()).toBe(2);
+    });
+
+    it('does not claim a marker that was written after the scan started', async () => {
+        await rememberDeletedSong(song({ filePath: 'Library/Album/01 - Song.flac' }), NOW);
+        expect(await claimTombstoneByPath('Library/Album/01 - Song.flac', NOW - 1)).toBeNull();
     });
 });
 

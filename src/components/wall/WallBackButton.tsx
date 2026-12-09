@@ -8,6 +8,9 @@ import { useGlassDaylight } from '../glass/useGlassDaylight';
 // 海报墙左上角的返回按钮（.lattice-back：40px 圆、白 8%、模糊），Lattice 与 bravais 共用。
 // Lattice 常驻显示；bravais 用隐藏式（concealed）：平时不显示，鼠标进入左上角热区或键盘聚焦时出现，
 // 与播放页 VisualizerShell 左上角那颗的显隐方式相同（热区同为 120px）。
+//
+// bare：自带玻璃的那一版是「一颗钮、一块玻璃」；放进 LatticeChromeBar 时传 bare，
+// 底纹交给那一条（墙的折射预算只有四块，见 LatticeChromeBar.tsx 顶上的注释）。
 
 /** 左上角热区的边长，与 VisualizerShell 的 PLAYER_CHROME_HOTSPOT_SIZE 相同。 */
 export const WALL_BACK_HOTSPOT_PX = 120;
@@ -47,26 +50,40 @@ type WallBackButtonProps = {
     onBack: () => void;
     /** 隐藏式（bravais）。缺省常驻显示（Lattice）。 */
     concealed?: boolean;
+    /** 由外层的 LatticeChromeBar 供玻璃：这时不再自己开一块。 */
+    bare?: boolean;
 };
 
-export default function WallBackButton({ label, onBack, concealed = false }: WallBackButtonProps) {
+export default function WallBackButton({ label, onBack, concealed = false, bare = false }: WallBackButtonProps) {
     const revealed = useCornerReveal(concealed);
-    const className = concealed ? `lattice-back is-concealed${revealed ? ' is-revealed' : ''}` : 'lattice-back';
+    const className = [
+        'lattice-back',
+        concealed ? 'is-concealed' : '',
+        concealed && revealed ? 'is-revealed' : '',
+        bare ? 'is-bare' : '',
+    ].filter(Boolean).join(' ');
     const daylight = useGlassDaylight();
     const buttonRef = useRef<HTMLButtonElement | null>(null);
+    // bare 时把 targetRef 指向一个永远不挂载的节点：useGlassSurface 量到 0×0，
+    // 既不占预算也不写内联样式（glassBudget 里面积为 0 的面板不登记）。
+    const inertRef = useRef<HTMLButtonElement | null>(null);
     const glass = useGlassSurface({
         preset: 'round-button',
-        targetRef: buttonRef,
+        targetRef: bare ? inertRef : buttonRef,
         daylight,
     });
 
     return (
         <button
-            ref={buttonRef}
-            data-glass={glass.on ? 'on' : 'off'}
+            ref={bare ? undefined : buttonRef}
+            data-glass={bare ? undefined : (glass.on ? 'on' : 'off')}
             type="button"
             className={className}
-            style={glass.on ? glass.style : undefined} onClick={onBack} aria-label={label} title={label}>
+            style={bare ? undefined : (glass.on ? glass.style : undefined)}
+            onClick={onBack}
+            aria-label={label}
+            title={label}
+        >
             <ChevronLeft size={20} />
         </button>
     );

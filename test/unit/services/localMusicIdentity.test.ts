@@ -140,6 +140,18 @@ describe('carryPlayStats', () => {
         expect('completedCount' in arrival).toBe(false);
         expect('lastPlayedAt' in arrival).toBe(false);
     });
+
+    it('keeps the date the song first arrived', () => {
+        const arrival = song({ id: 'new', addedAt: 1_790_000_000_000 });
+        carryPlayStats(arrival, song({ addedAt: 1_700_000_000_000, playCount: 1 }));
+        expect(arrival.addedAt).toBe(1_700_000_000_000);
+    });
+
+    it('leaves the arrival date alone when the old row has none stamped', () => {
+        const arrival = song({ id: 'new', addedAt: 1_790_000_000_000 });
+        carryPlayStats(arrival, song({ addedAt: 0, playCount: 1 }));
+        expect(arrival.addedAt).toBe(1_790_000_000_000);
+    });
 });
 
 describe('fingerprints', () => {

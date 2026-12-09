@@ -5787,7 +5787,22 @@ ipcMain.handle('report-device-pixel-ratio', (event, ratio) => {
         const picked = result.filePaths[0];
         return typeof picked === 'string' && picked.length > 0 ? picked : null;
     });
-    ipcMain.handle('get-settings', firstParty('get-settings', () => {
+
+// 匹配旧歌曲面板的「选择文件…」：只回绝对路径，导入与否交给渲染层判断——这里不写库、不导入。
+ipcMain.handle('song-docket-pick-file', firstParty('song-docket-pick-file', async () => {
+  const win = mainWindow && !mainWindow.isDestroyed() ? mainWindow : null;
+  const options = {
+    title: '选择要认领的音频文件',
+    properties: ['openFile'],
+    filters: [{ name: 'Audio', extensions: ['mp3', 'flac', 'wav', 'm4a', 'aac', 'ogg', 'opus', 'wma'] }],
+  };
+  const result = win ? await dialog.showOpenDialog(win, options) : await dialog.showOpenDialog(options);
+  if (!result || result.canceled || !Array.isArray(result.filePaths) || result.filePaths.length === 0) return null;
+  const picked = result.filePaths[0];
+  return typeof picked === 'string' && picked.trim() !== '' ? { path: picked } : null;
+}));
+
+ipcMain.handle('get-settings', firstParty('get-settings', () => {
   return getPublicSettings();
 }));
 
@@ -6417,6 +6432,31 @@ ipcMain.handle('append-lyrics-rebuild-log', firstParty('append-lyrics-rebuild-lo
   const filePath = path.join(directory, 'lyrics-rebuild-log.jsonl');
   await fs.promises.appendFile(filePath, `${body}\n`, 'utf8');
   return filePath;
+}));
+
+// 日志清理：诊断目录里的文件全部截断。正在写的 folia.log 在 Windows 上不能删，只能截成 0。
+ipcMain.handle('clear-app-logs', firstParty('clear-app-logs', async () => {
+  const directory = app.getPath('logs');
+  let files = 0;
+  let bytes = 0;
+  try {
+    const entries = await fs.promises.readdir(directory, { withFileTypes: true });
+    for (const entry of entries) {
+      if (!entry.isFile()) continue;
+      const filePath = path.join(directory, entry.name);
+      try {
+        const stat = await fs.promises.stat(filePath);
+        bytes += stat.size;
+        await fs.promises.truncate(filePath, 0);
+        files += 1;
+      } catch {
+        // A file another process holds open: skip it rather than fail the whole sweep.
+      }
+    }
+  } catch {
+    return { files: 0, bytes: 0 };
+  }
+  return { files, bytes };
 }));
 
 // 「在文件夹中显示」：只认 artifacts 里的文件，不让这条通道变成任意路径的揭示器。

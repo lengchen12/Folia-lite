@@ -268,12 +268,14 @@ export const CustomSelectMenu: React.FC<CustomSelectMenuProps> = ({
         setMenuSettling(true);
         const timer = window.setTimeout(() => setMenuSettling(false), 220);
         return () => window.clearTimeout(timer);
-    }, [position.left, position.top, options.length]);
+        // 只认选项数：位置微调不该反复把玻璃关掉再打开，否则下拉打开的头半秒一直是一块平色。
+    }, [options.length]);
     const menuGlass = useGlassSurface({
         preset: 'toast',
         targetRef: menuRef,
         daylight: isDaylight,
         paused: menuSettling,
+        measureKey: options.length,
     });
     const hidden = reducedMotion
         ? { opacity: 0 }

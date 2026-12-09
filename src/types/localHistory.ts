@@ -90,6 +90,16 @@ export interface SongTombstone extends LocalSongPlayStats {
     fileSize?: number;
     /** Length in ms when it left. */
     durationMs?: number;
+    /** The path it left under; the last chance to recognise a file whose tags were rewritten too. */
+    filePath?: string;
+    /** When the row first appeared, so a file that comes back keeps its "arrived" date. */
+    addedAt?: number;
+    /**
+     * The first few hundred characters of the lyrics, stripped of timestamps and punctuation. Only
+     * used to rank suggestions: a title and an artist are not enough to tell a studio cut from a
+     * live take, and the words are the cheapest signal that survives both.
+     */
+    lyricsSample?: string;
     deletedAt: number;
 }
 

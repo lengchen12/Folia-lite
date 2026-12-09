@@ -1,8 +1,8 @@
 import React, { useCallback, useEffect, useMemo } from 'react';
 import type { CSSProperties } from 'react';
 import { useTranslation } from 'react-i18next';
-import { ChevronLeft, ChevronRight } from 'lucide-react';
-import { FloatingPanelFrame, FloatingPanelHeader } from '../floating-base/FloatingPanelFrame';
+import { ChevronLeft, ChevronRight, X } from 'lucide-react';
+import { FloatingPanelFrame } from '../floating-base/FloatingPanelFrame';
 import { SettingsKitThemeContext, settingsTokens } from '../modal/settings/kit/kitTheme';
 import { RatingHearts } from '../ui/RatingHeart';
 import { useThemeSettingsStore } from '../../stores/useThemeSettingsStore';
@@ -642,6 +642,7 @@ const ReadingView: React.FC<{
     onGo: (delta: number) => void;
     onSetPage: (index: number) => void;
     onUpdate: () => void;
+    onClose: () => void;
 }> = ({
     record,
     pageIndex,
@@ -650,6 +651,7 @@ const ReadingView: React.FC<{
     onGo,
     onSetPage,
     onUpdate,
+    onClose,
 }) => {
     const { t, i18n } = useTranslation();
     const pages = record.pages;
@@ -676,9 +678,16 @@ const ReadingView: React.FC<{
                     <button type="button" data-year-review-update="" onClick={onUpdate} className="yr-update">
                         {t('yearReview.update')}
                     </button>
-                    <span className="yr-reading__counter" data-year-review-counter="">
-                        {t('yearReview.pageOf', { index: pageIndex + 1, total })}
-                    </span>
+                    <button
+                        type="button"
+                        className="yr-close"
+                        data-year-review-close=""
+                        aria-label={t('ui.close')}
+                        title={t('ui.close')}
+                        onClick={onClose}
+                    >
+                        <X size={15} />
+                    </button>
                 </span>
             </div>
 
@@ -797,10 +806,10 @@ const YearReviewPanel: React.FC<YearReviewPanelProps> = ({ isDaylight: daylightP
             label={title}
             testId="year-review-panel"
             scrim="dim"
+            glassPreset="work-window"
             className="w-[1080px] max-w-[96vw] h-[720px] max-h-[92vh]"
         >
             <div className="yr-surface" style={style} data-year-review-surface="">
-                <FloatingPanelHeader title={title} onClose={close} closeLabel={t('ui.close')} />
                 <SettingsKitThemeContext.Provider value={kitTheme}>
                     <div className="yr-body">
                         {status === 'ready' && record ? (
@@ -812,15 +821,28 @@ const YearReviewPanel: React.FC<YearReviewPanelProps> = ({ isDaylight: daylightP
                                 onGo={goToPage}
                                 onSetPage={setPage}
                                 onUpdate={handleStart}
+                                onClose={close}
                             />
                         ) : (
-                            <OpeningView
-                                status={status === 'ready' ? 'generating' : status}
-                                year={year ?? reviewYearOf(Date.now())}
-                                years={years}
-                                onPickYear={handlePickYear}
-                                onStart={handleStart}
-                            />
+                            <>
+                                <button
+                                    type="button"
+                                    className="yr-close yr-close--floating"
+                                    data-year-review-close=""
+                                    aria-label={t('ui.close')}
+                                    title={t('ui.close')}
+                                    onClick={close}
+                                >
+                                    <X size={15} />
+                                </button>
+                                <OpeningView
+                                    status={status === 'ready' ? 'generating' : status}
+                                    year={year ?? reviewYearOf(Date.now())}
+                                    years={years}
+                                    onPickYear={handlePickYear}
+                                    onStart={handleStart}
+                                />
+                            </>
                         )}
                     </div>
                 </SettingsKitThemeContext.Provider>

@@ -2,7 +2,6 @@ import { appDatabase } from '../appDatabase';
 import { getStoredString, setStoredString } from '../../stores/storagePrimitives';
 import { dayOf } from './historyDay';
 import { backfillPlayHistory } from './historyBackfill';
-import { pruneTombstones } from './songTombstones';
 
 // src/services/history/historyMaintenance.ts
 // The two things the play history does on its own, once a session.
@@ -89,8 +88,6 @@ export const startHistoryMaintenance = async (now: number = Date.now()): Promise
 
     if (isHistoryPrunedToday(now)) return;
     try {
-        // Markers for deleted rows expire on the same schedule as the detail they describe.
-        await pruneTombstones(now);
         const removed = await prunePlayEvents(now);
         rememberPruneDay(now);
         if (removed > 0) console.log(`[History] swept ${removed} play events older than ${PLAY_EVENT_RETENTION_DAYS} days`);

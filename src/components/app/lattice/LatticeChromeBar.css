@@ -1,0 +1,128 @@
+/* src/components/app/lattice/LatticeChromeBar.css
+ *
+ * 探索墙左上角的一条玻璃（LatticeChromeBar）+ 它里面那些"不再自持底纹"的钮。
+ *
+ * 这一行的位置以前写在三个地方：.lattice-back（24/20）、.lattice-refresh（72）、
+ * .lattice-smart-pills（168）。现在只有一个 .lattice-chrome-row，钮在条里按顺序排。
+ */
+
+.lattice-chrome-row {
+    position: absolute;
+    z-index: 40;
+    top: calc(40px + var(--window-buttons-drop, 0px));
+    left: 24px;
+    display: flex;
+    gap: 8px;
+    align-items: center;
+    max-width: calc(100vw - 48px);
+    pointer-events: none;
+}
+
+.lattice-chrome-row > * {
+    pointer-events: auto;
+}
+
+.lattice-chrome-bar {
+    display: flex;
+    gap: 2px;
+    align-items: center;
+    height: 40px;
+    padding: 0 5px;
+    border: 1px solid rgb(255 255 255 / 0%);
+    border-radius: 999px;
+    background: rgb(255 255 255 / 8%);
+    box-shadow: 0 10px 30px rgb(0 0 0 / 24%);
+    backdrop-filter: blur(12px);
+    transition: background-color 200ms ease, border-color 200ms ease;
+}
+
+/* 玻璃开起来之后，底板自己的底色让位：再叠一层半透明色就是"磨砂玻璃上又贴了一张磨砂纸"。 */
+.lattice-chrome-bar[data-glass='on'] {
+    border-color: rgb(255 255 255 / 14%);
+    background: transparent;
+    backdrop-filter: none;
+    box-shadow: 0 12px 34px rgb(0 0 0 / 30%), inset 0 1px 0 rgb(255 255 255 / 20%);
+}
+
+.lattice-root.is-daylight .lattice-chrome-bar[data-glass='on'] {
+    border-color: rgb(0 0 0 / 12%);
+    box-shadow: 0 12px 34px rgb(0 0 0 / 14%), inset 0 1px 0 rgb(255 255 255 / 60%);
+}
+
+/* 两段之间的极细分隔线：1px、上下各留 11px。 */
+.lattice-chrome-bar__split {
+    flex: 0 0 auto;
+    width: 1px;
+    height: 18px;
+    margin: 0 3px;
+    background: rgb(255 255 255 / 14%);
+}
+
+.lattice-root.is-daylight .lattice-chrome-bar__split {
+    background: rgb(0 0 0 / 12%);
+}
+
+/* 条里的钮：只剩图标与热区，定位、底色、投影全部交给这条。 */
+.lattice-chrome-bar .lattice-nav-cluster.is-bare {
+    height: auto;
+    padding: 0;
+    border: 0;
+    background: transparent;
+    box-shadow: none;
+    backdrop-filter: none;
+}
+
+.lattice-chrome-bar .lattice-back.is-bare,
+.lattice-chrome-bar .lattice-sections-pill[data-bare='true'] {    position: static;
+    top: auto;
+    left: auto;
+    width: auto;
+    min-width: 34px;
+    height: 34px;
+    padding: 0 8px;
+    border: 0;
+    border-radius: 999px;
+    background: transparent;
+    box-shadow: none;
+    backdrop-filter: none;
+}
+
+.lattice-chrome-bar .lattice-back.is-bare {
+    width: 34px;
+    padding: 0;
+}
+
+.lattice-chrome-bar .lattice-back.is-bare:hover,
+.lattice-chrome-bar .lattice-sections-pill[data-bare='true']:hover {
+    background: rgb(255 255 255 / 10%);
+    transform: none;
+}
+
+.lattice-chrome-bar .lattice-back.is-bare:active,
+.lattice-chrome-bar .lattice-sections-pill[data-bare='true']:active {
+    transform: scale(0.94);
+}
+
+@media (max-width: 900px) {
+    .lattice-chrome-row {
+        top: calc(14px + var(--window-buttons-drop, 0px));
+        left: 16px;
+        gap: 6px;
+    }
+
+    .lattice-chrome-bar {
+        height: 34px;
+        padding: 0 4px;
+    }
+
+    .lattice-chrome-bar .lattice-back.is-bare,
+    .lattice-chrome-bar .lattice-sections-pill[data-bare='true'] {
+        height: 28px;
+        min-width: 28px;
+        font-size: 12px;
+    }
+
+    .lattice-chrome-bar .lattice-back.is-bare {
+        width: 28px;
+    }
+}

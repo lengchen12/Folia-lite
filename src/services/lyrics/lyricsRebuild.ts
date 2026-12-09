@@ -139,7 +139,9 @@ const classifyRow = (
     // 旧记录的 `localLyricsProvenance` 是空的，只看字段会漏掉老的本应用逐字稿；`deriveLyricsProvenance`
     // 会按 origin 与 folia 文档签名把它们认回来。
     if (next.tier === 'word' && current.tier === 'word' && deriveLyricsProvenance(song) === 'app') {
-        return { verdict: 'decide', issues: issues.length > 0 ? issues : ['downgrade'] };
+        // 两边都是逐字：不是「变粗」，而是「会盖掉工作台做出来的那份」。原因要如实说，
+        // 否则面板会显示一条根本不成立的「逐字 → 行级」。
+        return { verdict: 'decide', issues: issues.length > 0 ? issues : ['inAppWordSheet'] };
     }
     if (TIER_RANK[next.tier] > TIER_RANK[current.tier]) return { verdict: 'direct', issues };
     return { verdict: issues.length > 0 ? 'decide' : 'direct', issues };
@@ -351,9 +353,12 @@ export const invalidateLyricsRebuildRow = (songId: string): void => {
  * Write the rows the listener confirmed. No second classification: the preview they saw is the
  * content written. The old translation is cleared by the shared writer (it belonged to the old text).
  */
-export const applyLyricsRebuild = async (rows: LyricsRebuildRow[]): Promise<LyricsRebuildApplyResult> => {
+export const applyLyricsRebuild = async (
+    rows: LyricsRebuildRow[],
+    options: { onProgress?: (done: number, total: number) => void } = {},
+): Promise<LyricsRebuildApplyResult> => {
     const result: LyricsRebuildApplyResult = { written: 0, failed: 0, errors: [] };
-    for (const row of rows) {
+    for (const [index, row] of rows.entries()) {
         try {
             const song = await getLocalSong(row.songId);
             if (!song) throw new Error('song-not-found');
@@ -384,6 +389,7 @@ export const applyLyricsRebuild = async (rows: LyricsRebuildRow[]): Promise<Lyri
                 message: error instanceof Error ? error.message : String(error),
             });
         }
+        options.onProgress?.(index + 1, rows.length);
     }
     if (result.written > 0) {
         window.dispatchEvent(new CustomEvent(LOCAL_MUSIC_UPDATED_EVENT));

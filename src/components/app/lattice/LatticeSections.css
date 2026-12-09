@@ -353,15 +353,6 @@
 /* The smart playlist page's two menus: the playlist, then the section of it the window stands in.
    One row after 播放这批, which ends at 120px; the row is a little lower than the queue wall's
    buttons because at 20px the pill ran under the window's own title bar strip. */
-.lattice-smart-pills {
-    position: absolute;
-    z-index: 40;
-    top: calc(36px + var(--window-buttons-drop, 0px));
-    left: 168px;
-    display: flex;
-    gap: 8px;
-    align-items: center;
-}
 
 /* A pill and the list it opens are one thing: the list hangs from the pill, not from the row. */
 .lattice-pill-group {
@@ -372,13 +363,13 @@
 
 /* The page still offsets a standalone .lattice-back to clear the window buttons; a pill
    inside a group is placed by the flex row instead, so this has to beat that rule. */
-.lattice-queue-root .lattice-smart-pills .lattice-pill-group > .lattice-back.lattice-sections-pill {
+.lattice-queue-root .lattice-chrome-bar .lattice-pill-group > .lattice-back.lattice-sections-pill {
     position: relative;
     top: auto;
     left: auto;
 }
 
-.lattice-smart-pills .lattice-sections-list {
+.lattice-chrome-bar .lattice-sections-list {
     top: calc(100% + 10px);
     left: 0;
 }
@@ -453,7 +444,6 @@
 
 @media (max-width: 640px) {
     .lattice-back.lattice-sections-pill {
-        left: 112px;
         max-width: calc(100vw - 128px);
     }
 
@@ -463,15 +453,7 @@
         width: calc(100vw - 32px);
     }
 
-    .lattice-back.lattice-playlist-pill { left: 160px; }
-
-    .lattice-smart-pills {
-        top: calc(30px + var(--window-buttons-drop, 0px));
-        left: 112px;
-        gap: 6px;
-    }
-
-    .lattice-smart-pills .lattice-sections-list {
+    .lattice-chrome-bar .lattice-sections-list {
         top: calc(100% + 8px);
         left: 0;
         width: calc(100vw - 32px);

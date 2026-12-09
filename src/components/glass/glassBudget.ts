@@ -40,6 +40,13 @@ export function useGlassBudget(priority: number, area = 0): boolean {
     const [allowed, setAllowed] = useState(false);
 
     useEffect(() => {
+        // 还没量出尺寸的面板不占名额：它此刻根本没有玻璃要画，却按 priority 排在
+        // 真正要画的那块前面。1080×720 的年度盘点就因为一排 0×0 的浮层输了优先级
+        // （priority 3 排在十几个 priority 0 之后），永远拿不到名额。
+        if (area <= 0) {
+            setAllowed(false);
+            return undefined;
+        }
         const id = `slot-${seq += 1}`;
         slots.set(id, { priority, area, sync: setAllowed });
         recompute();

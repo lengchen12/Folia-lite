@@ -738,6 +738,8 @@ declare global {
       isLinuxX11: boolean;
       getSettings: () => Promise<any>;
       pickMusicFolder?: () => Promise<string | null>;
+      /** 匹配旧歌曲的「选择文件…」：系统对话框挑一个音频文件，只回绝对路径（不导入）。 */
+      pickSongDocketFile?: () => Promise<{ path: string } | null>;
       saveSettings: (key: string, value: any) => Promise<any>;
       /** 桌面歌词的四开关组合状态；提问的页面不是主窗口时回 null。 */
       getDesktopLyricModeState?: () => Promise<ElectronDesktopLyricModeState | null>;
@@ -870,6 +872,8 @@ declare global {
       /** 在文件管理器中显示一个 artifacts 里的文件；不在 artifacts 里返回 false。 */
       revealArtifact: (filePath: string) => Promise<boolean>;
       clearBrowserCache: () => Promise<{ freedBytes: number; remainingBytes: number }>;
+      /** Truncates the diagnostics log files; the one being written is emptied, not deleted. */
+      clearAppLogs: () => Promise<{ files: number; bytes: number }>;
       generateTheme: (lyricsText: string, options?: { isPureMusic?: boolean; songTitle?: string }) => Promise<any>;
       /** Word-segments lyric lines with the user's configured model. Resolves to one boundary array per line. */
       segmentLyrics: (lines: string[]) => Promise<string[][]>;

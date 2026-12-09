@@ -4,11 +4,13 @@ import { saveLocalSong, saveLocalSongs, deleteLocalSong as dbDeleteLocalSong, de
 import { carryPlayStats, claimMovedSongs, fingerprintOfSong, identityKeyOfSong } from './localMusicIdentity';
 import {
     carryTombstoneStats,
-    claimTombstone,
-    claimTombstoneByFingerprint,
-    pruneTombstones,
+    deleteTombstone,
+    findTombstoneByFingerprint,
+    findTombstoneByKey,
+    findTombstoneByPath,
     rememberDeletedSong,
     rememberDeletedSongById,
+    type SongTombstone,
 } from './history/songTombstones';
 import { getLocalPlaylists, saveLocalPlaylists } from './localPlaylistService';
 import i18n from '../i18n/config';
@@ -812,6 +814,9 @@ async function collectImportDiffPlan(
         : [];
     const keptUnreadableSongIds = new Set(keptUnreadableSongs.map(song => song.id));
     const reusedSongs: LocalSong[] = [...keptUnreadableSongs];
+    // 上一次快照里有歌、这一次一首都没读到：这个根整个读空（驱动器休眠、权限、句柄失效）不该等于
+    // 「用户清空了曲库」。这种「全部都要删」的情况由 resyncFolder 的 'empty' 保险拦下；这里只对
+    // 部分文件消失的扫描负责——删行前务必让行身份可继承（见 songTombstones），这样文件回来时能认领。
     const removedSongs = existingSongs.filter(song => !currentAudioPaths.has(song.filePath) && !keptUnreadableSongIds.has(song.id));
     const allRelevantFiles = Array.from(currentFiles.values()).sort((a, b) => a.relativePath.localeCompare(b.relativePath));
 
@@ -1673,21 +1678,25 @@ async function importFolderContents(dirHandle: FileSystemDirectoryHandle, expect
                 fileHandleMap.delete(song.id);
                 await dbDeleteLocalSong(song.id);
             }
-            await pruneTombstones();
             // 文件确实不在了：歌单里那一行跟着删（读歌单时的修补也会删，这里不等到那时候）。
             await removeDeletedSongIdsFromPlaylists(removedSongsToDelete.map(song => song.id));
         }
 
         // A returning file claims the marker its old row left. Skipped when the library already holds
         // a row under the same identity: that other file is the song now, and this one is a copy.
+        const claimedMarkers: SongTombstone[] = [];
         let reclaimed = 0;
         for (const arrival of arrivals) {
             if (existingSongIds.has(arrival.id)) continue;
             const key = arrival.identityKey;
             if (key && survivingKeys.has(key)) continue;
-            // The key first; then the bytes, for a file that came back under a new tag set.
-            const marker = (key ? await claimTombstone(key) : null)
-                ?? await claimTombstoneByFingerprint(fingerprintOfSong(arrival));
+            // The key first; then the bytes, for a file that came back under a new tag set; then the
+            // path, for a retag that changed both the key and the size. These reads do not spend the
+            // marker: an import that throws before the row is written must leave it for the next scan,
+            // or a returning file gets a brand-new arrival date and the evidence is gone.
+            const marker = (key ? await findTombstoneByKey(key) : null)
+                ?? await findTombstoneByFingerprint(fingerprintOfSong(arrival))
+                ?? await findTombstoneByPath(arrival.filePath);
             if (!marker) continue;
             carryTombstoneStats(arrival, marker);
             const temporaryId = arrival.id;
@@ -1695,6 +1704,7 @@ async function importFolderContents(dirHandle: FileSystemDirectoryHandle, expect
             const handle = fileHandleMap.get(temporaryId);
             fileHandleMap.delete(temporaryId);
             if (handle) fileHandleMap.set(marker.id, handle);
+            claimedMarkers.push(marker);
             reclaimed += 1;
         }
         if (reclaimed > 0) {
@@ -1709,6 +1719,11 @@ async function importFolderContents(dirHandle: FileSystemDirectoryHandle, expect
                 : songsToPersist;
             await saveLocalSongs(songsToWrite);
             await saveLocalLibrarySnapshot(diffPlan.snapshot);
+            // The rows are on disk now, so the markers that lent them their history can go. A marker
+            // is only spent once the row is safe: a failed write leaves it for the next scan.
+            for (const marker of claimedMarkers) {
+                await deleteTombstone(marker.id);
+            }
             console.log(`[LocalMusic][Import] Persisted ${songsToPersist.length} changed songs in ${formatImportDuration(performance.now() - persistStartedAt)}.`);
             importedSongs.push(...songsToPersist);
         } catch (saveError) {

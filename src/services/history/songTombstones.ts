@@ -3,6 +3,8 @@ import type { LocalSong } from '../../types';
 import type { SongTombstone } from '../../types/localHistory';
 import { fingerprintOfSong, isSameFingerprint, isUsableFingerprint, type SongFingerprint } from '../localMusicIdentity';
 
+export type { SongTombstone } from '../../types/localHistory';
+
 // src/services/history/songTombstones.ts
 // A row that leaves the library leaves a marker behind, and a file that comes back later under the
 // same identity takes its row again. `claimMovedSongs` (localMusicIdentity) already handles a move
@@ -10,25 +12,36 @@ import { fingerprintOfSong, isSameFingerprint, isUsableFingerprint, type SongFin
 // cannot see is a gap: the file is gone for one scan, or it comes back attached to another library
 // root. By then the old row has been deleted, so something has to remember the id.
 //
-// Only rows that were actually listened to are remembered: a marker for a song nobody ever played
-// would restore nothing, and the table would grow with the library. The marker keeps the id and the
-// six counters, which is everything the history needs — the event log and the daily rows are keyed
-// by song id and are untouched by the deletion.
+// Every row that has an identity is remembered, listened to or not: the marker keeps the id, and
+// the id is what playlist entries and the play log point at. An unplayed row that comes back as a
+// new id silently drops out of the playlists that held it, and restarts the "new to the library"
+// clock because `addedAt` is stamped at insertion. The marker therefore carries `addedAt` and the
+// path as well as the six counters.
+//
+// A marker is never dropped on a timer or a row ceiling. The id is the song's permanent identity,
+// so a file may come back a year later and still take its history: markers go only when a
+// returning file claims one, or when the user deletes one explicitly (songDockets.ts).
 
-const DAY_MS = 24 * 60 * 60 * 1000;
+/** How much of the lyrics travels with the marker: enough to recognise the song, not a copy of it. */
+const LYRICS_SAMPLE_CHARS = 300;
 
-/** How long a marker waits for its file to come back. */
-export const TOMBSTONE_RETENTION_DAYS = 180;
-
-/** A hard ceiling, so a library that churns cannot grow this table without bound. */
-export const TOMBSTONE_LIMIT = 2_000;
-
-const hasHistory = (song: LocalSong): boolean => (
-    (song.playCount ?? 0) > 0
-    || (song.completedCount ?? 0) > 0
-    || (song.skipCount ?? 0) > 0
-    || (song.totalHeardMs ?? 0) > 0
-);
+/**
+ * The words of a lyric sheet, with timestamps, markup and punctuation taken out.
+ *
+ * Timestamps differ between two sheets of the same song (and a live take shifts them all), so they
+ * would only add noise; what is left is the lyric text a person would recognise.
+ */
+export const lyricsSampleOf = (text: string | null | undefined): string | undefined => {
+    if (!text) return undefined;
+    const plain = text
+        .replace(/\[\d{1,2}:\d{2}(?:[.:]\d{1,3})?\]/g, ' ')
+        .replace(/<[^>]+>/g, ' ')
+        .toLowerCase()
+        .replace(/[^\p{L}\p{N}]+/gu, '')
+        .trim();
+    if (!plain) return undefined;
+    return plain.length > LYRICS_SAMPLE_CHARS ? plain.slice(0, LYRICS_SAMPLE_CHARS) : plain;
+};
 
 const statsOf = (song: LocalSong): Partial<SongTombstone> => {
     const stats: Partial<SongTombstone> = {};
@@ -44,18 +57,23 @@ const statsOf = (song: LocalSong): Partial<SongTombstone> => {
 /**
  * Remembers a row that is about to be deleted, so a file that comes back can claim it.
  *
- * Nothing is written without an identity key (a row that never had one is anonymous, and every
- * absence would claim the same marker) or without a counter (there is nothing to restore).
+ * The only refusal is a row with no identity key: without one every absence would resolve to the
+ * same anonymous song. A row that was never played is remembered too — the id is what playlists and
+ * the play log point at, and `addedAt` has to survive or the song becomes "new" all over again.
  */
 export const rememberDeletedSong = async (song: LocalSong, now = Date.now()): Promise<boolean> => {
     const identityKey = song.identityKey;
-    if (!identityKey || !hasHistory(song)) return false;
+    if (!identityKey) return false;
     const print = fingerprintOfSong(song);
+    const lyricsSample = lyricsSampleOf(song.localLyricsContent);
     const marker: SongTombstone = {
         id: song.id,
         identityKey,
         ...(typeof print.size === 'number' && print.size > 0 ? { fileSize: print.size } : {}),
         ...(typeof print.durationMs === 'number' && print.durationMs > 0 ? { durationMs: print.durationMs } : {}),
+        ...(song.filePath ? { filePath: song.filePath } : {}),
+        ...(typeof song.addedAt === 'number' && song.addedAt > 0 ? { addedAt: song.addedAt } : {}),
+        ...(lyricsSample ? { lyricsSample } : {}),
         deletedAt: now,
         ...statsOf(song),
     };
@@ -63,7 +81,7 @@ export const rememberDeletedSong = async (song: LocalSong, now = Date.now()): Pr
     return true;
 };
 
-/** Copies the six counters off a marker onto the row that came back. */
+/** Copies the six counters and the arrival date off a marker onto the row that came back. */
 export const carryTombstoneStats = (song: LocalSong, marker: SongTombstone): void => {
     if (marker.playCount !== undefined) song.playCount = marker.playCount;
     if (marker.completedCount !== undefined) song.completedCount = marker.completedCount;
@@ -71,6 +89,8 @@ export const carryTombstoneStats = (song: LocalSong, marker: SongTombstone): voi
     if (marker.totalHeardMs !== undefined) song.totalHeardMs = marker.totalHeardMs;
     if (marker.firstPlayedAt !== undefined) song.firstPlayedAt = marker.firstPlayedAt;
     if (marker.lastPlayedAt !== undefined) song.lastPlayedAt = marker.lastPlayedAt;
+    // A returning file keeps the date it first arrived: "new to the library" must not restart.
+    if ((marker.addedAt ?? 0) > 0) song.addedAt = marker.addedAt as number;
 };
 
 /** Remembers a row by id. Silently does nothing when the row is already gone. */
@@ -81,6 +101,17 @@ export const rememberDeletedSongById = async (id: string, now = Date.now()): Pro
 };
 
 /**
+ * The marker under `identityKey`, or null. Read-only: the caller decides when it is spent, so a
+ * claim that fails halfway (an import that throws before the row is written) does not lose the
+ * evidence — a returning file would otherwise come back as a brand new song with a new arrival date.
+ */
+export const findTombstoneByKey = async (identityKey: string | null | undefined, now = Date.now()): Promise<SongTombstone | null> => {
+    if (!identityKey) return null;
+    const matches = await appDatabase.local_music_tombstones.where('identityKey').equals(identityKey).toArray();
+    return matches.length === 1 && matches[0].deletedAt <= now ? matches[0] : null;
+};
+
+/**
  * Takes the marker a returning file belongs to.
  *
  * One marker under the key, or nothing: two rows that resolved to the same song are exactly the
@@ -88,13 +119,23 @@ export const rememberDeletedSongById = async (id: string, now = Date.now()): Pro
  * a row that exists again, and a second copy of the file must not inherit the same listening history.
  */
 export const claimTombstone = async (identityKey: string | null | undefined, now = Date.now()): Promise<SongTombstone | null> => {
-    if (!identityKey) return null;
-    const matches = await appDatabase.local_music_tombstones.where('identityKey').equals(identityKey).toArray();
-    if (matches.length !== 1) return null;
-    const [marker] = matches;
-    if (marker.deletedAt > now) return null;
+    const marker = await findTombstoneByKey(identityKey, now);
+    if (!marker) return null;
     await appDatabase.local_music_tombstones.delete(marker.id);
     return marker;
+};
+
+/** Read-only twin of `claimTombstoneByFingerprint`; the caller spends the marker after a successful write. */
+export const findTombstoneByFingerprint = async (
+    fingerprint: SongFingerprint | null | undefined,
+    now = Date.now(),
+): Promise<SongTombstone | null> => {
+    // An unusable fingerprint would match nothing, so do not pay for the scan.
+    if (!isUsableFingerprint(fingerprint)) return null;
+    const markers = await appDatabase.local_music_tombstones.toArray();
+    const matches = markers.filter(marker => marker.deletedAt <= now
+        && isSameFingerprint({ size: marker.fileSize, durationMs: marker.durationMs }, fingerprint));
+    return matches.length === 1 ? matches[0] : null;
 };
 
 /**
@@ -109,40 +150,44 @@ export const claimTombstoneByFingerprint = async (
     fingerprint: SongFingerprint | null | undefined,
     now = Date.now(),
 ): Promise<SongTombstone | null> => {
-    // An unusable fingerprint would match nothing, so do not pay for the scan.
-    if (!isUsableFingerprint(fingerprint)) return null;
-    const markers = await appDatabase.local_music_tombstones.toArray();
-    const matches = markers.filter(marker => marker.deletedAt <= now
-        && isSameFingerprint({ size: marker.fileSize, durationMs: marker.durationMs }, fingerprint));
-    if (matches.length !== 1) return null;
-    const [marker] = matches;
+    const marker = await findTombstoneByFingerprint(fingerprint, now);
+    if (!marker) return null;
     await appDatabase.local_music_tombstones.delete(marker.id);
     return marker;
 };
 
+/** Read-only twin of `claimTombstoneByPath`. */
+export const findTombstoneByPath = async (
+    filePath: string | null | undefined,
+    now = Date.now(),
+): Promise<SongTombstone | null> => {
+    if (!filePath) return null;
+    // No index on filePath: only a return that changed both its key and its bytes lands here, so a
+    // scan is rarer than the extra index it would take to avoid it.
+    const markers = await appDatabase.local_music_tombstones.toArray();
+    const matches = markers.filter(marker => marker.deletedAt <= now && marker.filePath === filePath);
+    return matches.length === 1 ? matches[0] : null;
+};
+
+/** Spends a marker that `findTombstone*` offered, once the row it was carried onto is persisted. */
+export const deleteTombstone = async (id: string): Promise<void> => {
+    await appDatabase.local_music_tombstones.delete(id);
+};
+
 /**
- * Drops the markers nothing came back for. Old ones first, then the oldest beyond the ceiling.
+ * Takes the marker a returning file belongs to when neither the key nor the bytes survived.
  *
- * Run from the same place the history is pruned; a marker that has waited out its stay is not worth
- * the query it would take to keep.
+ * Retagging rewrites the identity key and the byte size in the same step, so the marker is also
+ * filed under the path it left from: a file back at exactly that path is the same slot in the
+ * library. This is the weakest signal, so it only answers when one marker holds that path — two
+ * files under the same name keep the ambiguity unresolved.
  */
-export const pruneTombstones = async (now = Date.now()): Promise<number> => {
-    const cutoff = now - TOMBSTONE_RETENTION_DAYS * DAY_MS;
-    const expired = await appDatabase.local_music_tombstones.where('deletedAt').below(cutoff).primaryKeys();
-    if (expired.length > 0) {
-        await appDatabase.local_music_tombstones.bulkDelete(expired);
-    }
-    let removed = expired.length;
-    const total = await appDatabase.local_music_tombstones.count();
-    if (total > TOMBSTONE_LIMIT) {
-        const overflow = await appDatabase.local_music_tombstones
-            .orderBy('deletedAt')
-            .limit(total - TOMBSTONE_LIMIT)
-            .primaryKeys();
-        if (overflow.length > 0) {
-            await appDatabase.local_music_tombstones.bulkDelete(overflow);
-            removed += overflow.length;
-        }
-    }
-    return removed;
+export const claimTombstoneByPath = async (
+    filePath: string | null | undefined,
+    now = Date.now(),
+): Promise<SongTombstone | null> => {
+    const marker = await findTombstoneByPath(filePath, now);
+    if (!marker) return null;
+    await appDatabase.local_music_tombstones.delete(marker.id);
+    return marker;
 };

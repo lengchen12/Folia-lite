@@ -1,0 +1,291 @@
+// @vitest-environment jsdom
+// src/components/song-dockets/SongMatchDialog 的交互：左栏只放旧条目，右栏是候选与预演。
+// 这里守三件事：曲库不占一列、没有预演不能确认、任何失败都不在本地假装成功。
+import React, { act } from 'react';
+import { createRoot, type Root } from 'react-dom/client';
+import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
+import i18n from 'i18next';
+import { initReactI18next } from 'react-i18next';
+import zhCN from '../../../../src/i18n/locales/zh-CN';
+import type { LocalSong } from '../../../../src/types';
+import type { SongDocket, SongMatchPreview, SongMatchResult } from '../../../../src/services/library/songDockets';
+import SongMatchDialog from '../../../../src/components/song-dockets/SongMatchDialog';
+import { getLocalSongs } from '../../../../src/services/db';
+import {
+    deleteSongDocket,
+    listSongDockets,
+    matchSongToDocket,
+    previewSongMatch,
+    scoreSongDocket,
+} from '../../../../src/services/library/songDockets';
+
+vi.mock('../../../../src/components/floating-base/FloatingPanelFrame', () => ({
+    FloatingPanelFrame: ({ open, children, testId }: { open: boolean; children: React.ReactNode; testId?: string }) =>
+        open ? <div data-testid={testId}>{children}</div> : null,
+    FloatingPanelHeader: ({ title }: { title: string }) => <div>{title}</div>,
+}));
+vi.mock('../../../../src/components/glass/useGlassDaylight', () => ({ useGlassDaylight: () => false }));
+vi.mock('../../../../src/components/shared/ConfirmDialog', () => ({
+    default: ({ isOpen, onConfirm }: { isOpen: boolean; onConfirm: () => void }) =>
+        isOpen ? (
+            <button type="button" data-testid="delete-confirm" onClick={onConfirm}>
+                确认删除
+            </button>
+        ) : null,
+}));
+vi.mock('../../../../src/services/db', () => ({ getLocalSongs: vi.fn() }));
+vi.mock('../../../../src/services/library/songDockets', () => ({
+    deleteSongDocket: vi.fn(),
+    listSongDockets: vi.fn(),
+    matchSongToDocket: vi.fn(),
+    previewSongMatch: vi.fn(),
+    scoreSongDocket: vi.fn(),
+}));
+
+const SONG = {
+    id: 'song-new',
+    title: '夜曲',
+    fileName: '夜曲.flac',
+    filePath: 'C:\\Music\\周杰伦\\夜曲.flac',
+    duration: 227000,
+    addedAt: Date.UTC(2026, 11, 9),
+    playCount: 0,
+    importedMetadata: { title: '夜曲', titleSource: 'embedded', artistNames: ['周杰伦'] },
+} as unknown as LocalSong;
+
+const SONG_TWO = {
+    ...SONG,
+    id: 'song-two',
+    title: '夜曲 (live)',
+    fileName: '夜曲 live.flac',
+    filePath: 'D:\\Music\\夜曲 live.flac',
+} as unknown as LocalSong;
+
+const DOCKET: SongDocket = {
+    id: 'song-old',
+    identityKey: '夜曲|周杰伦|十一月的萧邦|113',
+    playCount: 7,
+    lastPlayedAt: Date.UTC(2026, 10, 20),
+    addedAt: Date.UTC(2025, 5, 1),
+    deletedAt: Date.UTC(2026, 11, 1),
+};
+
+const PREVIEW: SongMatchPreview = {
+    playCount: 7,
+    completedCount: 5,
+    skipCount: 2,
+    totalHeardMs: 900000,
+    lastPlayedAt: Date.UTC(2026, 10, 20),
+    addedAt: Date.UTC(2025, 5, 1),
+    historyEvents: 12,
+    playlistEntries: 3,
+};
+
+let root: Root | null = null;
+const container = document.createElement('div');
+
+const deferred = <T,>() => {
+    let resolve!: (value: T) => void;
+    const promise = new Promise<T>(res => {
+        resolve = res;
+    });
+    return { promise, resolve };
+};
+
+const flush = async () => {
+    await act(async () => {
+        await Promise.resolve();
+        await Promise.resolve();
+    });
+};
+
+const $ = (selector: string) => document.querySelector<HTMLElement>(selector);
+const $$ = (selector: string) => Array.from(document.querySelectorAll<HTMLElement>(selector));
+const textOf = (selector: string) => ($(selector)?.textContent ?? '').replace(/\s+/g, ' ').trim();
+
+const click = async (element: HTMLElement | null) => {
+    if (element === null) throw new Error('元素不在文档里');
+    await act(async () => {
+        element.click();
+    });
+};
+
+const renderDialog = async () => {
+    root = createRoot(container);
+    await act(async () => {
+        root?.render(<SongMatchDialog isOpen onClose={() => undefined} />);
+    });
+    await flush();
+};
+
+const pickFileWith = (path: string) => {
+    const pickSongDocketFile = vi.fn(async () => ({ path }));
+    Object.defineProperty(window, 'electron', { value: { pickSongDocketFile }, configurable: true });
+};
+
+beforeAll(async () => {
+    (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
+    await i18n.use(initReactI18next).init({
+        lng: 'zh-CN',
+        fallbackLng: 'zh-CN',
+        resources: { 'zh-CN': { translation: zhCN } },
+        interpolation: { escapeValue: false },
+    });
+});
+
+beforeEach(() => {
+    vi.mocked(getLocalSongs).mockResolvedValue([SONG]);
+    vi.mocked(listSongDockets).mockResolvedValue([DOCKET]);
+    vi.mocked(scoreSongDocket).mockReturnValue(0.82);
+    vi.mocked(previewSongMatch).mockResolvedValue(PREVIEW);
+    vi.mocked(matchSongToDocket).mockResolvedValue({ ok: true, mergedId: 'song-old' });
+    vi.mocked(deleteSongDocket).mockResolvedValue(true);
+    document.body.innerHTML = '';
+    document.body.appendChild(container);
+});
+
+afterEach(async () => {
+    if (root !== null) {
+        await act(async () => {
+            root?.unmount();
+        });
+        root = null;
+    }
+    document.body.innerHTML = '';
+    delete (window as { electron?: unknown }).electron;
+    vi.clearAllMocks();
+});
+
+describe('SongMatchDialog', () => {
+    it('只列旧条目，不给曲库单开一列', async () => {
+        await renderDialog();
+
+        expect($$('[data-song-match-docket]')).toHaveLength(1);
+        expect(textOf('[data-song-match-column="dockets"]')).toContain('旧条目');
+        expect($$('[data-song-match-column]')).toHaveLength(1);
+        expect($('[data-song-match-library]')).toBeNull();
+        expect(textOf('[data-song-match-count]')).toBe('1');
+    });
+
+    it('选中旧条目后按相似度列候选，点候选才出预演', async () => {
+        vi.mocked(getLocalSongs).mockResolvedValueOnce([SONG, SONG_TWO]);
+        vi.mocked(scoreSongDocket).mockImplementation(song => (song.id === 'song-two' ? 0.91 : 0.52));
+        await renderDialog();
+
+        await click($('[data-song-match-docket-select]'));
+        const candidates = $$('[data-song-match-candidate]');
+        expect(candidates.map(row => row.dataset.songMatchCandidate)).toEqual(['song-two', 'song-new']);
+        expect(textOf('[data-song-match-candidate="song-two"]')).toContain('91%');
+        expect(textOf('[data-song-match-candidate="song-two"]')).toContain('到库');
+
+        await click($('[data-song-match-candidate="song-new"]'));
+        expect($('[data-song-match-candidate="song-new"]')?.dataset.songMatchSelected).toBe('');
+        expect(textOf('[data-song-match-preview-text]')).toContain('播放 0 + 7 = 7');
+        expect(($('[data-song-match-confirm]') as HTMLButtonElement | null)?.disabled).toBe(false);
+    });
+
+    it('相似度低于阈值的行不列出来，给空态', async () => {
+        vi.mocked(scoreSongDocket).mockReturnValue(0.2);
+        await renderDialog();
+
+        await click($('[data-song-match-docket-select]'));
+        expect($$('[data-song-match-candidate]')).toHaveLength(0);
+        expect(textOf('[data-song-match-candidates]')).toContain('曲库里没有够像的文件');
+    });
+
+    it('「选择文件…」命中曲库时选中它，并说明已选中', async () => {
+        pickFileWith('c:/music/周杰伦/夜曲.FLAC');
+        await renderDialog();
+
+        await click($('[data-song-match-docket-select]'));
+        await click($('[data-song-match-pick]'));
+        await flush();
+
+        expect(textOf('[data-song-match-status]')).toBe('已选中该文件：夜曲.flac');
+        expect($('[data-song-match-candidate="song-new"]')?.dataset.songMatchSelected).toBe('');
+        expect(matchSongToDocket).not.toHaveBeenCalled();
+    });
+
+    it('「选择文件…」不在曲库时只提示，不导入也不选中', async () => {
+        pickFileWith('E:\\Elsewhere\\没导入过的歌.flac');
+        await renderDialog();
+
+        await click($('[data-song-match-docket-select]'));
+        await click($('[data-song-match-pick]'));
+        await flush();
+
+        expect(textOf('[data-song-match-status]')).toBe('该文件不在曲库，请先导入。');
+        expect($$('[data-song-match-candidate][data-song-match-selected]')).toHaveLength(0);
+        expect(($('[data-song-match-confirm]') as HTMLButtonElement | null)?.disabled).toBe(true);
+        expect(matchSongToDocket).not.toHaveBeenCalled();
+    });
+
+    it('预演没回来之前确认按钮不可用，确认也只写一次库', async () => {
+        const gate = deferred<SongMatchPreview | null>();
+        vi.mocked(previewSongMatch).mockReturnValueOnce(gate.promise);
+        await renderDialog();
+
+        await click($('[data-song-match-docket-select]'));
+        await click($('[data-song-match-candidate="song-new"]'));
+
+        const confirm = $('[data-song-match-confirm]') as HTMLButtonElement | null;
+        expect(confirm?.disabled).toBe(true);
+        expect(matchSongToDocket).not.toHaveBeenCalled();
+
+        await act(async () => {
+            gate.resolve(PREVIEW);
+        });
+        await flush();
+        expect(($('[data-song-match-confirm]') as HTMLButtonElement | null)?.disabled).toBe(false);
+
+        await click($('[data-song-match-confirm]'));
+        await flush();
+        expect(matchSongToDocket).toHaveBeenCalledTimes(1);
+        expect(matchSongToDocket).toHaveBeenCalledWith('song-new', 'song-old');
+        expect(textOf('[data-song-match-status]')).toBe('已认领：夜曲');
+        expect($$('[data-song-match-candidate][data-song-match-selected]')).toHaveLength(0);
+    });
+
+    it('连点确认也只调一次 matchSongToDocket', async () => {
+        const gate = deferred<SongMatchResult>();
+        vi.mocked(matchSongToDocket).mockReturnValueOnce(gate.promise);
+        await renderDialog();
+
+        await click($('[data-song-match-docket-select]'));
+        await click($('[data-song-match-candidate="song-new"]'));
+        const confirm = $('[data-song-match-confirm]') as HTMLButtonElement | null;
+        if (confirm === null) throw new Error('缺确认按钮');
+        await act(async () => {
+            confirm.click();
+            confirm.click();
+            confirm.click();
+        });
+
+        await act(async () => {
+            gate.resolve({ ok: true, mergedId: 'song-old' });
+        });
+        await flush();
+        expect(matchSongToDocket).toHaveBeenCalledTimes(1);
+    });
+
+    it('删除档案失败时报错并重读，不把行从本地抹掉', async () => {
+        vi.mocked(deleteSongDocket).mockResolvedValueOnce(false);
+        await renderDialog();
+
+        await click($('[data-song-match-delete]'));
+        await click($('[data-testid="delete-confirm"]'));
+        await flush();
+
+        expect(textOf('[data-song-match-status]')).toBe('删不掉这条档案，列表已经重新读取。');
+        expect($$('[data-song-match-docket]')).toHaveLength(1);
+        expect(listSongDockets).toHaveBeenCalledTimes(2);
+    });
+
+    it('没有旧条目时给出空态', async () => {
+        vi.mocked(listSongDockets).mockResolvedValueOnce([]);
+        await renderDialog();
+
+        expect(textOf('[data-song-match-dockets]')).toContain('没有可匹配的旧条目');
+        expect(textOf('[data-song-match-empty]')).toContain('从左边选一条旧条目');
+    });
+});

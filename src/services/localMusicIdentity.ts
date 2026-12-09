@@ -72,13 +72,13 @@ export const identityKeyOfSong = (song: Pick<LocalSong, 'title' | 'importedMetad
     })
 );
 
-/** The play counters that live on the row itself; a moved file has to keep them. */
+/** The play counters and the arrival date that live on the row itself; a moved file has to keep them. */
 export type PlayStatsCarryOver = Pick<LocalSong,
-    'playCount' | 'completedCount' | 'skipCount' | 'totalHeardMs' | 'firstPlayedAt' | 'lastPlayedAt'>;
+    'addedAt' | 'playCount' | 'completedCount' | 'skipCount' | 'totalHeardMs' | 'firstPlayedAt' | 'lastPlayedAt'>;
 
 const PLAY_STAT_KEYS = ['playCount', 'completedCount', 'skipCount', 'totalHeardMs', 'firstPlayedAt', 'lastPlayedAt'] as const;
 
-/** Copies the counters of `from` onto `to`; fields the old row never had stay absent. */
+/** Copies the counters and the arrival date of `from` onto `to`; fields the old row never had stay absent. */
 export const carryPlayStats = (
     to: PlayStatsCarryOver,
     from: PlayStatsCarryOver,
@@ -88,6 +88,10 @@ export const carryPlayStats = (
         if (value !== undefined) {
             to[key] = value;
         }
+    }
+    // The date the song first arrived follows the song, not the path it happens to sit at now.
+    if (from.addedAt > 0) {
+        to.addedAt = from.addedAt;
     }
 };
 

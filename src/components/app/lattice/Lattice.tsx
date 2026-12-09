@@ -25,9 +25,12 @@ import { resolveWallHandoffRole, useWallHandoffStore } from '../../../stores/use
 import { useExploreWall } from './useExploreWall';
 import { useDiscoverWall } from './useDiscoverWall';
 import DiscoverControls from './DiscoverControls';
+import LatticeChromeBar from './LatticeChromeBar';
+import LatticeNavCluster from './LatticeNavCluster';
 import SmartPlaylistPicker from './SmartPlaylistPicker';
 import { SMART_PLAYLISTS, smartPlaylistOf } from '../../../services/discover/smartPlaylists';
 import { openQueuePanel } from '../../../stores/useQueuePanelStore';
+import { requestHomeSection, type HomeSectionRow } from '../../../library/app/homeSectionRequest';
 import { openSectionWhy } from '../../../stores/useSectionWhyStore';
 import { DISCOVER_SECTION_IDS } from '../../../services/discover/sections';
 import { useReducedMotionFor } from '../../../hooks/useReducedMotionFor';
@@ -220,9 +223,11 @@ export default function Lattice({
 
     // 播放这批: the batch on screen replaces the play queue, the way a card on the wall does it for
     // one song. The page's own sections (discover.sections) are what the wall shows, not this queue.
-    const playBatch = () => {
-        const first = discover.batch.at(0);
-        if (first) onPlaySong(first, discover.batch);
+    // 左上角那五颗板块入口：先请首页切到那一行，再回首页。首页若还没挂载，
+    // requestHomeSection 会把这一行存成待办，挂载时消费（homeSectionRequest 的既有语义）。
+    const goSection = (row: HomeSectionRow) => {
+        requestHomeSection(row);
+        onGoHome?.();
     };
 
     // App rebuilds these on every render of its own, and the wall hands them to every poster on
@@ -287,44 +292,51 @@ export default function Lattice({
             />
             <WallTripLog isReturn={isReturn} />
             <LatticeFocusButton isDaylight={isDaylight} tiles={tiles} onGoHome={onGoHome} />
-            <WallBackButton label={t('home.latticeBack')} onBack={onBack} />
-            {/* The discovery page's own controls, in the explore page's refresh slot: 换一批 and 播放这批. */}
-            {isDiscover && (
-                <DiscoverControls
-                    canReroll={discover.canReroll}
-                    hasBatch={discover.batch.length > 0}
-                    labels={{
-                        reroll: t('home.exploreRefresh'),
-                        playBatch: t('home.discoverPlayBatch'),
-                    }}
-                    onReroll={discover.reroll}
-                    onPlayBatch={playBatch}
-                />
-            )}
-            {/* Which smart playlist the page is, and which of its sections the window stands in:
-                two pills, one row, the first level then the second. */}
-            {isDiscover && (
-                <div className="lattice-smart-pills">
-                    <SmartPlaylistPicker
-                        playlist={discover.playlist}
-                        choices={SMART_PLAYLISTS.map(playlist => ({
-                            id: playlist.id,
-                            label: t(playlist.titleKey),
-                            hint: t(playlist.hintKey),
-                        }))}
-                        onChange={discover.setPlaylist}
-                        isDaylight={isDaylight}
-                    />
-                    {entries.sections.length > 1 && (
-                        <LatticeSectionFinder
-                            sections={entries.sections}
-                            current={Math.min(sectionIndex ?? 0, entries.sections.length - 1)}
-                            onChoose={handleSectionChoice}
-                            isDaylight={isDaylight}
+            {/* The wall's chrome, left to right: back, another batch, the five sections of the
+                library — one bar, one plate of glass. The page's two menus (which playlist, which
+                section) are the second bar. They used to be seven separate glass surfaces; the
+                wall's budget is four, and the round buttons (priority 5) always lost, so most of
+                this row sat on the fallback while the pills shimmered. One plate per bar fixes
+                that at the source and reads as one machined strip rather than seven holes. */}
+            <div className="lattice-chrome-row">
+                <LatticeChromeBar className="lattice-chrome-bar--nav">
+                    <WallBackButton label={t('home.latticeBack')} onBack={onBack} bare />
+                    {isDiscover && (
+                        <DiscoverControls
+                            canReroll={discover.canReroll}
+                            labels={{ reroll: t('home.exploreRefresh') }}
+                            onReroll={discover.reroll}
+                            bare
                         />
                     )}
-                </div>
-            )}
+                    {isDiscover && <span className="lattice-chrome-bar__split" aria-hidden="true" />}
+                    {isDiscover && <LatticeNavCluster onGo={goSection} bare />}
+                </LatticeChromeBar>
+                {isDiscover && (
+                    <LatticeChromeBar className="lattice-chrome-bar--menus">
+                        <SmartPlaylistPicker
+                            playlist={discover.playlist}
+                            choices={SMART_PLAYLISTS.map(playlist => ({
+                                id: playlist.id,
+                                label: t(playlist.titleKey),
+                                hint: t(playlist.hintKey),
+                            }))}
+                            onChange={discover.setPlaylist}
+                            isDaylight={isDaylight}
+                            bare
+                        />
+                        {entries.sections.length > 1 && (
+                            <LatticeSectionFinder
+                                sections={entries.sections}
+                                current={Math.min(sectionIndex ?? 0, entries.sections.length - 1)}
+                                onChoose={handleSectionChoice}
+                                isDaylight={isDaylight}
+                                bare
+                            />
+                        )}
+                    </LatticeChromeBar>
+                )}
+            </div>
             {tiles.length === 0 && (isDiscover ? emptyText && (
                 <div className="lattice-empty">
                     <strong>{t(emptyText)}</strong>

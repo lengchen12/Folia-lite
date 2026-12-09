@@ -14,6 +14,7 @@
     flex-direction: column;
     height: 100%;
     min-height: 0;
+    position: relative;
     padding: 14px 18px 16px;
     border-radius: 18px;
     background:
@@ -25,6 +26,26 @@
             color-mix(in srgb, var(--st-win, #101013) 95%, transparent)
         );
     box-shadow: inset 0 1px 0 color-mix(in srgb, #fff 6%, transparent);
+}
+
+/* 玻璃态：底色交给 FloatingPanelFrame 的折射层，这里只留一层很淡的暖色光晕，
+   否则 97%/95% 的实色会把玻璃整个盖住（和队列面板、播放队列是同一套做法）。 */
+.fpf[data-fpf-id='year-review'][data-glass='on'] {
+    background: transparent;
+    border-color: color-mix(in srgb, #fff 14%, transparent);
+}
+
+.fpf[data-fpf-id='year-review'][data-glass='on'] .yr-surface {
+    background:
+        radial-gradient(760px 400px at 14% -12%, color-mix(in srgb, var(--yr-accent) 13%, transparent), transparent 62%),
+        radial-gradient(620px 380px at 96% 8%, color-mix(in srgb, var(--yr-accent) 6%, transparent), transparent 58%),
+        linear-gradient(180deg, rgba(16, 14, 21, 0.5), rgba(8, 7, 12, 0.62));
+}
+
+.fpf[data-fpf-id='year-review'][data-glass='on'][data-daylight='true'] .yr-surface {
+    background:
+        radial-gradient(760px 400px at 14% -12%, color-mix(in srgb, var(--yr-accent) 14%, transparent), transparent 62%),
+        linear-gradient(180deg, rgba(255, 255, 255, 0.34), rgba(248, 246, 241, 0.42));
 }
 
 .yr-body {
@@ -47,7 +68,7 @@
 
 .yr-reading__head {
     display: flex;
-    align-items: baseline;
+    align-items: center;
     justify-content: space-between;
     gap: 12px;
     padding: 0 6px 10px;
@@ -67,10 +88,30 @@
     gap: 12px;
 }
 
-.yr-reading__counter {
-    font-size: 11.5px;
-    font-variant-numeric: tabular-nums;
+.yr-close {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    width: 26px;
+    height: 26px;
+    border: 0;
+    border-radius: 8px;
+    background: transparent;
     color: var(--st-t3, #71717a);
+    cursor: pointer;
+    transition: background-color 0.16s ease, color 0.16s ease;
+}
+
+.yr-close:hover {
+    background: color-mix(in srgb, var(--st-t1, #f4f4f5) 9%, transparent);
+    color: var(--st-t1, #f4f4f5);
+}
+
+.yr-close--floating {
+    position: absolute;
+    top: 12px;
+    right: 14px;
+    z-index: 1;
 }
 
 .yr-update {
@@ -720,9 +761,9 @@
 .yr-unheard__group-head {
     display: flex;
     align-items: baseline;
-    justify-content: space-between;
-    gap: 10px;
-    margin-bottom: 4px;
+    justify-content: flex-start;
+    gap: 8px;
+    margin-bottom: 6px;
 }
 
 .yr-unheard__group-name {
@@ -761,9 +802,9 @@
 }
 
 .yr-unheard__list {
-    display: flex;
-    flex-direction: column;
-    gap: 5px;
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 5px 18px;
 }
 
 .yr-unheard__row {

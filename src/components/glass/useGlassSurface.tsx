@@ -29,6 +29,12 @@ export interface UseGlassSurfaceOptions {
     /** 形变 / 拖动期间传 true：退回面板自己的模糊，等停下来再开 */
     paused?: boolean;
     daylight?: boolean;
+    /**
+     * 内容换了但尺寸不一定跟着触发 ResizeObserver 的时候（下拉的选项数、列表的分页），
+     * 传一个会变的键进来：变了就当场重量一次，不必等观察器去抖。
+     * 位移图是按元素尺寸烘的，烘小了就只盖住菜单的一部分——这正是「玻璃盖不全」的来源。
+     */
+    measureKey?: unknown;
 }
 
 export interface GlassSurfaceResult {
@@ -70,7 +76,13 @@ function observeHostSize(
     observer.current = next;
 }
 
-export function useGlassSurface({ preset, targetRef, paused = false, daylight = false }: UseGlassSurfaceOptions): GlassSurfaceResult {
+export function useGlassSurface({
+    preset,
+    targetRef,
+    paused = false,
+    daylight = false,
+    measureKey,
+}: UseGlassSurfaceOptions): GlassSurfaceResult {
     // 必须用 useShallow：选择器返回的是新对象，zustand v5 默认按引用比较会无限重渲染。
     const settings = useImmersiveGlassStore(useShallow((state) => ({
         enabled: state.enabled,
@@ -89,6 +101,7 @@ export function useGlassSurface({ preset, targetRef, paused = false, daylight = 
     const [host, setHost] = useState<GlassHostAudit>(CLEAN_HOST);
     const timer = useRef<number | null>(null);
     const attached = useRef<HTMLElement | null>(null);
+    const measuredKey = useRef<unknown>(measureKey);
     const observer = useRef<ResizeObserver | null>(null);
     /** 上一次建好的位移图：重建期间继续用它，免得每改一次尺寸就闪一帧磨砂。 */
     const lastMap = useRef<{ url: string; width: number; height: number } | null>(null);
@@ -100,8 +113,10 @@ export function useGlassSurface({ preset, targetRef, paused = false, daylight = 
     // 卸载时由下面那个空依赖 effect 统一断开。
     useLayoutEffect(() => {
         const element = targetRef.current;
-        if (!element || element === attached.current) return;
+        if (!element) return;
+        if (element === attached.current && measuredKey.current === measureKey) return;
         attached.current = element;
+        measuredKey.current = measureKey;
         const measure = () => {
             // 用布局尺寸而不是 getBoundingClientRect：祖先的 scale/translate 会污染后者，
             // 而 ResizeObserver 对 transform 变化根本不触发 —— 位移图会按"动画中的视觉尺寸"生成。

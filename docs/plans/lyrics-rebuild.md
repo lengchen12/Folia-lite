@@ -304,3 +304,9 @@ localSidecarLyricsContent 不动                  // 镜像仍是「旁边那份
 1. **快路径其实还在解析**：`buildRow` 的 `!hasExternalLyricsHint` 分支仍对每首无外部副本的歌调 `describeSheet` 解析库正文（`current` 只写进一个永远不会进 `rows` 的行），与「不读盘、不解析」的注释和 §13.5 第 1 条相反。改为直接返回 `current: NO_SHEET_FACTS`。
 2. **两处未用导入**：`src/services/lyrics/lyricsSelectionSettings.ts` 的 `DEFAULT_LYRICS_SOURCE_ORDER`、`src/components/metadata-workspace/MetadataWorkspacePanel.tsx` 的 `ArrowDownToLine`（都是本轮改动之后才失效的），删掉后 lint 回到 0。
 3. **面板分页计数不重置**：`LyricsRebuildDialog` 重开时补 `setVisible({})`，否则上一次「显示更多」的页数会带进这次扫描。
+
+### 13.7 2026-12-09 夜：逐字对逐字的说明，与面板改版
+
+1. **「会变粗（逐字 → 行级）」是错的**：`classifyRow` 里「两边都是逐字、库里是 app 稿」这条分支在没有质量问题时会伪造一个 `downgrade`，面板于是显示一条根本不成立的原因（用户截图里「浮夸」两侧都是逐字 32 行）。质量问题的枚举新增 `inAppWordSheet`（`lyricsQuality.ts`），这条分支改用它；`QUALITY_ISSUE_KEYS` 补 `options.lyricsRebuildIssueInAppWordSheet`（三语：「会覆盖工作台做出来的逐字稿」/「Would replace a word sheet made in the lyrics workspace」/「Akan menimpa lirik per kata buatan ruang kerja lirik」）。裁决本身不变（仍是 `decide`，仍要用户确认）——变的是原因说对了。单测 `explains a word-for-word overwrite of an app sheet as that, not as a coarsening` 锁住。
+2. **面板改版（`0855b7a6f`）**：`LyricsRebuildDialog` 改成骑 `FloatingPanelFrame`（液态玻璃、幕布、Esc、同一时刻只留一张临时浮层，从设置打开会先关设置）；每类一张五列表（复选框 / 歌曲 / 将要写入 / 库内 / 详情），需要确认的不分页、其余按 10 首翻页；写入跑在 `useLyricsRebuildJobStore` 里，关面板不中断，重开还看得到进度，完成后自动重扫。
+3. **仍然欠**：§13.2 的「整库扫描进 worker」「重扫后镜像更新」两条不变；单曲入口从歌词工作台打开时会顶掉工作台那张浮层（同一时刻一张临时浮层的代价），要不要改成不 claim 的轻量确认框看用户口径。

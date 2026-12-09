@@ -24,6 +24,8 @@
 - [plans/year-in-review.md](plans/year-in-review.md) — 年度总结：点一次算一次存一份的十页「你的这一年」，数据源盘点、冻结模型、页面清单、文案模板与 LLM 润色、P1–P5 与不做清单（2026-12-05，计划中）
 - [plans/lyrics-workspace.md](plans/lyrics-workspace.md) — 歌词工作台（M3-24）：五分区、草稿机制、审核与 diff、切片与验收
 - [plans/lyrics-rebuild.md](plans/lyrics-rebuild.md) — 重构歌词：设置里的新入口、外部候选（内嵌/侧车）对内部槽位的覆盖矩阵、「明显更差」指标、面板四组与写入契约（2026-12-08；2026-12-09 已实现并按评审修订，见 §13）
+- [plans/library-row-identity.md](plans/library-row-identity.md) — 库行身份：`addedAt` 被「删行重建」重置的机制、无 UUID 的现状、墓碑/认领三级修复，以及「匹配旧歌曲」手动入口任务书（2026-12-09）
+- [plans/song-dockets.md](plans/song-dockets.md) — 曲目档案与稳定 UUID：主键属于歌、档案永久保留、匹配事务与设置里的「匹配旧歌曲」面板（执行任务书，2026-12-09）
 - [plans/metadata-workspace.md](plans/metadata-workspace.md) — 元数据工作台（第一版）：总览与缺失筛查、歌词三态、512 封面为什么要显式量、自绘下拉的原因
 - [plans/lyric-timing-fusion.md](plans/lyric-timing-fusion.md) — 逐字时间的三层证据（MFA 字级 / 人声起音 / 节拍网格）：融合规则、Beat This 只做约束不做决定、P0–P4 分期与不做清单
 - [plans/word-onset-refinement.md](plans/word-onset-refinement.md) — 词起点起音细化（实验臂 F）：算法/阈值、只动起点的产品语义、配对读数（行内 −6 ms、行首 +32 ms）与「不默认开启」的结论（2026-12-03）

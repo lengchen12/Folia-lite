@@ -21,14 +21,18 @@ type LatticeSectionFinderProps = {
     current: number;
     onChoose: (section: number) => void;
     isDaylight?: boolean;
+    /** 由外层的 LatticeChromeBar 供玻璃：这时不再自己开一块。 */
+    bare?: boolean;
 };
 
-export default function LatticeSectionFinder({ sections, current, onChoose, isDaylight = false }: LatticeSectionFinderProps) {
+export default function LatticeSectionFinder({ sections, current, onChoose, isDaylight = false, bare = false }: LatticeSectionFinderProps) {
     const { t } = useTranslation();
     const [isOpen, setIsOpen] = useState(false);
     const pillRef = useRef<HTMLButtonElement>(null);
     const listRef = useRef<HTMLDivElement>(null);
-    const pillGlass = useGlassSurface({ preset: 'overlay-panel', targetRef: pillRef, daylight: isDaylight });
+    // bare 时把 targetRef 指向一个永远不挂载的节点：量到 0×0，不占预算、不写内联样式。
+    const inertRef = useRef<HTMLButtonElement>(null);
+    const pillGlass = useGlassSurface({ preset: 'overlay-panel', targetRef: bare ? inertRef : pillRef, daylight: isDaylight });
     const listGlass = useGlassSurface({ preset: 'overlay-panel', targetRef: listRef, daylight: isDaylight, paused: !isOpen });
 
     // A press anywhere else closes the list: on the wall it starts a drag, and the list would be in its way.
@@ -59,16 +63,17 @@ export default function LatticeSectionFinder({ sections, current, onChoose, isDa
 
     return (
         <div className="lattice-pill-group">
-            <button ref={pillRef} type="button"
+            <button ref={bare ? undefined : pillRef} type="button"
                 className={`lattice-back lattice-sections-pill ${pillGlass.on ? 'has-glass' : ''}`}
-                data-glass={pillGlass.on ? 'on' : 'off'}
+                data-bare={bare ? 'true' : undefined}
+                data-glass={bare ? undefined : (pillGlass.on ? 'on' : 'off')}
                 aria-haspopup="menu" aria-expanded={isOpen}
                 aria-label={`${t('home.latticeSections')}: ${name}`}
-                style={pillGlass.on ? pillGlass.style : undefined}
+                style={bare ? undefined : (pillGlass.on ? pillGlass.style : undefined)}
                 onMouseDown={event => event.preventDefault()}
                 onClick={() => setIsOpen(open => !open)}
                 onKeyDown={closeOnEscape}>
-                {pillGlass.defs}
+                {bare ? null : pillGlass.defs}
                 <span className="lattice-sections-name">{name}</span>
                 <ChevronDown size={16} />
             </button>

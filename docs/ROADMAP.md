@@ -1,5 +1,15 @@
 # 路线图
 
+> 2026-12-09 下午（一百零八次重排，`dev` = 本轮）：**应用数据页按「能不能重建」重排成三张卡：缓存、用户数据、维护。**
+>
+> 用户四问（产物目录是什么 / 歌词缓存还有用吗 / 日志要清理入口 / 彻底区分缓存与用户数据）的回答落成代码：①**产物目录**是 `<userData>/artifacts` 里按内容寻址的封面原图、解析后的歌词稿与分离音轨，被 `song.localCoverAssetId/localLyricsAssetId/localStemsAssetId` 引用——可从音频与库里数据重建，属缓存，但不能整份清空（歌曲行直接引用 id），所以保留「只有大小、没有清除按钮」，孤儿回收紧跟其下，文案如实说明；②**歌词缓存**行删掉：`lyric_*` 只属于在线歌词源（`collectOnlineLyrics` 导出时读它），纯离线后没有写入方，永远 0 B；「批量导出歌词」移到用户数据卡（导出的是用户产物，`data-ponder-lyric-export-settings-entry` 跟着搬过去，Ponder 提示仍找得到）；③**日志**加清理入口：主进程 `clear-app-logs` 把 `app.getPath('logs')` 下的文件逐个截断（Windows 上正在写的 `folia.log` 只能截不能删），preload 暴露 `clearAppLogs`，IPC 登记表补 `clear-app-logs`；④**维护**成为第三张卡：`rebuildMetadata` / `rebuildLyrics` / `matchOldSongs` 从「用户数据」挪出，缓存卡与用户数据卡各加一条 `foot` 说明（「删掉不会有任何损失」/「删掉就是删了，先导出备份」）。顺带修正「清除全部应用缓存」的说明——它清的是可重建的缓存表与影子频谱，封面文件、产物目录与日志各有入口，不跟着一起删。
+>
+> 改动 12 文件：`StoragePage.tsx`、`storage/options.ts`（新 `MAINTENANCE` 组、`clearLogs`、`exportLyrics`、去掉 `lyrics` 缓存行）、`electron/main.cjs`、`electron/preload.cjs`、`dev/dedicatus/ipcChannels.mjs`、`src/vite-env.d.ts`、三语 i18n（10 键新增 + 1 键改写）。门禁：`tsc --noEmit` 唯一报错来自并行的 `song-dockets`（`SongMatchDialog.tsx` 引用了尚未导出的成员，不属本轮）；`vitest run test/unit/i18n test/unit/settings` 257 例中 1 红，红的是并行会话新增 `song-dockets` 文案未进语言包；`dedicatus` lint 对改动文件 0 问题；`check-offline --summary` 出网 0。
+
+> 2026-12-09 中午（一百零七次重排，`dev` = 本轮）：**「曲目档案」上线：主键属于歌，认不回的旧行可以手动认领。**
+>
+> 用户拍板的四条（主键是一首歌不是文件 / 文件变了要尽力认回 / 认不回给新 id 且给手动匹配 / 旧歌可删档案也可留档等文件回来）落成 `docs/plans/song-dockets.md`。动作：①`songTombstones.ts` 停自动过期（删 `TOMBSTONE_RETENTION_DAYS`/`TOMBSTONE_LIMIT`/`pruneTombstones` 及两处调用），档案只随认领或用户显式删除消失；②新增 `src/services/library/songDockets.ts`：`listSongDockets` / `deleteSongDocket` / `scoreSongDocket`（标题>艺人>专辑>时长，纯函数）/ `previewSongMatch` / `matchSongToDocket`（单事务：计数取大、first/last 取早/晚、`addedAt` 取档案、`play_events` / `play_daily`（同日相加、主键重算）/ `local_playlists` / `song_affinity` / `local_library_assignments` 五类引用重指向，id 已被占则 `id-conflict` 不写）；③设置›应用数据›用户数据在「重构歌词」之后加「匹配旧歌曲」：两列（当前曲库 / 旧条目）、搜索、相似度建议条、确认前预演、右侧可删档案，面板挂 `AppOverlays`、floating layer 登记 `song-match`；④测试：`songDockets` 14 例、`SongMatchDialog` 7 例（含「确认前不发写请求」「连点两下只写一次」），vitest include 补 `.tsx`。修掉 A 线两处多余的 `?.` / `as number`（D491/D490）与面板删档案失败时假装成功（改为重读列表并报错）。门禁：`tsc` 0；全量 930 文件 / 11,607 用例（11,585 过 / 22 跳过）；dedicatus 新问题 0（基线 37）；lint 新问题 0（基线 0）；offline 0。未做：批量认领、自动猜、音频指纹；未开 Electron 窗口目验（留给用户验收）。
+
 > 2026-12-09 傍晚（一百零六次重排，架构师复评 `f4c5fc6ec` / `b16bc9c4e`，`dev` = 本轮）：**两笔修得对，但「快路径不解析」与代码不符，已补上。**
 >
 > 复核 §13.5 的四条实现：预览按需、`noCandidate` 上界面、旧优先档退休、并发扫描 + 分页 + 角标刷新，矩阵与代码一致。发现并修三处：①`buildRow` 的无外挂快路径仍会对每首无外部副本的歌跑一次 `describeSheet`（解析库正文），与「不读盘、不解析」的注释和 §13.5 第 1 条不符；改为直接返回 `facts=none`，这类歌的成本降到一次 Dexie 读。②清掉两处未用导入（`lyricsSelectionSettings.ts` 的 `DEFAULT_LYRICS_SOURCE_ORDER`、`MetadataWorkspacePanel.tsx` 的 `ArrowDownToLine`），lint 回到新问题 0。③面板重开时补 `setVisible({})`，分页计数不再沿用上一次的展开量。门禁：`tsc` 0；lint 新问题 0；全量 927 文件 / 11,576 用例（11,554 过 / 22 跳过）；dedicatus 新问题 0（基线 0）；offline 0。未开窗目验（本轮无 UI 行为改动，仅分页重置）。
@@ -1408,4 +1418,5 @@ M2-09、M2-10、M2-11、M2-12、M3-08、M3-09、M3-10、M3-11 是本轮新增，
 | M3-26 歌词强制对齐（起点行标注 + 质量检测 + 人工修正 + 状态机） | 6.5–8 天 | 起点行标注与质量检测已落：选一行 → 描边 → 只对齐这一行之后（`anchorLineIndex` / `firstLine`）。**不接 Qwen3-ForcedAligner**（sherpa-onnx 的 `ForcedAlignerConfig` 只吃 MFA/Kaldi 模型，没有 Qwen 对齐器的 C API），**不做段落/行 ID**（用户在第 1 步自己复制粘贴）。**P1 人工标注对照已完成（2026-12-02）：MFA 窗口正确时 0.27–0.86 s，不换模型。** **P0 逐字可见性已落（`bc94e5332`）：草稿优先 + 行内逐字条 + 测试态高亮当前词，待用户实机验收。** 余下：**P1.5 行→人声段序列对齐（DP）1.5–2 天**（唯一还值得试的零依赖方向，判据红色高跟鞋 MAE ≤1 s）→ P3 人工修正 3–4 天 → P4 状态机与溯源 2 天。验收工装 `dev/align/accuracy-cdp.mjs` |
 | M3-06d 听歌年鉴 | 1.5 天 | 需要满一年数据才有内容 |
 
+- **第一百零八次（2026-12-09 下午）匹配面板复评与修复**：用户复评 `f2ee06a50`/`de9fd3cfb` 后提出四问（相似度为何把同专辑无关歌算 34–46%、「如愿」两个版本为何同档、狼之风暴 12/09 到库、认领后新 id 是否清空）。已修：`scoreSongDocket` 去掉专辑权重，改为 标题 0.5 / 艺人 0.2 / 时长 0.3 + 歌词样本最多 0.1 奖励（字符二元组 Dice），两道闸（艺人 < 0.5 直接 0；标题 < 0.5 且时长 < 0.9 直接 0）；`SongTombstone.lyricsSample` 随档案保存前 300 字（去时间戳/标点）；认领改为「先 find 后删」，只有行写入成功才 `deleteTombstone`——此前 `claimTombstone*` 提前销毁档案，导入中途抛错会让回归文件拿新 id + 新 `addedAt`。测试 11,589 过 / dedicatus 0 / lint 0 / tsc 0。
 **lint 债**：1,521 条新问题（1,048 条可自动修）。发布不阻塞，但建议在首次发布后一周内清一次，否则下次看不清真问题。

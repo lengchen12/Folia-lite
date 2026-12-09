@@ -171,6 +171,8 @@ describe('issuesOf', () => {
         expect(issuesOf(complete())).not.toContain('cover-small');
         expect(issuesOf(complete(), { 'cover-1': { width: 300, height: 300 } })).toContain('cover-small');
         expect(issuesOf(complete(), { 'cover-1': { width: 1000, height: 1000 } })).not.toContain('cover-small');
+        expect(issuesOf(complete(), { 'cover-1': { width: 500, height: 500 } })).not.toContain('cover-small');
+        expect(issuesOf(complete(), { 'cover-1': { width: 499, height: 900 } })).toContain('cover-small');
     });
 
     it('flags an artist name that still carries a separator', () => {

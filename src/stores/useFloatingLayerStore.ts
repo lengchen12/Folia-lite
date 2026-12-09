@@ -21,6 +21,8 @@ export type FloatingLayerId =
     | 'lyrics-workspace'
     | 'metadata-workspace'
     | 'year-review'
+    | 'lyrics-rebuild'
+    | 'song-match'
     | 'section-why';
 
 type FloatingLayerState = {

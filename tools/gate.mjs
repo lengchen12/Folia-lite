@@ -28,7 +28,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
-const REPO = path.resolve(HERE, '..', '..');
+const REPO = path.resolve(HERE, '..');
 // 日志放在仓库外面：写进 .tmp/ 也在 vite 的监视线里，跑测试时往里写文件会让页面整页重载，
 // 正在跑的用例当场失去 DOM（2026-11-16 就有一次 .tmp/capsule-css-preview.html 被改，探针页被刷掉）。
 const RUNS = path.join(os.tmpdir(), 'folia-test-gates');

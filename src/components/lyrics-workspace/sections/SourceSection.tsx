@@ -33,7 +33,7 @@ import {
 } from '../../../services/lyrics/lyricsCandidateCache';
 import { useLyricsWorkspaceStore } from '../../../stores/useLyricsWorkspaceStore';
 import { Btn, Hint } from '../ui';
-import LyricsRebuildDialog from '../LyricsRebuildDialog';
+import { openLyricsRebuild } from '../../../stores/useLyricsRebuildPanelStore';
 import { hasExternalLyricsHint } from '../../../services/lyrics/lyricsRebuild';
 
 // src/components/lyrics-workspace/sections/SourceSection.tsx
@@ -282,7 +282,6 @@ const SourceSection: React.FC = () => {
     const [candidateOriginal, setCandidateOriginal] = useState('');
     const [note, setNote] = useState<string | null>(null);
     // 「用外挂覆盖库里这份」：确认框自己算两边的事实，这里只管开关。
-    const [sidecarOpen, setSidecarOpen] = useState(false);
     // 有没有外挂这份，要读库才知道；读候选时顺手存下来，按钮据此禁用。
     const [sidecarSong, setSidecarSong] = useState<LocalSong | null>(null);
     const [applying, setApplying] = useState(false);
@@ -1051,7 +1050,7 @@ const SourceSection: React.FC = () => {
                         <Btn
                             testId="take-sidecar"
                             disabled={!songId || busy || !sidecarSong || !hasExternalLyricsHint(sidecarSong)}
-                            onClick={() => setSidecarOpen(true)}
+                            onClick={() => { if (sidecarSong) openLyricsRebuild([sidecarSong]); }}
                         >
                             <ArrowDownToLine size={13} strokeWidth={1.9} />
                             {t('lyricsWorkspace.sourceTakeSidecar')}
@@ -1114,14 +1113,6 @@ const SourceSection: React.FC = () => {
                     </div>
                 </div>
             </div>
-            <LyricsRebuildDialog
-                isOpen={sidecarOpen}
-                songs={sidecarSong ? [sidecarSong] : undefined}
-                onClose={() => {
-                    setSidecarOpen(false);
-                    setReloadToken(token => token + 1);
-                }}
-            />
             <Hint>{statusText}</Hint>
         </div>
     );

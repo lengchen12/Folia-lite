@@ -89,6 +89,20 @@ describe('scanLyricsRebuild', () => {
         expect(row.issues).toContain('downgrade');
     });
 
+    it('explains a word-for-word overwrite of an app sheet as that, not as a coarsening', async () => {
+        // 两边都是逐字时不能报「会比现在更粗」——那会让面板显示一条不成立的「逐字 → 行级」。
+        const row = await scanOne(song({
+            localLyricsContent: '[00:01.00]<00:01.00>one <00:01.40>two',
+            localLyricsProvenance: 'app',
+            localLyricsGranularity: 'word',
+            localSidecarLyricsContent: '[00:02.00]<00:02.00>one <00:02.60>two',
+        }));
+        expect(row.current.tier).toBe('word');
+        expect(row.next.tier).toBe('word');
+        expect(row.verdict).toBe('decide');
+        expect(row.issues).toEqual(['inAppWordSheet']);
+    });
+
     it('calls an identical sheet same, so a second run writes nothing', async () => {
         const content = '[00:01.00]one\n[00:02.00]two';
         const row = await scanOne(song({

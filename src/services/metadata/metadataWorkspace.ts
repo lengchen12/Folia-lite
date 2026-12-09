@@ -154,7 +154,7 @@ export type CoverSizeMap = Record<string, CoverSize>;
 const COVER_SIZE_CACHE_KEY = 'metadata_cover_sizes_v1';
 
 /** 小于这个边长就算「封面不够看」：流媒体与本地封面墙都在这个量级往上。 */
-export const SMALL_COVER_EDGE = 512;
+export const SMALL_COVER_EDGE = 500;
 
 /**
  * 艺术家名里出现这些分隔符，却只被当成一个人 —— 多半是标签里写着 `A / B` 而我们没拆开。

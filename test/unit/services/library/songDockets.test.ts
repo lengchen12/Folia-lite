@@ -1,0 +1,391 @@
+import 'fake-indexeddb/auto';
+
+import { beforeEach, describe, expect, it } from 'vitest';
+import { appDatabase } from '@/services/appDatabase';
+import type { LocalPlaylist, LocalSong } from '@/types';
+import type { PlayDaily, PlayEvent, SongTombstone } from '@/types/localHistory';
+import type { SongAffinity } from '@/types/taste';
+import {
+    deleteSongDocket,
+    listSongDockets,
+    matchSongToDocket,
+    previewSongMatch,
+    scoreSongDocket,
+} from '@/services/library/songDockets';
+
+// test/unit/services/library/songDockets.test.ts
+// Matching is a hand-back of an id, not a deletion: the current row moves onto the old id, feeds
+// every table that spells a song id, and leaves nothing behind under its temporary id. The cases
+// that matter are the merges (counters, day rows, playlists) and the refusals (a missing side, an
+// old id that is a live row again) — a refused match writes nothing.
+
+const NOW = new Date('2026-12-09T10:00:00+07:00').getTime();
+
+const song = (overrides: Partial<LocalSong> = {}): LocalSong => ({
+    id: 'local_new',
+    fileName: 'Song.flac',
+    filePath: 'Library/Album/Song.flac',
+    duration: 240_000,
+    fileSize: 41_102_271,
+    mimeType: 'audio/flac',
+    addedAt: 1_790_000_000_000,
+    title: 'Song',
+    titleOrigin: 'import',
+    importedMetadata: {
+        title: 'Song',
+        titleSource: 'embedded',
+        artistNames: ['Artist'],
+        albumName: 'Album',
+    },
+    ...overrides,
+});
+
+const docket = (overrides: Partial<SongTombstone> = {}): SongTombstone => ({
+    id: 'local_old',
+    identityKey: 'song|artist|album|120',
+    deletedAt: NOW,
+    filePath: 'Library/Album/Song.flac',
+    durationMs: 240_000,
+    addedAt: 1_700_000_000_000,
+    playCount: 7,
+    completedCount: 5,
+    skipCount: 2,
+    totalHeardMs: 1_600_000,
+    firstPlayedAt: 1_000,
+    lastPlayedAt: 2_000,
+    ...overrides,
+});
+
+const event = (id: string, songId: string, startedAt: number): PlayEvent => ({
+    id,
+    songId,
+    startedAt,
+    endedAt: startedAt + 1_000,
+    heardMs: 1_000,
+    durationMs: 240_000,
+    completed: 1,
+    endReason: 'ended',
+    seekCount: 0,
+    day: 20_000,
+});
+
+const daily = (id: string, day: number, songId: string, plays: number): PlayDaily => ({
+    id,
+    day,
+    songId,
+    plays,
+    completed: plays,
+    skipped: 0,
+    heardMs: plays * 1_000,
+    legacy: 0,
+});
+
+const playlist = (id: string, songIds: string[]): LocalPlaylist => ({
+    id,
+    name: id,
+    songIds,
+    createdAt: 1,
+    updatedAt: 1,
+    kind: 'manual',
+});
+
+const affinity = (songId: string, history: number, lastEvidenceAt: number): SongAffinity => ({
+    songId,
+    recent: 50,
+    history,
+    recentDay: 20_000,
+    recentDayPos: 0,
+    recentDayNeg: 0,
+    recentSessionPos: 0,
+    recentSessionNeg: 0,
+    lastEvidenceAt,
+    updatedDay: 20_000,
+    manualUpDay: 20_000,
+    manualUpCount: 0,
+    manualDownDay: 20_000,
+    manualDownCount: 0,
+});
+
+const resetDatabase = async () => {
+    await appDatabase.delete();
+    await appDatabase.open();
+};
+
+beforeEach(async () => {
+    await resetDatabase();
+});
+
+describe('listSongDockets / deleteSongDocket', () => {
+    it('lists newest deletion first', async () => {
+        await appDatabase.local_music_tombstones.bulkPut([
+            docket({ id: 'older', deletedAt: NOW - 10_000 }),
+            docket({ id: 'newest', deletedAt: NOW }),
+            docket({ id: 'middle', deletedAt: NOW - 5_000 }),
+        ]);
+
+        expect((await listSongDockets()).map(row => row.id)).toEqual(['newest', 'middle', 'older']);
+    });
+
+    it('deletes one docket and reports whether it was there', async () => {
+        await appDatabase.local_music_tombstones.put(docket());
+
+        expect(await deleteSongDocket('local_old')).toBe(true);
+        expect(await deleteSongDocket('local_old')).toBe(false);
+        expect(await appDatabase.local_music_tombstones.count()).toBe(0);
+    });
+});
+
+describe('matchSongToDocket', () => {
+    it('merges the counters taking the larger value, and the docket arrival date', async () => {
+        await appDatabase.local_music.put(song({
+            playCount: 3,
+            completedCount: 1,
+            skipCount: 4,
+            totalHeardMs: 500_000,
+            firstPlayedAt: 3_000,
+            lastPlayedAt: 9_000,
+        }));
+        await appDatabase.local_music_tombstones.put(docket());
+
+        const result = await matchSongToDocket('local_new', 'local_old', NOW);
+
+        expect(result).toEqual({ ok: true, mergedId: 'local_old' });
+        const merged = await appDatabase.local_music.get('local_old');
+        expect(merged).toMatchObject({
+            id: 'local_old',
+            playCount: 7,
+            completedCount: 5,
+            skipCount: 4,
+            totalHeardMs: 1_600_000,
+            firstPlayedAt: 1_000,
+            lastPlayedAt: 9_000,
+            addedAt: 1_700_000_000_000,
+        });
+        // The row keeps the current file's metadata; only its identity and counters are merged.
+        expect(merged?.filePath).toBe('Library/Album/Song.flac');
+        expect(merged?.title).toBe('Song');
+        expect(await appDatabase.local_music.get('local_new')).toBeUndefined();
+        expect(await appDatabase.local_music_tombstones.count()).toBe(0);
+    });
+
+    it('keeps the current arrival date when the docket has none', async () => {
+        await appDatabase.local_music.put(song());
+        await appDatabase.local_music_tombstones.put(docket({ addedAt: undefined }));
+
+        await matchSongToDocket('local_new', 'local_old', NOW);
+
+        expect((await appDatabase.local_music.get('local_old'))?.addedAt).toBe(1_790_000_000_000);
+    });
+
+    it('repoints events, day rows, playlists, affinity and the library assignment', async () => {
+        await appDatabase.local_music.put(song());
+        await appDatabase.local_music_tombstones.put(docket());
+        await appDatabase.play_events.bulkPut([
+            event('e1', 'local_new', 10),
+            event('e2', 'local_new', 20),
+            event('e3', 'local_old', 30),
+        ]);
+        await appDatabase.play_daily.bulkPut([
+            daily('100:local_new', 100, 'local_new', 1),
+            daily('200:local_new', 200, 'local_new', 2),
+            daily('200:local_old', 200, 'local_old', 5),
+        ]);
+        await appDatabase.local_playlists.bulkPut([
+            playlist('p1', ['local_new', 'other']),
+            playlist('p2', ['local_old', 'local_new']),
+            playlist('p3', ['other']),
+        ]);
+        await appDatabase.song_affinity.put(affinity('local_new', 60, 500));
+        await appDatabase.song_affinity.put(affinity('local_old', 55, 400));
+        await appDatabase.local_library_assignments.put({
+            songId: 'local_new',
+            artistEntityIds: ['artist-new'],
+            artistOrigin: 'import',
+            albumEntityId: 'album-new',
+            albumOrigin: 'import',
+            updatedAt: 2,
+        });
+        await appDatabase.local_library_assignments.put({
+            songId: 'local_old',
+            artistEntityIds: ['artist-old'],
+            artistOrigin: 'import',
+            albumEntityId: 'album-old',
+            albumOrigin: 'import',
+            updatedAt: 1,
+        });
+
+        await matchSongToDocket('local_new', 'local_old', NOW);
+
+        expect((await appDatabase.play_events.toArray()).map(row => [row.id, row.songId]).sort())
+            .toEqual([['e1', 'local_old'], ['e2', 'local_old'], ['e3', 'local_old']]);
+
+        // The day row both ids held is summed, not overwritten; the other is re-keyed.
+        expect(await appDatabase.play_daily.get('100:local_old')).toMatchObject({ songId: 'local_old', plays: 1 });
+        expect(await appDatabase.play_daily.get('200:local_old')).toMatchObject({
+            songId: 'local_old',
+            plays: 7,
+            completed: 7,
+            heardMs: 7_000,
+        });
+        expect(await appDatabase.play_daily.get('200:local_new')).toBeUndefined();
+        expect(await appDatabase.play_daily.count()).toBe(2);
+
+        expect((await appDatabase.local_playlists.get('p1'))?.songIds).toEqual(['local_old', 'other']);
+        // A playlist holding both ids keeps one entry, not two copies of the same song.
+        expect((await appDatabase.local_playlists.get('p2'))?.songIds).toEqual(['local_old']);
+        expect((await appDatabase.local_playlists.get('p3'))?.songIds).toEqual(['other']);
+        expect((await appDatabase.local_playlists.get('p2'))?.updatedAt).toBe(1);
+
+        expect(await appDatabase.song_affinity.get('local_new')).toBeUndefined();
+        expect(await appDatabase.song_affinity.get('local_old')).toMatchObject({ songId: 'local_old', history: 60, recent: 50 });
+
+        const assignments = await appDatabase.local_library_assignments.toArray();
+        expect(assignments).toHaveLength(1);
+        expect(assignments[0]).toMatchObject({ songId: 'local_old', artistEntityIds: ['artist-new'] });
+    });
+
+    it('refuses an old id that is a live row again and writes nothing', async () => {
+        await appDatabase.local_music.put(song());
+        await appDatabase.local_music_tombstones.put(docket());
+        await appDatabase.local_music.put(song({ id: 'local_old', filePath: 'Library/Other.flac' }));
+        await appDatabase.play_events.put(event('e1', 'local_new', 10));
+
+        const result = await matchSongToDocket('local_new', 'local_old', NOW);
+
+        expect(result).toEqual({ ok: false, reason: 'id-conflict' });
+        expect(await appDatabase.local_music.get('local_new')).toBeTruthy();
+        expect((await appDatabase.local_music.get('local_old'))?.filePath).toBe('Library/Other.flac');
+        expect(await appDatabase.local_music_tombstones.count()).toBe(1);
+        expect((await appDatabase.play_events.get('e1'))?.songId).toBe('local_new');
+    });
+
+    it('refuses a missing current row', async () => {
+        await appDatabase.local_music_tombstones.put(docket());
+
+        expect(await matchSongToDocket('local_missing', 'local_old', NOW))
+            .toEqual({ ok: false, reason: 'missing-song' });
+        expect(await appDatabase.local_music_tombstones.count()).toBe(1);
+    });
+
+    it('refuses a missing docket', async () => {
+        await appDatabase.local_music.put(song());
+
+        expect(await matchSongToDocket('local_new', 'local_missing', NOW))
+            .toEqual({ ok: false, reason: 'missing-docket' });
+        expect(await appDatabase.local_music.get('local_new')).toBeTruthy();
+    });
+});
+
+describe('previewSongMatch', () => {
+    it('reports the merged counters and references without writing anything', async () => {
+        await appDatabase.local_music.put(song({ playCount: 1, completedCount: 0, skipCount: 1, totalHeardMs: 1_000, lastPlayedAt: 500 }));
+        await appDatabase.local_music_tombstones.put(docket());
+        await appDatabase.play_events.bulkPut([
+            event('e1', 'local_new', 10),
+            event('e2', 'local_new', 20),
+            event('e3', 'local_old', 30),
+            event('e4', 'local_old', 40),
+        ]);
+        await appDatabase.local_playlists.bulkPut([
+            playlist('p1', ['local_new', 'other']),
+            playlist('p2', ['local_new', 'local_old']),
+            playlist('p3', ['other']),
+        ]);
+
+        const preview = await previewSongMatch('local_new', 'local_old');
+
+        expect(preview).toEqual({
+            playCount: 7,
+            completedCount: 5,
+            skipCount: 2,
+            totalHeardMs: 1_600_000,
+            lastPlayedAt: 2_000,
+            addedAt: 1_700_000_000_000,
+            historyEvents: 4,
+            playlistEntries: 2,
+        });
+
+        // Read-only: both rows, the events and the playlist entries are exactly as they were.
+        expect(await appDatabase.local_music.get('local_new')).toBeTruthy();
+        expect(await appDatabase.local_music_tombstones.get('local_old')).toBeTruthy();
+        expect(await appDatabase.play_events.count()).toBe(4);
+        expect((await appDatabase.local_playlists.get('p2'))?.songIds).toEqual(['local_new', 'local_old']);
+    });
+
+    it('returns null when either side is gone', async () => {
+        await appDatabase.local_music.put(song());
+
+        expect(await previewSongMatch('local_new', 'local_old')).toBeNull();
+        expect(await previewSongMatch('missing', 'local_old')).toBeNull();
+    });
+
+    it('leaves lastPlayedAt out when neither side has one', async () => {
+        await appDatabase.local_music.put(song({ lastPlayedAt: undefined }));
+        await appDatabase.local_music_tombstones.put(docket({ lastPlayedAt: undefined }));
+
+        const preview = await previewSongMatch('local_new', 'local_old');
+
+        expect(preview).not.toBeNull();
+        expect('lastPlayedAt' in (preview as object)).toBe(false);
+    });
+});
+
+describe('scoreSongDocket', () => {
+    it('ranks the same recording by length and ignores the album it was reissued on', () => {
+        const exact = scoreSongDocket(song(), docket());
+        const nearLength = scoreSongDocket(song({ duration: 243_000 }), docket());
+        const otherAlbum = scoreSongDocket(song(), docket({ identityKey: 'song|artist|some compilation|120' }));
+
+        // "XX 首经典" reissues the same recording: a different album must not change the ranking.
+        expect(otherAlbum).toBeCloseTo(exact, 5);
+        // A length that drifted, on the other hand, is the difference between two takes.
+        expect(nearLength).toBeLessThan(exact);
+        expect(exact).toBeCloseTo(1, 5);
+        expect(nearLength).toBeGreaterThan(0.8);
+    });
+
+    it('refuses a same-title song by another artist', () => {
+        // 如愿 by 刘惜君/张韶涵 and 如愿 by 王菲 are two songs; the artist is the gate.
+        expect(scoreSongDocket(song(), docket({ identityKey: 'song|someone else|album|120' }))).toBe(0);
+    });
+
+    it('folds case, punctuation and artist order the way the identity key does', () => {
+        const scored = scoreSongDocket(
+            song({
+                title: 'Song (Remastered)',
+                importedMetadata: {
+                    title: 'Song (Remastered)',
+                    titleSource: 'embedded',
+                    artistNames: ['B', 'A'],
+                    albumName: 'Album',
+                },
+            }),
+            docket({ identityKey: 'song remastered|a b|album|120' }),
+        );
+
+        // Title, artists and length all agree after folding.
+        expect(scored).toBeCloseTo(1, 5);
+    });
+
+    it('scores a tagless row by its length only', () => {
+        const scored = scoreSongDocket(
+            song({ title: '', importedMetadata: { title: '', titleSource: 'filename', artistNames: [], albumName: undefined } }),
+            docket({ identityKey: 'song|artist|album|120' }),
+        );
+
+        expect(scored).toBeCloseTo(0.3, 5);
+    });
+
+    it('adds a small bonus when the lyrics read the same', () => {
+        const docketWithLyrics = docket({ lyricsSample: 'lineonelinetwo' });
+        // 250 s is outside the length tolerance, so only the lyrics separate the two scores.
+        const withoutLyrics = scoreSongDocket(song({ duration: 250_000 }), docket());
+        const withLyrics = scoreSongDocket(
+            song({ duration: 250_000, localLyricsContent: '[00:01.00]line one line two' }),
+            docketWithLyrics,
+        );
+
+        expect(withoutLyrics).toBeGreaterThan(0);
+        expect(withLyrics).toBeCloseTo(withoutLyrics + 0.1, 5);
+    });
+});

@@ -22,21 +22,25 @@ import { formatBytes, useStorageUsage } from './storage/useStorageUsage';
 import { closeSettings } from '../../../../stores/useSettingsModalStore';
 import { Button, Group, Row, Value, useSettingsKitTheme, type SettingsOptionDef } from '../kit';
 import { openLyricExportDialog } from '../../../../stores/useLyricExportDialogStore';
-import LyricsRebuildDialog from '../../../lyrics-workspace/LyricsRebuildDialog';
+import { openLyricsRebuild } from '../../../../stores/useLyricsRebuildPanelStore';
+import { openSongMatch } from '../../../../stores/useSongMatchPanelStore';
 import { setStatusMessage } from '../../../../stores/useStatusMessageStore';
 import { useSettingsPage } from './settingsPageContext';
 import FolderWatchGroup from './storage/FolderWatchGroup';
-import { CACHE_ROWS, CACHES, O, USER_DATA } from './storage/options';
+import { CACHE_ROWS, CACHES, MAINTENANCE, O, USER_DATA } from './storage/options';
 
 // src/components/modal/settings/pages/StoragePage.tsx
-// The 应用数据 page answers two questions, as two cards:
+// The 应用数据 page answers three questions, as three cards:
 //
-// 应用缓存 — what the app can throw away and rebuild: covers, cached lyrics, analysis results, the
-// volume-balance table, the Chromium cache, logs and the artifacts directory. Nothing here is the
-// listener's, so every row clears on its own without a dialog.
+// 应用缓存 — what the app can throw away and rebuild: covers, analysis results, the volume-balance
+// table, the Chromium cache, logs and the artifacts directory. Nothing here is the listener's, so
+// every row clears on its own without a dialog.
 //
-// 用户数据 — what only the listener has: the play history detail, the metadata of the library, and
-// everything behind "reset user data". Every one of those asks before it deletes.
+// 用户数据 — what only the listener has: the play history detail, playlists, favorites, statistics,
+// the taste model, and the lyrics they exported. Every one of those asks before it deletes.
+//
+// 维护 — actions that rewrite part of the library (metadata, lyrics, old-song matching). They are
+// not data of their own, so they live on their own card instead of blurring the two above.
 //
 // The sizes of the four cache tables come from the settings dialog's own state; the covers are files
 // in userData, so that row measures the directory, which is why it is the only row here that can say
@@ -77,6 +81,7 @@ const StoragePage: React.FC = () => {
     const [clearingAll, setClearingAll] = useState<'no' | 'asking' | 'running'>('no');
     const [clearingCaches, setClearingCaches] = useState<'no' | 'asking' | 'running'>('no');
     const [clearingChromium, setClearingChromium] = useState(false);
+    const [clearingLogs, setClearingLogs] = useState(false);
     // 影子频谱：一首一份频段文件，磁盘目录不在 Dexie 里，所以这一行的数字走频谱宿主去量。
     const [spectrum, setSpectrum] = useState<SpectrumCacheStats | null>(null);
     const [clearingSpectrum, setClearingSpectrum] = useState(false);
@@ -90,7 +95,6 @@ const StoragePage: React.FC = () => {
     // 重构元数据：重读标签与歌词，只更新已有行，不新建条目、不碰播放历史。
     const [rebuild, setRebuild] = useState<'idle' | 'asking' | 'running'>('idle');
     const [rebuilt, setRebuilt] = useState<number | null>(null);
-    const [rebuildLyricsOpen, setRebuildLyricsOpen] = useState(false);
 
     const readDetailRows = useCallback(async () => {
         try {
@@ -198,6 +202,20 @@ const StoragePage: React.FC = () => {
         }
     };
 
+    /** The log files: diagnostics only. The one being written is truncated, never deleted. */
+    const clearLogs = async () => {
+        setClearingLogs(true);
+        try {
+            await window.electron?.clearAppLogs();
+            setStatusMessage({ type: 'success', text: t('options.logsCleared') });
+            setUsageKey(key => key + 1);
+        } catch (error) {
+            console.error('[Storage] the logs could not be cleared:', error);
+        } finally {
+            setClearingLogs(false);
+        }
+    };
+
     const runSweep = async () => {
         setSweep('running');
         try {
@@ -226,7 +244,7 @@ const StoragePage: React.FC = () => {
 
     return (
         <>
-            <Group def={CACHES}>
+            <Group def={CACHES} foot={t('options.cacheDetailsNote')}>
                 {CACHE_ROWS.map(({ category, option }) => (
                     <Row key={category} option={option}>
                         <Value>
@@ -234,19 +252,6 @@ const StoragePage: React.FC = () => {
                                 ? value(usage?.covers)
                                 : cacheSizes[category]}
                         </Value>
-                        {category === 'lyrics' && (
-                            // Named for the Ponder hint of the lyric export, which finds its entry by this attribute.
-                            <span data-ponder-lyric-export-settings-entry className="contents">
-                                <Button
-                                    onClick={() => {
-                                        openLyricExportDialog();
-                                        closeSettings();
-                                    }}
-                                >
-                                    {t('lyricExport.settingsEntry')}
-                                </Button>
-                            </span>
-                        )}
                         <Button onClick={() => clearRow(category)} disabled={isCleaning === category}>
                             {isCleaning === category ? t('options.cacheClearing') : t('ui.clear')}
                         </Button>
@@ -270,15 +275,11 @@ const StoragePage: React.FC = () => {
                         {clearingChromium ? t('options.cacheClearing') : t('ui.clear')}
                     </Button>
                 </Row>
-                {/* 产物目录：分离与解码的中间结果，大小单独一行，孤儿回收就在它下面。 */}
-                <Row option={O.usageArtifacts} sub>
+                {/* 产物目录：封面原图 / 解析好的歌词稿 / 分离音轨，按 song 的 asset id 引用，所以不能整份清空。 */}
+                <Row option={O.usageArtifacts} sub note={t('options.usageArtifactsNote')}>
                     <Value>{value(usage?.artifacts)}</Value>
                 </Row>
-                {/* 日志只有大小，没有清除入口：诊断时正是要它们，删掉也只能等下次再写。 */}
-                <Row option={O.usageLogs}>
-                    <Value>{value(usage?.logs)}</Value>
-                </Row>
-                {/* 产物目录：解码与分离的中间结果，孤儿回收在这里，正好与它同卡。 */}
+                {/* 孤儿回收紧跟产物目录：这也是它唯一能清的东西。 */}
                 <Row option={O.orphanSweep} note={t('options.orphanSweepNote')}>
                     <Value>
                         {sweep === 'running'
@@ -293,6 +294,13 @@ const StoragePage: React.FC = () => {
                         {t('options.orphanSweep')}
                     </Button>
                 </Row>
+                {/* 日志：诊断用，可以清；正在写的那个文件只截断不删。 */}
+                <Row option={O.usageLogs} note={t('options.usageLogsNote')}>
+                    <Value>{value(usage?.logs)}</Value>
+                    <Button onClick={() => void clearLogs()} disabled={!isElectron || clearingLogs}>
+                        {clearingLogs ? t('options.cacheClearing') : t('options.clearLogs')}
+                    </Button>
+                </Row>
                 {/* 一次清掉上面全部；仍然不含任何用户数据，所以只有一颗确认。 */}
                 <Row option={O.clearAppCaches} note={t('options.clearAppCachesNote')}>
                     <Button variant="quiet" onClick={() => setClearingCaches('asking')} disabled={clearingCaches === 'running'}>
@@ -301,7 +309,7 @@ const StoragePage: React.FC = () => {
                 </Row>
             </Group>
 
-            <Group def={USER_DATA}>
+            <Group def={USER_DATA} foot={t('options.userDataNote')}>
                 {/* 播放历史的明细（M3-02e）。清掉它只影响时段与周几那两张图：按天的汇总、完成率、
                     最常听都读 play_daily，那一份永不剪枝。 */}
                 <Row option={O.historyDetail} note={t('options.historyDetailNote')}>
@@ -358,6 +366,28 @@ const StoragePage: React.FC = () => {
                         {clearingUser === 'taste' ? t('options.cacheClearing') : t('ui.clear')}
                     </Button>
                 </Row>
+                {/* 导出歌词：把它放在用户数据这一侧，因为导出的正是用户已经改过的内容。 */}
+                <Row option={O.exportLyrics} note={t('options.exportLyricsNote')}>
+                    <span data-ponder-lyric-export-settings-entry className="contents">
+                        <Button
+                            onClick={() => {
+                                openLyricExportDialog();
+                                closeSettings();
+                            }}
+                        >
+                            {t('lyricExport.settingsEntry')}
+                        </Button>
+                    </span>
+                </Row>
+                {/* 危险区：这一颗会连曲库索引、歌单、播放历史一起删。 */}
+                <Row option={O.resetAppData} note={t('options.clearAllNote')}>
+                    <Button variant="quiet" onClick={() => setClearingAll('asking')} disabled={clearingAll === 'running'}>
+                        {clearingAll === 'running' ? t('options.cacheClearing') : t('options.clearAll')}
+                    </Button>
+                </Row>
+            </Group>
+
+            <Group def={MAINTENANCE} foot={t('options.maintenanceNote')}>
                 {/* 重构元数据：重读标签与歌词，只更新已有行。 */}
                 <Row option={O.rebuildMetadata} note={t('options.rebuildMetadataNote')}>
                     <Value>
@@ -373,14 +403,21 @@ const StoragePage: React.FC = () => {
                 </Row>
                 {/* 重构歌词：把内嵌 / 外挂里的歌词与时间写回曲库，逐条可预览。 */}
                 <Row option={O.rebuildLyrics} note={t('options.rebuildLyricsShortNote')}>
-                    <Button onClick={() => setRebuildLyricsOpen(true)}>
+                    <Button onClick={() => {
+                        // 面板挂在 AppOverlays 上：先开它，再把设置关掉（反过来会连它一起卸载）。
+                        openLyricsRebuild();
+                        closeSettings();
+                    }}>
                         {t('options.rebuildLyrics')}
                     </Button>
                 </Row>
-                {/* 危险区：这一颗会连曲库索引、歌单、播放历史一起删。 */}
-                <Row option={O.resetAppData} note={t('options.clearAllNote')}>
-                    <Button variant="quiet" onClick={() => setClearingAll('asking')} disabled={clearingAll === 'running'}>
-                        {clearingAll === 'running' ? t('options.cacheClearing') : t('options.clearAll')}
+                {/* 匹配旧歌曲：文件换了名或重新导入时，把现在的行认回旧档案。 */}
+                <Row option={O.matchOldSongs} note={t('options.matchOldSongsNote')}>
+                    <Button onClick={() => {
+                        openSongMatch();
+                        closeSettings();
+                    }}>
+                        {t('options.matchOldSongs')}
                     </Button>
                 </Row>
             </Group>
@@ -429,11 +466,6 @@ const StoragePage: React.FC = () => {
                 isDaylight={isDaylight}
                 onConfirm={() => void clearEverything()}
                 onClose={() => setClearingAll('no')}
-            />
-
-            <LyricsRebuildDialog
-                isOpen={rebuildLyricsOpen}
-                onClose={() => setRebuildLyricsOpen(false)}
             />
         </>
     );

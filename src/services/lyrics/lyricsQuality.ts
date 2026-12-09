@@ -19,7 +19,9 @@ export type LyricsQualityIssue =
     | 'fewer-timed-lines'
     | 'empty-lines'
     | 'backwards-times'
-    | 'downgrade';
+    | 'downgrade'
+    /** Same tier on both sides, but the library copy was made in the lyrics workspace. */
+    | 'inAppWordSheet';
 
 export interface LyricsSheetFacts {
     tier: LyricsTier;
@@ -170,4 +172,5 @@ export const QUALITY_ISSUE_KEYS: Record<LyricsQualityIssue, string> = {
     'empty-lines': 'options.lyricsRebuildIssueEmpty',
     'backwards-times': 'options.lyricsRebuildIssueBackwards',
     downgrade: 'options.lyricsRebuildIssueDowngrade',
+    inAppWordSheet: 'options.lyricsRebuildIssueInAppWordSheet',
 };
