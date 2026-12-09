@@ -6234,6 +6234,16 @@ ipcMain.handle('external-tool-pick', firstParty('external-tool-pick', async () =
   return typeof picked === 'string' && picked.trim() !== '' ? picked : null;
 }));
 
+ipcMain.handle('external-tool-status', firstParty('external-tool-status', (event, target) => {
+  // 只回答「这个绝对路径上是不是一个文件」，不启动任何东西；空路径、相对路径一律当作未就绪。
+  if (typeof target !== 'string' || target.trim() === '' || !path.isAbsolute(target)) return false;
+  try {
+    return fs.statSync(target).isFile();
+  } catch {
+    return false;
+  }
+}));
+
 ipcMain.handle('external-tool-open', firstParty('external-tool-open', async (event, target) => {
   if (typeof target !== 'string' || target.trim() === '') return false;
   if (!path.isAbsolute(target)) {
@@ -6395,6 +6405,18 @@ ipcMain.handle('save-stem-artifact', firstParty('save-stem-artifact', async (_ev
   const filePath = path.join(directory, `${hash}${extension}`);
   await fs.promises.writeFile(filePath, bytes);
   return { path: filePath, bytes: bytes.length };
+}));
+
+// 「重构歌词」的批次日志：只追加到 userData/artifacts/lyrics-rebuild-log.jsonl，路径由主进程定。
+ipcMain.handle('append-lyrics-rebuild-log', firstParty('append-lyrics-rebuild-log', async (_event, entries) => {
+  const list = Array.isArray(entries) ? entries : [entries];
+  const body = list.map((entry) => JSON.stringify(entry)).join('\n');
+  if (!body) return null;
+  const directory = path.join(app.getPath('userData'), 'artifacts');
+  await fs.promises.mkdir(directory, { recursive: true });
+  const filePath = path.join(directory, 'lyrics-rebuild-log.jsonl');
+  await fs.promises.appendFile(filePath, `${body}\n`, 'utf8');
+  return filePath;
 }));
 
 // 「在文件夹中显示」：只认 artifacts 里的文件，不让这条通道变成任意路径的揭示器。

@@ -8,7 +8,7 @@ import { useTypographySettingsStore } from '../../../../stores/useTypographySett
 import { setStatusMessage } from '../../../../stores/useStatusMessageStore';
 import { DEFAULT_LOCAL_LYRIC_FORMAT_ORDER, isSameLocalLyricFormatOrder, type LocalLyricFileFormat } from '../../../../utils/lyrics/localLyricFormatOrder';
 import { LYRICS_SOURCE_ORDER_OPTIONS, normalizeLyricsSourceOrder } from '../../../../utils/lyrics/lyricsStatus';
-import { Button, Group, OrderList, Reveal, Row, Segmented, Select, Slider, TextField, Toggle, Value, option, type SettingsGroupDef, type SettingsOptionDef } from '../kit';
+import { Button, Group, OrderList, Reveal, Row, Select, Slider, TextField, Toggle, Value, option, type SettingsGroupDef, type SettingsOptionDef } from '../kit';
 import { DEFAULT_INSTRUMENTAL_GENRES } from '../../../../services/instrumentalGenres';
 import SubtitleOverlayRowsSetting from '../../../visualizer/window/SubtitleOverlayRowsSetting';
 import { useSettingsPage } from './settingsPageContext';
@@ -20,9 +20,10 @@ import { openLyricsWorkspace } from '../../../../stores/useLyricsWorkspaceStore'
 import { readWordDistribution, saveWordDistribution, type WordDistribution } from '../../../../services/lyrics/wordDistributionPreference';
 
 // src/components/modal/settings/pages/LyricsPage.tsx
-// The 歌词 page: where a song's lyrics come from, the two tools that shift and filter them (their
-// rows open the existing dialogs), the switch that segments lyrics into words with AI by itself, and
-// a folded group with the order in which lyric files beside a local song are preferred.
+// The 歌词 page: where a song's lyrics come from (the source order already covers the old
+// sidecar-vs-embedded switch, so that switch is gone), the two tools that shift and filter them,
+// the switch that segments lyrics into words with AI by itself, and — folded into the source card —
+// the order in which the lyric files beside a local song are preferred.
 
 const RENDER: SettingsGroupDef = { id: 'lyricsRenderer',
     titleKey: 'options.lyricsRenderer' };
@@ -36,8 +37,6 @@ const SUBTITLE: SettingsGroupDef = {
     id: 'subtitleSettings',
     titleKey: 'options.subtitleSettingsSection',
 };
-const FORMATS: SettingsGroupDef = { id: 'localLyricFormatOrder',
-    titleKey: 'options.localLyricFormatOrder' };
 const WORKSPACE: SettingsGroupDef = {
     id: 'lyricsWorkspace',
     titleKey: 'lyricsWorkspace.title',
@@ -48,14 +47,14 @@ const O = {
     scene: option(RENDER, 'scene', 'ui.scene'),
     // Not a row of its own: it lives in the scene window, so a search for it lands on the group with the scene row.
     soundTracing: option(RENDER, 'soundTracing', 'ui.soundTracing'),
-    localPriority: option(SOURCE, 'localLyricsPriority', 'options.localLyricsPriority'),
     wordFirst: option(SOURCE, 'lyricsWordFirst', 'options.lyricsWordFirst'),
     sourceOrder: option(SOURCE, 'lyricsSourceOrder', 'options.lyricsSourceOrder'),
     instrumentalGenres: option(SOURCE, 'instrumentalGenres', 'options.instrumentalGenres'),
+    // 格式顺序并进了歌词来源卡片；id 沿用旧锚点，命令面板的设置跳转因此不用改。
+    formatOrder: option(SOURCE, 'localLyricFormatOrder', 'options.localLyricFormatOrderList'),
     globalOffset: option(ADJUST, 'globalLyricTimelineOffset', 'options.globalLyricTimelineOffset'),
     filter: option(ADJUST, 'lyricFilterRegex', 'options.lyricFilterRegex'),
     autoAiSegmentation: option(ADJUST, 'autoAiLyricSegmentation', 'options.autoAiLyricSegmentation'),
-    formatOrder: option(FORMATS, 'localLyricFormatOrderList', 'options.localLyricFormatOrderList'),
     openWorkspace: option(WORKSPACE, 'openLyricsWorkspace', 'options.openLyricsWorkspace'),
     wordDistribution: option(WORKSPACE, 'wordDistribution', 'options.wordDistribution'),
     subtitleEnabled: option(SUBTITLE, 'subtitleOverlayEnabled', 'options.subtitleOverlayEnabled'),
@@ -81,7 +80,6 @@ const LyricsPage: React.FC = () => {
     })));
     const lyric = useLyricSettingsStore(useShallow(state => ({
         preferredSource: state.preferredAlternativeLyricSource,
-        localPriority: state.localLyricsPriority,
         wordFirst: state.lyricsWordFirst,
         sourceOrder: state.lyricsSourceOrder,
         formatOrder: state.localLyricFormatOrder,
@@ -89,7 +87,6 @@ const LyricsPage: React.FC = () => {
         autoAiSegmentation: state.autoAiLyricSegmentation,
         instrumentalGenres: state.instrumentalGenres,
         setPreferredSource: state.handleSetPreferredAlternativeLyricSource,
-        setLocalPriority: state.handleSetLocalLyricsPriority,
         setWordFirst: state.handleToggleLyricsWordFirst,
         setSourceOrder: state.handleSetLyricsSourceOrder,
         setFormatOrder: state.handleSetLocalLyricFormatOrder,
@@ -152,20 +149,6 @@ const LyricsPage: React.FC = () => {
     return (
         <>
             <Group def={SOURCE}>
-                <Row
-                    option={O.localPriority}
-                    hint={t(lyric.localPriority === 'local' ? 'options.localLyricsPriorityLocalDesc' : 'options.localLyricsPriorityEmbeddedDesc')}
-                    note={t('options.localLyricsPriorityDesc')}
-                >
-                    <Segmented
-                        value={lyric.localPriority}
-                        options={[
-                            { value: 'local', label: t('options.localLyricsPriorityLocal') },
-                            { value: 'embedded', label: t('options.localLyricsPriorityEmbedded') },
-                        ]}
-                        onChange={lyric.setLocalPriority}
-                    />
-                </Row>
                 <Row option={O.wordFirst} hint={t('options.lyricsWordFirstDesc')}>
                     <Toggle checked={lyric.wordFirst} onChange={lyric.setWordFirst} />
                 </Row>
@@ -205,6 +188,31 @@ const LyricsPage: React.FC = () => {
                         </Button>
                     </div>
                 </Row>
+                <Row
+                    option={O.formatOrder}
+                    hint={t('options.localLyricFormatOrderDesc')}
+                    below={(
+                        <OrderList
+                            items={lyric.formatOrder.map(format => ({ id: format, label: `.${format}` }))}
+                            onChange={applyFormatOrder}
+                        />
+                    )}
+                >
+                    <Button
+                        icon={RotateCcw}
+                        onClick={() => applyFormatOrder([...DEFAULT_LOCAL_LYRIC_FORMAT_ORDER])}
+                        disabled={isSameLocalLyricFormatOrder(lyric.formatOrder, DEFAULT_LOCAL_LYRIC_FORMAT_ORDER)}
+                    >
+                        {t('options.localLyricFormatOrderReset')}
+                    </Button>
+                </Row>
+                <Reveal when={needsResync}>
+                    <Row notice={t('options.localLyricFormatResyncHint')}>
+                        <Button onClick={() => void resync()} disabled={isResyncing}>
+                            {t(isResyncing ? 'options.localLyricFormatResyncing' : 'options.localLyricFormatResync')}
+                        </Button>
+                    </Row>
+                </Reveal>
             </Group>
 
             <Group def={SUBTITLE} foot={t('options.subtitleSettingsSectionDesc')}>
@@ -266,34 +274,6 @@ const LyricsPage: React.FC = () => {
                 <Row option={O.autoAiSegmentation} note={t('options.autoAiLyricSegmentationDesc')}>
                     <Toggle checked={lyric.autoAiSegmentation} onChange={lyric.setAutoAiSegmentation} />
                 </Row>
-            </Group>
-
-            <Group def={FORMATS}>
-                <Row
-                    option={O.formatOrder}
-                    hint={t('options.localLyricFormatOrderDesc')}
-                    below={(
-                        <OrderList
-                            items={lyric.formatOrder.map(format => ({ id: format, label: `.${format}` }))}
-                            onChange={applyFormatOrder}
-                        />
-                    )}
-                >
-                    <Button
-                        icon={RotateCcw}
-                        onClick={() => applyFormatOrder([...DEFAULT_LOCAL_LYRIC_FORMAT_ORDER])}
-                        disabled={isSameLocalLyricFormatOrder(lyric.formatOrder, DEFAULT_LOCAL_LYRIC_FORMAT_ORDER)}
-                    >
-                        {t('options.localLyricFormatOrderReset')}
-                    </Button>
-                </Row>
-                <Reveal when={needsResync}>
-                    <Row notice={t('options.localLyricFormatResyncHint')}>
-                        <Button onClick={() => void resync()} disabled={isResyncing}>
-                            {t(isResyncing ? 'options.localLyricFormatResyncing' : 'options.localLyricFormatResync')}
-                        </Button>
-                    </Row>
-                </Reveal>
             </Group>
 
             <Group def={WORKSPACE} foot={t('options.openLyricsWorkspaceGroupDesc')}>

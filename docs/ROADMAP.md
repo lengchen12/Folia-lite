@@ -1,5 +1,9 @@
 # 路线图
 
+> 2026-12-09（一百零三次重排，`dev` = 本轮）：**重构歌词从「两个对话框」收成「一次矩阵扫描」。**
+>
+> 用户拍板的六条（阈值、侧车优先不反转、app 边界、旧入口去留、需要预览、旧译文一律清）已全部落成 `docs/plans/lyrics-workspace.md` §29。动作：①新增纯函数层 `src/services/lyrics/lyricsQuality.ts`（粒度四档 + 五个变差项，行数/时长比例**都是 50%**，本应用与外部同一把尺子）；②新增扫描/写盘层 `src/services/lyrics/lyricsRebuild.ts`（候选**外挂优先、其次内嵌**，读盘失败回落镜像，结论 `direct / decide / same / unreadable`，按 `songId` 缓存并按内容签名失效）；③新对话框 `src/components/lyrics-workspace/LyricsRebuildDialog.tsx`（四组、`direct` 默认勾、`decide` 逐条勾、两栏预览行号对齐 + diff 底色、批次日志 `data/artifacts/lyrics-rebuild-log.jsonl`，新 IPC `append-lyrics-rebuild-log` 已登记）；④入口：设置→应用数据→**重构歌词**（整库）+ 歌词工作台第一步「用外挂覆盖」（同一对话框只扫当前一首，判定与批量完全一致）；⑤删掉旧的两个对话框与元数据工作台旧按钮，其专属 i18n 键一并清掉；⑥写入清旧译文（旧译文配的是旧行）。门禁：`tsc` 0；全量 926 文件 / 11,564 用例（925 过 / 1 跳过）；新增单测 23 条；dedicatus 新问题 0（基线 37）；offline 0。仍欠：写入后角标不主动刷新（等下一次解析）、整库扫描顺序执行。
+
 > 2026-12-08 下午（一百零二次重排，`dev` = `8066f5279`，`main` = `f58bfd9fc`）：**歌词状态看得见，外挂也能变成正式来源。**
 >
 > ① **状态角标**：形状说粒度（三条横线 = 行级，三条横线 + 一排小方块 = 逐字），深浅说来源（深绿 = 本应用，浅绿 = 外部，灰 = 没有歌词）。挂在悬浮播放器展开/紧凑态的圆形封面右下角；`rest` 与 `timeline` 不挂（封面已经串走）。状态来源是 `useLyricsStatusStore`：播放核解析完这一首就发布，切歌或没有本地歌就清空。
@@ -790,7 +794,7 @@
   - 备份与导入 → OBS 主题：`webObsThemeMode` 仍被 `services/obs/currentObsUrl.ts:38,47,56` 读取，`ObsLinkRows` 还在设置里。
 - 旧审计还把 `enablePlayerPageNativeBlur` 误判成死条目：实际字段在 `App.tsx:398,1214`、`GraphicsPage.tsx:42`、`NebbiaSettingsPanel`、`VisPlaygroundSettingsPanel` 都在读；审计里写的 `playerPageNativeBlur` 字段名不存在。
 - 仍确认可删：`showHomeTab*` 五键（只有 `showHomeTabLocal` 被 `useLibraryHomeSources.ts:28` 读，首页只剩本地一个页签）、grid 残留（`gridViewMinCardScale` / `gridViewMinCardOpacity` / `gridViewCardFalloff`、`grid3dCardStyle` + 两个指向已删 grid 的 ponder 目标、`gridActionButtonSlideTarget`、`homeLayoutStyle`）、在线歌词残留（`autoUseBestLyric` / `preferredAlternativeLyricSource`；`lyricSegmentStrictness` 已不存在）。
-- `LyricsPage` 还需要按离线语义重排：`autoUseBestLyric`、`localLyricsPriority` 的 local/online 二选一，以及「格式优先级」`localLyricFormatOrder`（这一项是活的，保留）。
+- `LyricsPage` 还需要按离线语义重排：`autoUseBestLyric` 与残留的 `localLyricsPriority`（2026-12-08 已从设置页删掉切换、值仍作默认顺序的种子）、以及「格式优先级」`localLyricFormatOrder`（这一项是活的，保留）。
 
 **M2-05 播放页**
 - 没有独立 `PlayerPage` 布局组件。播放页就是 `App.tsx` 的 `view === 'player'`：`SceneHost`（可视层）+ `PlayerBottomBar`（floating-player）+ `PlayerPanel`（360px 侧板）+ visualizer 内的歌词 + 命令面板。

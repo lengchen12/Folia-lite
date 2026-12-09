@@ -14,6 +14,7 @@ import {
     type ComponentStatus,
     type ComponentsSnapshot,
 } from '../../../../services/components/componentsClient';
+import { useIntegrationSettingsStore } from '../../../../stores/useIntegrationSettingsStore';
 import { setStatusMessage } from '../../../../stores/useStatusMessageStore';
 import type { HifiRuntimeStatus } from '../../../../types/hifi';
 import { Button, Group, Row, Status, option, type SettingsGroupDef, type SettingsOptionDef } from '../kit';
@@ -39,6 +40,8 @@ const ASSETS: SettingsGroupDef = {
 const O = {
     componentsFolder: option(ASSETS, 'componentsFolder', 'options.componentsFolder'),
     componentsCheck: option(ASSETS, 'componentsCheck', 'options.componentsCheck'),
+    // 和 mpv 一样是「用户自己装的程序」：不随包分发，路径由人指定，不去机器上找。
+    musicTag: option(ASSETS, 'musicTagPath', 'options.musicTagPath'),
 };
 
 export const OPTIONS: SettingsOptionDef[] = Object.values(O);
@@ -59,6 +62,8 @@ const AssetsPage: React.FC = () => {
     const [checked, setChecked] = useState<Record<string, string | null>>({});
     const [mpv, setMpv] = useState<HifiRuntimeStatus | null>(null);
     const [mpvBusy, setMpvBusy] = useState(false);
+    const musicTagPath = useIntegrationSettingsStore(state => state.musicTagPath);
+    const setMusicTagPath = useIntegrationSettingsStore(state => state.setMusicTagPath);
 
     // mpv 不是我们分发的文件，是用户装在自己系统里的可执行文件，所以它没有「下载/导入」，
     // 只有探测结果与一个「指定路径…」。这条沿用 HiFi 设置页已有的那套通道，不另造一份判断。
@@ -96,6 +101,25 @@ const AssetsPage: React.FC = () => {
         const picked = await hifiApi.pickRuntimePath();
         if (picked) await loadMpv();
     }, [hifiApi, loadMpv]);
+
+    // 和上面的组件一样给一个状态点：路径上还有这个文件才算就绪。不探测机器上别的位置。
+    const [musicTagReady, setMusicTagReady] = useState(false);
+    useEffect(() => {
+        let live = true;
+        const read = async () => {
+            const ready = musicTagPath
+                ? (await window.electron?.externalToolStatus(musicTagPath)) === true
+                : false;
+            if (live) setMusicTagReady(ready);
+        };
+        void read();
+        return () => { live = false; };
+    }, [musicTagPath]);
+
+    const pickMusicTag = useCallback(async () => {
+        const picked = await window.electron?.pickExternalTool();
+        if (picked) setMusicTagPath(picked);
+    }, [setMusicTagPath]);
 
     useEffect(() => onComponentDownloadProgress(progress => {
         setDownloads(current => ({ ...current, [progress.id]: { received: progress.received, total: progress.total } }));
@@ -209,6 +233,25 @@ const AssetsPage: React.FC = () => {
                     </Status>
                     <Button variant="quiet" icon={Search} tip={t('assetsPage.mpvDetect')} disabled={mpvBusy} onClick={() => void detectMpv()} />
                     <Button variant="quiet" icon={FolderOpen} tip={t('assetsPage.mpvPick')} onClick={() => void pickMpv()} />
+                </span>
+            </Row>
+            <Row
+                option={O.musicTag}
+                hint={musicTagPath || t('options.musicTagPathUnset')}
+                note={t('options.musicTagPathDesc')}
+            >
+                <span className="flex min-w-0 items-center gap-2">
+                    <Status tone={musicTagReady ? 'ok' : undefined}>
+                        {musicTagReady ? t('assetsPage.status_ready') : t('assetsPage.status_notSet')}
+                    </Status>
+                    <Button variant="quiet" icon={FolderOpen} tip={t('options.musicTagChoose')} onClick={() => { void pickMusicTag(); }}>
+                        {musicTagPath ? t('options.musicTagPick') : t('options.musicTagChoose')}
+                    </Button>
+                    {musicTagPath && (
+                        <Button variant="quiet" onClick={() => setMusicTagPath(null)}>
+                            {t('options.musicTagClear')}
+                        </Button>
+                    )}
                 </span>
             </Row>
             <Row option={O.componentsFolder} hint={snapshot?.modelsRoot ?? '—'}>

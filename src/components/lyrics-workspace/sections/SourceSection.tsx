@@ -33,7 +33,8 @@ import {
 } from '../../../services/lyrics/lyricsCandidateCache';
 import { useLyricsWorkspaceStore } from '../../../stores/useLyricsWorkspaceStore';
 import { Btn, Hint } from '../ui';
-import SidecarIngestDialog from '../SidecarIngestDialog';
+import LyricsRebuildDialog from '../LyricsRebuildDialog';
+import { hasExternalLyricsHint } from '../../../services/lyrics/lyricsRebuild';
 
 // src/components/lyrics-workspace/sections/SourceSection.tsx
 // 「现有歌词」= 流水线第 1 步，一次看两栏：左边是这首歌现在有的歌词（只读，带时间轴），
@@ -1049,7 +1050,7 @@ const SourceSection: React.FC = () => {
                         </Btn>
                         <Btn
                             testId="take-sidecar"
-                            disabled={!songId || busy || !sidecarSong?.localSidecarLyricsContent}
+                            disabled={!songId || busy || !sidecarSong || !hasExternalLyricsHint(sidecarSong)}
                             onClick={() => setSidecarOpen(true)}
                         >
                             <ArrowDownToLine size={13} strokeWidth={1.9} />
@@ -1113,13 +1114,12 @@ const SourceSection: React.FC = () => {
                     </div>
                 </div>
             </div>
-            <SidecarIngestDialog
+            <LyricsRebuildDialog
                 isOpen={sidecarOpen}
-                songId={songId}
-                onClose={() => setSidecarOpen(false)}
-                onApplied={(label) => {
+                songs={sidecarSong ? [sidecarSong] : undefined}
+                onClose={() => {
+                    setSidecarOpen(false);
                     setReloadToken(token => token + 1);
-                    setNote(label);
                 }}
             />
             <Hint>{statusText}</Hint>

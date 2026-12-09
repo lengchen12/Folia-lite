@@ -63,13 +63,8 @@ export const PlaylistsPage: React.FC = () => {
 
     return (
         <>
-            <Group def={BUILTIN} foot={t('options.builtinPlaylistsDesc')}>
-                {builtinPlaylists.map(playlist => row(
-                    playlist,
-                    playlist.isFavorite
-                        ? t('options.playlistFavouriteHint')
-                        : t('options.playlistStarsHint', { count: playlist.builtinStars ?? 0 }),
-                ))}
+            <Group def={BUILTIN}>
+                {builtinPlaylists.map(playlist => row(playlist, t('options.builtinPlaylistCaption')))}
             </Group>
             {ownPlaylists.length > 0 && (
                 <Group def={MINE}>

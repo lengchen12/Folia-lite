@@ -195,6 +195,7 @@ contextBridge.exposeInMainWorld('electron', {
     openExternalUrl: (url) => ipcRenderer.invoke('open-external-url', url),
     // A program the user picked themselves (MusicTag today): pick one path, then open it.
     pickExternalTool: () => ipcRenderer.invoke('external-tool-pick'),
+    externalToolStatus: (target) => ipcRenderer.invoke('external-tool-status', target),
     openExternalTool: (target) => ipcRenderer.invoke('external-tool-open', target),
     getAudioCache: (cacheKey) => ipcRenderer.invoke('get-audio-cache', cacheKey),
     hasAudioCache: (cacheKey) => ipcRenderer.invoke('has-audio-cache', cacheKey),
@@ -224,6 +225,7 @@ contextBridge.exposeInMainWorld('electron', {
     generateYearReview: (payload) => ipcRenderer.invoke('ai-year-review', payload),
     cleanArtistPhotos: (known) => ipcRenderer.invoke('artist-photo-clean', known),
     saveStemArtifact: (data, fileName) => ipcRenderer.invoke('save-stem-artifact', data, fileName),
+    appendLyricsRebuildLog: (entries) => ipcRenderer.invoke('append-lyrics-rebuild-log', entries),
     revealArtifact: (filePath) => ipcRenderer.invoke('reveal-artifact', filePath),
     clearBrowserCache: () => ipcRenderer.invoke('clear-browser-cache'),
     generateTheme: (lyricsText, options) => ipcRenderer.invoke('generate-theme', lyricsText, options),

@@ -21,7 +21,8 @@ export type SettingsSubviewId =
     | 'playlists'
     | 'lyrics'
     | 'app' | 'shortcuts' | 'wallpaper' | 'remote' | 'storage' | 'backup'
-    | 'ai' | 'developer'
+    // 高级组：外部组件（组件页）、AI、开发者。
+    | 'assets' | 'ai' | 'developer'
     | 'integration' | 'mods' | 'visualizer' | 'themePark' | 'scene' | 'lyricFilter' | 'globalLyricOffset';
 
 /** 歌词动画调参台的五页。列成数组是为了让「思索」的设置直达在单测里能核对 section 真实存在。 */

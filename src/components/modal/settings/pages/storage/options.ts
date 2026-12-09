@@ -52,6 +52,7 @@ export const O = {
     userStats: option(USER_DATA, 'userStats', 'options.userStats'),
     userTaste: option(USER_DATA, 'userTaste', 'options.userTaste'),
     rebuildMetadata: option(USER_DATA, 'rebuildMetadata', 'options.rebuildMetadata'),
+    rebuildLyrics: option(USER_DATA, 'rebuildLyrics', 'options.rebuildLyrics'),
     resetAppData: option(USER_DATA, 'resetUserData', 'options.resetAppData'),
     backupExport: option(BACKUP, 'backupExport', 'options.backupExport'),
     backupImport: option(BACKUP, 'backupImport', 'options.backupImport'),

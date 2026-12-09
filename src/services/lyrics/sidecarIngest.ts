@@ -1,4 +1,4 @@
-﻿import type { LocalSong } from '../../types';
+import type { LocalSong } from '../../types';
 import { getLocalSong, saveLocalSong } from '../db';
 import { LyricParserFactory } from '../../utils/lyrics/LyricParserFactory';
 import { deriveLyricsProvenance, granularityOfLyrics, type LyricsGranularity, type LyricsProvenance } from '../../utils/lyrics/lyricsStatus';
@@ -103,6 +103,11 @@ export const applySidecarToLibraryRecord = (
     localLyricsProvenance: 'external',
     lyricsSource: 'local',
     hasManualLyricSelection: true,
+    // The old translation was paired with the old lines; keeping it would hang it on a new text.
+    // Losing it is the cheaper mistake: a translation that does not match is worse than none.
+    hasLocalTranslationLyrics: false,
+    localTranslationLyricsContent: undefined,
+    localTranslationLyricsOrigin: undefined,
 });
 
 export interface SidecarIngestResult {

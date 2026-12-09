@@ -22,6 +22,7 @@ import { formatBytes, useStorageUsage } from './storage/useStorageUsage';
 import { closeSettings } from '../../../../stores/useSettingsModalStore';
 import { Button, Group, Row, Value, useSettingsKitTheme, type SettingsOptionDef } from '../kit';
 import { openLyricExportDialog } from '../../../../stores/useLyricExportDialogStore';
+import LyricsRebuildDialog from '../../../lyrics-workspace/LyricsRebuildDialog';
 import { setStatusMessage } from '../../../../stores/useStatusMessageStore';
 import { useSettingsPage } from './settingsPageContext';
 import FolderWatchGroup from './storage/FolderWatchGroup';
@@ -89,6 +90,7 @@ const StoragePage: React.FC = () => {
     // 重构元数据：重读标签与歌词，只更新已有行，不新建条目、不碰播放历史。
     const [rebuild, setRebuild] = useState<'idle' | 'asking' | 'running'>('idle');
     const [rebuilt, setRebuilt] = useState<number | null>(null);
+    const [rebuildLyricsOpen, setRebuildLyricsOpen] = useState(false);
 
     const readDetailRows = useCallback(async () => {
         try {
@@ -369,6 +371,12 @@ const StoragePage: React.FC = () => {
                         {t('options.rebuildMetadata')}
                     </Button>
                 </Row>
+                {/* 重构歌词：把内嵌 / 外挂里的歌词与时间写回曲库，逐条可预览。 */}
+                <Row option={O.rebuildLyrics} note={t('options.rebuildLyricsShortNote')}>
+                    <Button onClick={() => setRebuildLyricsOpen(true)}>
+                        {t('options.rebuildLyrics')}
+                    </Button>
+                </Row>
                 {/* 危险区：这一颗会连曲库索引、歌单、播放历史一起删。 */}
                 <Row option={O.resetAppData} note={t('options.clearAllNote')}>
                     <Button variant="quiet" onClick={() => setClearingAll('asking')} disabled={clearingAll === 'running'}>
@@ -421,6 +429,11 @@ const StoragePage: React.FC = () => {
                 isDaylight={isDaylight}
                 onConfirm={() => void clearEverything()}
                 onClose={() => setClearingAll('no')}
+            />
+
+            <LyricsRebuildDialog
+                isOpen={rebuildLyricsOpen}
+                onClose={() => setRebuildLyricsOpen(false)}
             />
         </>
     );

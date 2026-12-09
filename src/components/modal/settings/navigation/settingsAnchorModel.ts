@@ -49,8 +49,8 @@ export const SETTINGS_ANCHOR_DEFINITIONS = {
 
     // pages/GeneralPage, and the pinned commands on pages/ShortcutsPage
     languageSettings: { section: 'app' },
-    // pages/GeneralPage: the path of a program the user installed (MusicTag).
-    externalToolsSettings: { section: 'app' },
+    // pages/AssetsPage: the path of a program the user installed (MusicTag), next to mpv.
+    assetsSettings: { section: 'assets' },
     pinnedCommands: { section: 'shortcuts' },
 
     // pages/GeneralPage (start-up and window)

@@ -20,7 +20,6 @@ import OverviewSection from './OverviewSection';
 import IssuesSection from './IssuesSection';
 import ArtistsSection from './ArtistsSection';
 import { Btn, Hint } from './ui';
-import SidecarSyncDialog from './SidecarSyncDialog';
 import { LOCAL_MUSIC_SCAN_PROGRESS_EVENT, LOCAL_MUSIC_UPDATED_EVENT } from '../../services/localMusicService';
 
 // src/components/metadata-workspace/MetadataWorkspacePanel.tsx
@@ -55,7 +54,6 @@ const MetadataWorkspacePanel: React.FC<MetadataWorkspacePanelProps> = ({ isDayli
     const [coverSizes, setCoverSizes] = useState<CoverSizeMap>(() => readCoverSizes());
     const [measuring, setMeasuring] = useState<{ done: number; total: number } | null>(null);
     // 批量「用外挂替换曲库里的歌词」：面板内的覆盖层，不占新的浮层 id。
-    const [sidecarSyncOpen, setSidecarSyncOpen] = useState(false);
 
     // 读一次要扫全库（1687 行 + 重复/异体标注），所以后台触发的重读要满足两件事：落伍的快照不许
     // 覆盖新的（loadSeq），并且不翻「正在读」的加载态（quiet）——否则面板会一直闪。
@@ -136,7 +134,7 @@ const MetadataWorkspacePanel: React.FC<MetadataWorkspacePanelProps> = ({ isDayli
         const target = musicTagPath();
         if (!target) {
             close();
-            openSettings('options', 'app', null, 'externalToolsSettings', 'musicTagPath');
+            openSettings('options', 'assets', null, 'assetsSettings', 'musicTagPath');
             return;
         }
         const opened = await window.electron?.openExternalTool(target);
@@ -195,10 +193,6 @@ const MetadataWorkspacePanel: React.FC<MetadataWorkspacePanelProps> = ({ isDayli
                                         ? t('metadataWorkspace.hydrating', { done: hydrating.done, total: hydrating.total })
                                         : t('metadataWorkspace.countAll', { n: rows.length })}
                             </Hint>
-                            <Btn testId="metadata-sidecar-sync" onClick={() => setSidecarSyncOpen(true)}>
-                                <ArrowDownToLine size={13} />
-                                {t('metadataWorkspace.sidecarSyncEntry')}
-                            </Btn>
                             <Btn testId="metadata-open-music-tag" onClick={() => { void openMusicTag(); }}>
                                 <ExternalLink size={13} />
                                 {t('metadataWorkspace.openMusicTag')}
@@ -225,7 +219,6 @@ const MetadataWorkspacePanel: React.FC<MetadataWorkspacePanelProps> = ({ isDayli
                         )}
                     </div>
                 </SettingsKitThemeContext.Provider>
-                <SidecarSyncDialog isOpen={sidecarSyncOpen} onClose={() => setSidecarSyncOpen(false)} />
             </div>
         </FloatingPanelFrame>
     );

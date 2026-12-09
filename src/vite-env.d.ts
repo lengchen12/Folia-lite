@@ -785,6 +785,8 @@ declare global {
       openExternalUrl: (url: string) => Promise<boolean>;
       /** Opens a file dialog for a program the user installed; null when it is cancelled. */
       pickExternalTool: () => Promise<string | null>;
+      /** Whether that path is still a file; the settings row's status dot reads this. */
+      externalToolStatus: (target: string) => Promise<boolean>;
       /** Runs that program; false when the path is gone or the system refuses. */
       openExternalTool: (target: string) => Promise<boolean>;
       getAudioCache: (cacheKey: string) => Promise<ElectronAudioCacheEntry>;
@@ -863,6 +865,8 @@ declare global {
       cleanArtistPhotos: (known: string[]) => Promise<{ removed: number }>;
       /** 「导出伴奏」：把混好的 WAV 字节写进 userData/artifacts/stems（内容寻址）。 */
       saveStemArtifact: (data: ArrayBuffer, fileName: string) => Promise<{ path: string; bytes: number } | null>;
+      /** 「重构歌词」的批次日志：追加到 userData/artifacts/lyrics-rebuild-log.jsonl。 */
+      appendLyricsRebuildLog?: (entries: unknown[]) => Promise<string | null>;
       /** 在文件管理器中显示一个 artifacts 里的文件；不在 artifacts 里返回 false。 */
       revealArtifact: (filePath: string) => Promise<boolean>;
       clearBrowserCache: () => Promise<{ freedBytes: number; remainingBytes: number }>;

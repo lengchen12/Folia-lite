@@ -934,3 +934,35 @@ QQ 的 `.qrc`、网易云的 `.yrc`、酷狗的 `.krc` 从**导出侧**移除：
 ### 28.5 门禁
 
 `tsc` 0；`lyrics`+`services/lyrics`+`lyrics-workspace`+`i18n`+`stores`+`settings`+`components` 156 文件 / 1685 用例全过；dedicatus 新问题 0（基线 37）；offline 0。
+
+## 二十九、重构歌词：一次扫描，逐条预览，整首替换（2026-12-09）
+
+第 28 节的两个入口是「按外挂」，只解决了「有外挂」的一半；用户真正要的是**一次把内嵌与外挂都看一遍，能预览，再由他决定覆盖哪些**。这一节是那件事的落点，也取代 28.3 里的单曲 / 批量两个旧入口（旧对话框已删）。
+
+### 29.1 判定矩阵（唯一真理源）
+
+`src/services/lyrics/lyricsQuality.ts` 只回答「两份歌词谁更好」，不碰 I/O：
+
+- 粒度四档：`none < plain < line < word`（`TIER_RANK`）；`word` 认的是解析器的 `isWordByWord`，不靠猜。
+- 五个变差项：行数不足当前一半（当前 ≥4 行才算）、带时间的行不足一半、空行超一半、时间往回跳、粒度降级。阈值集中在 `REBUILD_QUALITY_THRESHOLDS`，**线数与时长的比例都是 50%**，本应用产出的逐字稿与外部逐字稿按同一把尺子量（不再按来源豁免）。
+- 结论四档：`direct`（更好或至少不差）/ `decide`（可能变差或两份都像本应用产的逐字稿）/ `same`（规范化后同文）/ `unreadable`（没有可读的内嵌或外挂）。
+
+`src/services/lyrics/lyricsRebuild.ts` 在它之上做扫描：候选**外挂优先、其次内嵌**，读盘失败回落到扫描时写下的镜像；同文改文案算 `same`；`decide` 再按变差项细分。写盘只走 `applySidecarToLibraryRecord`，因此与第 28 节共享同一套字段约定（`localLyricsGranularity` / `localLyricsProvenance` / `upload` 槽位 / 清旧译文）。
+
+### 29.2 入口
+
+- **设置 → 应用数据 → 重构歌词**（`src/components/modal/settings/pages/StoragePage.tsx`）：整库扫描，四组呈现，`direct` 默认勾选，`decide` 必须逐条勾；每条可展开两栏预览（左「库里现在」、右「将要写入」，行号对齐，不同行有底色）；写入完出结果行，并存一份 `data/artifacts/lyrics-rebuild-log.jsonl`（主进程 `append-lyrics-rebuild-log`，路径由主进程定）。
+- **歌词工作台第一步「用外挂覆盖」**（`SourceSection.tsx`）：同一个对话框，只传当前这一首，判定与批量完全一致。
+- 元数据工作台工具条的旧批量入口与两个旧对话框（`SidecarSyncDialog` / `SidecarIngestDialog`）已删除；它们专属的 i18n 键一并清掉。
+
+### 29.3 数据结构与兼容
+
+仍是第 28 节的字段，没有新表、没有迁移：旧库行缺 `localLyricsGranularity` / `localLyricsProvenance` 时按 `deriveLyricsProvenance` 现推（DNA 式读时推导），写入时才补齐。阈值与变差项都在纯函数里，未来调 50% 只改一个常量。
+
+### 29.4 门禁
+
+`tsc` 0；全量 `vitest` 926 文件 / 11564 用例（925 过、1 跳过）；新增 `lyricsQuality` 15 条、`lyricsRebuild` 8 条；dedicatus 新问题 0（基线 37）；offline 0。新增 IPC `append-lyrics-rebuild-log` 已按第一方登记。
+
+### 29.5 还没做
+
+写入完成后的播放角标依赖播放核下一次解析（切歌或重载），没有主动强制刷新；整库扫描是顺序的，一万首约几分钟，暂不做并发。
