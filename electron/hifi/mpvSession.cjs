@@ -52,6 +52,8 @@ const OUTPUT_PHASE = Object.freeze({
 // 此后每个 20 ms 缓冲都落空，听感是持续的呲呲声，mpv 自己不会恢复。跳转本身已经改成不让 mpv 走
 // seek（见 seekTo）；万一换了别的路径还是出现，就把这次会话退到共享输出，别再让用户听雪崩。
 const UNDERRUN_STORM_WINDOW_MS = 1000;
+/** 暂停/落定窗里 under-run 日志的时间限流：窗口内第一条 + 之后每 30 秒一条。 */
+const HELD_DOWN_LOG_INTERVAL_MS = 30_000;
 const UNDERRUN_SUSTAINED_MS = 600;
 const UNDERRUN_QUIET_AFTER_SEEK_MS = 1500;
 // 换歌/重新拿回独占之后，旧流收尾会连着报几条 Under-run；那段时间不算雪崩（2026-11-25 实测 12 轮换歌 6 轮被误判退共享）。
@@ -894,6 +896,8 @@ let endpointVolumePercent = null;
     let pausedResumePhase = OUTPUT_PHASE.NORMAL_PLAYBACK;
     /** SEEK_SETTLING / PAUSED 下的 under-run 计数：只用来限流日志，不参与雪崩判定。 */
     let heldDownUnderruns = 0;
+    /** 上一次写「holding the under-run net down」的时间：同一条日志按时间限流，不按次数。 */
+    let lastHeldDownLogAt = 0;
     /** audio-out-params 从有到无的次数：输出确实断过的证据（计划书 §二 outputParamsLost）。 */
     let outputParamsLost = 0;
 
@@ -908,6 +912,7 @@ let endpointVolumePercent = null;
     const resetUnderrunWindow = () => {
         underrunTimes.length = 0;
         heldDownUnderruns = 0;
+        lastHeldDownLogAt = 0;
     };
 
     /** 阶段恢复目标：过渡阶段自己不能再当恢复目标（失效则回正常播放），其余原样保留。 */
@@ -1115,7 +1120,10 @@ let endpointVolumePercent = null;
             underrunTimes.push(now);
             while (underrunTimes.length > 0 && now - underrunTimes[0] > UNDERRUN_STORM_WINDOW_MS) underrunTimes.shift();
             heldDownUnderruns += 1;
-            if (heldDownUnderruns === 1 || heldDownUnderruns % 5 === 0) {
+            // 暂停/落定期的 under-run 按毫秒级持续到来，「每 5 条记一次」实测一天写 4.3 万行，
+            // 把 folia.log 冲到 8 MB 一轮。改成时间限流：窗口内第一条 + 之后每 30 秒一条。
+            if (heldDownUnderruns === 1 || now - lastHeldDownLogAt >= HELD_DOWN_LOG_INTERVAL_MS) {
+                lastHeldDownLogAt = now;
                 logWarn(`[HiFi] under-run while ${outputPhase} (${line.prefix}: ${sanitizeDetail(line.text)}); holding the under-run net down`);
             }
             return;

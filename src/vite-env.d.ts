@@ -874,6 +874,8 @@ declare global {
       clearBrowserCache: () => Promise<{ freedBytes: number; remainingBytes: number }>;
       /** Truncates the diagnostics log files; the one being written is emptied, not deleted. */
       clearAppLogs: () => Promise<{ files: number; bytes: number }>;
+      /** Fire-and-forget carrier for uncaught renderer failures, so they outlive the window. */
+      reportRendererError?: (entry: { at: number; url: string; text: string }) => void;
       generateTheme: (lyricsText: string, options?: { isPureMusic?: boolean; songTitle?: string }) => Promise<any>;
       /** Word-segments lyric lines with the user's configured model. Resolves to one boundary array per line. */
       segmentLyrics: (lines: string[]) => Promise<string[][]>;

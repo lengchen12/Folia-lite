@@ -195,6 +195,23 @@ export const formatConsoleLog = (list: readonly ConsoleLogEntry[] = entries) => 
 
 let installed = false;
 
+/**
+ * Uncaught failures go to the main process, where they survive the window.
+ *
+ * The packaged build has no DevTools and this buffer lives in memory: a crash that closes the
+ * window takes the only record with it. Errors are the one level worth a disk write - ordinary
+ * lines stay in the buffer, because at production rates they would be a flood, not evidence.
+ * Best-effort by design: an older preload or the web preview has no such channel, and that is
+ * not a reason to lose the line from this session's buffer.
+ */
+const reportUncaughtToDisk = (text: string) => {
+    try {
+        window.electron?.reportRendererError?.({ at: Date.now(), url: window.location.href, text });
+    } catch {
+        // Forwarding is a nicety; the line is still in the buffer for this session.
+    }
+};
+
 /** Call once, as early as possible - anything logged before this is not recorded. */
 export const installConsoleLogCapture = () => {
     if (installed) return;
@@ -211,6 +228,13 @@ export const installConsoleLogCapture = () => {
     // Out of console's reach: an exception nobody caught is printed by the browser itself, not
     // through console, so patching console alone would leave the panel blank for exactly the
     // failure worth reading.
-    window.addEventListener('error', event => push('error', [event.error ?? event.message]));
-    window.addEventListener('unhandledrejection', event => push('error', ['Unhandled rejection:', event.reason]));
+    window.addEventListener('error', event => {
+        const thrown: unknown = event.error ?? event.message;
+        push('error', [thrown]);
+        reportUncaughtToDisk(format(thrown));
+    });
+    window.addEventListener('unhandledrejection', event => {
+        push('error', ['Unhandled rejection:', event.reason]);
+        reportUncaughtToDisk(`Unhandled rejection: ${format(event.reason)}`);
+    });
 };

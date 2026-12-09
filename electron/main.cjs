@@ -91,7 +91,7 @@ const { createAcousticsHost } = require('./acoustics/host.cjs');
 const { steamAudioLibraryPath } = require('./acoustics/phonon.cjs');
 const { createSceneScreenHost } = require('./scenes/screenCapture.cjs');
 const { createDebugHost, runtimeLine } = require('./debug/debugHost.cjs');
-const { createCrashLog, installCrashHandlers } = require('./debug/crashLog.cjs');
+const { createCrashLog, installCrashHandlers, resolveCrashLogDir } = require('./debug/crashLog.cjs');
 const { measureLeftovers, removeDownloadedLeftovers } = require('./analysis/modelPaths.cjs');
 const { resolveLinuxPasswordStore } = require('./linuxPasswordStore.cjs');
 const { resolveLinuxVulkanChoice, logLinuxVulkanChoice } = require('./linuxVulkan.cjs');
@@ -295,8 +295,11 @@ if (!portableMode) {
 
 // 主进程日志同时落盘：绿色版在 <exe>/data/logs/folia.log，安装版在 %APPDATA%\Folia\logs。
 // 追加写、按 8MB 轮转、旧文件改名保留（不删），重启之后旧记录还在。
-const { installFileLog } = require('./logFile.cjs');
-const mainLog = installFileLog(path.join(app.getPath('logs'), 'folia.log'));
+const { installFileLog, createRotatingAppender } = require('./logFile.cjs');
+const mainLog = installFileLog(path.join(app.getPath('logs'), 'folia.log'), {
+  // `error` 单独留一份、留得久：正常日志按周算就够，报错的责任周期长得多。
+  errorFilePath: path.join(app.getPath('logs'), 'app-errors.log'),
+});
 // 打包版的渲染层由本机 HTTP 服务喂；dist 在 resources/app.asar/dist（开发版是仓库 dist/）。
 const localAppServer = createLocalAppServer({
   distDir: path.join(__dirname, '..', 'dist'),
@@ -6425,7 +6428,17 @@ ipcMain.handle('save-stem-artifact', firstParty('save-stem-artifact', async (_ev
   return { path: filePath, bytes: bytes.length };
 }));
 
-// 「重构歌词」的批次日志：只追加到 userData/artifacts/lyrics-rebuild-log.jsonl，路径由主进程定。
+// 「重构歌词」的批次日志：追加到 userData/artifacts/lyrics-rebuild-log.jsonl，路径由主进程定。
+// 它不属于 `logs` 目录（是产物），但同样只增不减，所以按 2 MB 轮转、只留 3 份。
+const rebuildLogAppenders = new Map();
+const appendRebuildLog = (filePath, text) => {
+  let append = rebuildLogAppenders.get(filePath);
+  if (!append) {
+    append = createRotatingAppender(filePath, { maxBytes: 2 * 1024 * 1024, keepRotated: 3 });
+    rebuildLogAppenders.set(filePath, append);
+  }
+  append(text);
+};
 ipcMain.handle('append-lyrics-rebuild-log', firstParty('append-lyrics-rebuild-log', async (_event, entries) => {
   const list = Array.isArray(entries) ? entries : [entries];
   const body = list.map((entry) => JSON.stringify(entry)).join('\n');
@@ -6433,7 +6446,7 @@ ipcMain.handle('append-lyrics-rebuild-log', firstParty('append-lyrics-rebuild-lo
   const directory = path.join(app.getPath('userData'), 'artifacts');
   await fs.promises.mkdir(directory, { recursive: true });
   const filePath = path.join(directory, 'lyrics-rebuild-log.jsonl');
-  await fs.promises.appendFile(filePath, `${body}\n`, 'utf8');
+  appendRebuildLog(filePath, `${body}\n`);
   return filePath;
 }));
 
@@ -6459,8 +6472,50 @@ ipcMain.handle('clear-app-logs', firstParty('clear-app-logs', async () => {
   } catch {
     return { files: 0, bytes: 0 };
   }
+  // 崩溃日志不在这个目录里（见 getStorageUsage 的注释），不清就等于「日志已清空、崩溃记录还在」。
+  try {
+    const crashDirectory = resolveCrashLogDir(app);
+    if (path.resolve(crashDirectory) !== path.resolve(directory)) {
+      for (const name of await fs.promises.readdir(crashDirectory)) {
+        if (!name.startsWith('crash-') || !name.endsWith('.log')) continue;
+        const filePath = path.join(crashDirectory, name);
+        try {
+          const stat = await fs.promises.stat(filePath);
+          await fs.promises.unlink(filePath);
+          bytes += stat.size;
+          files += 1;
+        } catch {
+          // 同一个文件被别的进程占着时跳过，不让一次清扫整体失败。
+        }
+      }
+    }
+  } catch {
+    // 没有崩溃目录是常态，不是错误。
+  }
   return { files, bytes };
 }));
+
+// 渲染层的未捕获异常：生产版没有 DevTools、console 也不落盘，不转发过来就永远没人看得到。
+// 只收 `error`/`unhandledrejection`，并在这里按「同一条文案每分钟一次、全局每分钟 50 条」限流：
+// 一个每帧都抛的渲染 bug 不应该把磁盘写满。
+const rendererErrorWindow = { startedAt: 0, count: 0, seen: new Map() };
+ipcMain.on('report-renderer-error', (event, entry) => {
+  if (!isFirstPartyWindowContents(event.sender)) return;
+  if (!entry || typeof entry !== 'object') return;
+  const text = typeof entry.text === 'string' ? entry.text.slice(0, 4000) : '';
+  if (text === '') return;
+  const now = Date.now();
+  if (now - rendererErrorWindow.startedAt > 60_000) {
+    rendererErrorWindow.startedAt = now;
+    rendererErrorWindow.count = 0;
+    rendererErrorWindow.seen.clear();
+  }
+  if (rendererErrorWindow.seen.has(text) || rendererErrorWindow.count >= 50) return;
+  rendererErrorWindow.seen.set(text, now);
+  rendererErrorWindow.count += 1;
+  const url = typeof entry.url === 'string' ? entry.url.slice(0, 300) : '';
+  console.error('[Renderer]', url, text);
+});
 
 // 「在文件夹中显示」：只认 artifacts 里的文件，不让这条通道变成任意路径的揭示器。
 ipcMain.handle('reveal-artifact', firstParty('reveal-artifact', async (_event, filePath) => {
@@ -6523,10 +6578,18 @@ async function measureDirectoryBytes(directory, budgetMs = 300) {
   return { bytes: total, partial };
 }
 
+const measureCrashLogBytes = () => {
+  try {
+    return measureDirectoryBytes(resolveCrashLogDir(app));
+  } catch {
+    return Promise.resolve({ bytes: 0, partial: false });
+  }
+};
+
 /** 占用总览：五块目录 + 量测耗时。主进程只报数字，怎么显示是设置页的事。 */
 async function getStorageUsage() {
   const startedAt = Date.now();
-  const [legacyCovers, localCovers, audioCache, artifacts, logs, chromiumCache] = await Promise.all([
+  const [legacyCovers, localCovers, audioCache, artifacts, logs, chromiumCache, crashLogs] = await Promise.all([
     measureDirectoryBytes(getCoverCacheDirectory()),
     measureCoverThumbnailBytes(getLocalCoverAssetDirectory(app.getPath('userData'))),
     measureDirectoryBytes(getAudioCacheDirectory()),
@@ -6535,15 +6598,18 @@ async function getStorageUsage() {
     // Chromium keeps its profile in sessionData, which portable mode puts beside userData rather
     // than inside it: measuring userData/Cache found nothing and the page said 0 B.
     measureDirectoryBytes(path.join(app.getPath('sessionData'), 'Cache')),
+    // 崩溃日志写在 exe 旁边（或 userData/logs 回退），和 app.getPath('logs') 通常是两个目录；
+    // 只量后者会让「日志」一栏漏掉崩溃记录，清除按钮也只清一半。
+    measureCrashLogBytes(),
   ]);
   const covers = { bytes: legacyCovers.bytes + localCovers.bytes, partial: legacyCovers.partial || localCovers.partial };
   const usage = {
     covers: covers.bytes,
     audioCache: audioCache.bytes,
     artifacts: artifacts.bytes,
-    logs: logs.bytes,
+    logs: logs.bytes + crashLogs.bytes,
     chromiumCache: chromiumCache.bytes,
-    partial: covers.partial || audioCache.partial || artifacts.partial || logs.partial || chromiumCache.partial,
+    partial: covers.partial || audioCache.partial || artifacts.partial || logs.partial || chromiumCache.partial || crashLogs.partial,
     elapsedMs: Date.now() - startedAt,
   };
   if (usage.partial || usage.elapsedMs > 300) {

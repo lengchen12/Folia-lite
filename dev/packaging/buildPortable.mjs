@@ -38,6 +38,12 @@ const unpacked = path.join(REPO, 'release', 'win-unpacked');
 const pkg = JSON.parse(fs.readFileSync(path.join(REPO, 'package.json'), 'utf8'));
 const zipName = `folia-v${pkg.version}-win-x64.zip`;
 
+// Chromium 的 19.4 MB 许可文本不随包：维护者 2026-12-09 决定按常见开源项目的做法改成链接。
+// 分发时仍保留 Electron 自己的 MIT 许可（resources/ 旁的 LICENSE.electron 不动）。
+const CHROMIUM_LICENSES_FILE = 'LICENSES.chromium.html';
+const CHROMIUM_LICENSES_URL = 'https://chromium.googlesource.com/chromium/src/+/main/LICENSE';
+const ELECTRON_LICENSE_URL = 'https://github.com/electron/electron/blob/main/LICENSE';
+
 const DATA_README = [
     '这个文件夹是 Folia 的「数据根」：曲库索引、评级、歌词草稿、设置、缓存都写在这里。',
     '',
@@ -73,6 +79,12 @@ const UPGRADE_README = [
     '这个 zip 里没有 data 文件夹里的真实数据，只有两个说明文件；',
     '你原来的 data 会原样保留。',
     '',
+    `包里不再带 ${CHROMIUM_LICENSES_FILE}（19 MB 的 Chromium 与第三方许可汇编）。`,
+    'Chromium 的许可见：',
+    `  ${CHROMIUM_LICENSES_URL}`,
+    'Electron（MIT）的许可见：',
+    `  ${ELECTRON_LICENSE_URL}`,
+    '',
     '1. Quit Folia first (tray icon -> Quit, or confirm in Task Manager that Folia.exe is gone).',
     '2. Back up the current application folder (at minimum, the data folder).',
     '3. Extract the new zip to an empty folder, then drag everything inside it into the old',
@@ -81,6 +93,11 @@ const UPGRADE_README = [
     '   never deletes your files.',
     '',
     'The zip carries no real data, only the two readmes under data/.',
+    '',
+    `The bundle no longer ships ${CHROMIUM_LICENSES_FILE}; Chromium's licenses live at`,
+    `  ${CHROMIUM_LICENSES_URL}`,
+    'and Electron\'s MIT license at',
+    `  ${ELECTRON_LICENSE_URL}`,
     '',
 ].join('\n');
 
@@ -98,6 +115,18 @@ function assertUnpacked() {
         fail(`${unpacked} 里没有 resources/app.asar（asar 没打出来？）`);
     }
     return exe;
+}
+
+/**
+ * Drop Chromium's generated license bundle (19.4 MB). The upgrade readme carries the URLs instead;
+ * `verifyRelease` fails if a future build smuggles it back in.
+ */
+function stripBundledLicenses() {
+    const target = path.join(unpacked, CHROMIUM_LICENSES_FILE);
+    if (!fs.existsSync(target)) return;
+    const bytes = fs.statSync(target).size;
+    fs.rmSync(target);
+    console.log(`[pack] stripped ${CHROMIUM_LICENSES_FILE} (${(bytes / 1024 / 1024).toFixed(1)} MB)`);
 }
 
 function writePlaceholders() {
@@ -227,6 +256,7 @@ function main() {
         buildUnpacked();
     }
     const exe = assertUnpacked();
+    stripBundledLicenses();
     writePlaceholders();
 
     const files = collectFiles(unpacked);
@@ -241,6 +271,28 @@ function main() {
     const megabytes = (zipped.length / (1024 * 1024)).toFixed(1);
     console.log(`[pack] ${zipPath}  (${megabytes} MB, exe: ${exe})`);
     console.log(`[pack] ${sumsPath}`);
+
+    // Optional second artifact: .7z with LZMA2. Same tree, ~37% smaller than deflate, and Windows 11
+    // extracts it from Explorer without extra tools. GitHub web upload chokes on 160 MB files, 100 MB
+    // usually goes through; the API upload path is still preferred for big files.
+    if (process.argv.includes('--sevenzip')) {
+        const sevenZipPath = path.join(outDir, `folia-v${pkg.version}-win-x64.7z`);
+        fs.rmSync(sevenZipPath, { force: true });
+        const sevenZipBinary = process.env.SEVEN_ZIP || '7z';
+        const result = spawnSync(sevenZipBinary, ['a', '-t7z', '-mx=9', '-mmt=on', sevenZipPath, '.'], {
+            cwd: unpacked,
+            encoding: 'utf8',
+        });
+        if (result.error || result.status !== 0) {
+            console.error(result.stdout ?? '');
+            console.error(result.stderr ?? '');
+            fail(`7z 失败（${sevenZipBinary}）：安装 7-Zip 并把 7z 放进 PATH，或用 SEVEN_ZIP 指定路径`);
+        }
+        const packed = fs.readFileSync(sevenZipPath);
+        const sevenDigest = crypto.createHash('sha256').update(packed).digest('hex');
+        fs.writeFileSync(`${sevenZipPath}.sha256`, `${sevenDigest}  ${path.basename(sevenZipPath)}\n`, 'utf8');
+        console.log(`[pack] ${sevenZipPath}  (${(packed.length / 1024 / 1024).toFixed(1)} MB)`);
+    }
     console.log('[pack] 下一步：node dev/packaging/verifyRelease.mjs');
 }
 

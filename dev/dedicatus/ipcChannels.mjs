@@ -26,6 +26,7 @@ export const IPC_CHANNELS = {
     'clear-cover-thumbnails': { level: 'first-party', why: '只清封面缩略图，.bin 原图是唯一副本不能删（firstParty）' },
     'clear-browser-cache': { level: 'first-party', why: '清空 Chromium 的 Cache / Code Cache / GPU 缓存（firstParty，不含曲库与本地存储）' },
     'clear-app-logs': { level: 'first-party', why: '截断诊断日志目录里的文件（firstParty，只清应用自己的日志）' },
+    'report-renderer-error': { level: 'first-party', why: '渲染层未捕获异常落盘（firstParty，主进程按条限流）' },
     'debug-get-rendered-fonts': { level: 'first-party', why: '现状：有来源校验' },
     'debug-get-state': { level: 'first-party', why: '调试状态，含本机日志路径（宿主注入的来源校验）' },
     'debug-main-lines-ready': { level: 'first-party', why: '订阅主进程日志，日志里可能有敏感内容（宿主注入的来源校验，不可信来源静默忽略）' },

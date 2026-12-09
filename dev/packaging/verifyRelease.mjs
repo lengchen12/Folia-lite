@@ -103,6 +103,11 @@ if (bundledModelEntries.length > 0) {
     problem(`安装包带了 resources/models/ 下的文件：${bundledModelEntries.slice(0, 3).join(', ')}（权重应只放 data/components/models）`);
 }
 
+// 3c. Chromium 的 19.4 MB 许可汇编不随包（2026-12-09：改为在 README-upgrade 里给链接）。
+if (names.includes('LICENSES.chromium.html')) {
+    problem('包里不应再带 LICENSES.chromium.html（已改为链接，见 README-upgrade.txt）');
+}
+
 // 4. 可选：真的跑一次
 async function smoke() {
     const extractTo = path.resolve(smokeDir || path.join(REPO, '.tmp', 'release-smoke'));

@@ -88,6 +88,8 @@ contextBridge.exposeInMainWorld('electron', {
     debugOpenLogs: (which) => ipcRenderer.invoke('debug-open-logs', which),
     // Batched by the caller - one message per line would cost more than the logging it records.
     debugWriteRuntimeLines: (lines) => ipcRenderer.send('debug-runtime-lines', lines),
+    // Uncaught renderer failures, so they outlive the window that raised them. Fire-and-forget.
+    reportRendererError: (entry) => ipcRenderer.send('report-renderer-error', entry),
     // The main process's console lines, for the log panel: what was said so far, then each burst.
     onDebugMainLines: (callback) => {
         // After a reload the window is still listed from its last page, and a burst sent to it can

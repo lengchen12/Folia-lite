@@ -111,6 +111,13 @@ Folia\                      ← 用户解压到这里
   `npm run models` 把权重下载到 `data/components/models`，`extraResources` 不拷任何 `.bin`。
 - **Windows 壁纸 helper** `folia-wallpaper-helper.exe` 随包（`build:wallpaper-helper` 真编译后放 `resources/`）；
 - **不带** `build/mnn`；Linux 的 `windowtolayer` 与 Linux 壁纸模式已按 M1-02 决定移除。
+- **不带** `LICENSES.chromium.html`（19.4 MB 的 Chromium 与第三方许可汇编）：2026-12-09 起改为在
+  `README-upgrade.txt` 里给链接（Chromium 的 `LICENSE`、Electron 的 MIT `LICENSE`）；Electron 自己的
+  `LICENSE.electron` 仍随包。`buildPortable.mjs` 在打包后删掉该文件，`verify:release` 会拦回潮。
+- **7z 备选产物**（2026-12-09）：`node dev/packaging/buildPortable.mjs --sevenzip` 会在 zip 之外再压一份
+  `folia-v<版本>-win-x64.7z`（同一棵树、LZMA2 `-mx=9`，158.6 MB → 99.8 MB）并附 `.sha256`。构建机需要
+  7-Zip 的 `7z` 在 PATH 上（或用 `SEVEN_ZIP` 指向 `7z.exe`）；Windows 11 资源管理器能直接解 7z。给 GitHub
+  上传时优先用它：网页上传 150 MB 以上经常断，99.8 MB 明显稳。
 
 ## 模型与壁纸（M1-02 决定，2026-11-15；2026-11-18 两个都随包；2026-11-27 起改为不随包）
 

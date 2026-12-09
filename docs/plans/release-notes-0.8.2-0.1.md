@@ -11,6 +11,9 @@
   地址显示为 https://github.com/lengchen12/Folia-lite（与上游 `chthollyphile/folia-major` 并列）。
 - 内置权重：`beat_this-wgsl.bin` 41,102,271 B（sha256 `6365AE5B…8A967`）、`htdemucs-wgsl.bin`
   91,838,176 B（sha256 `27D5331A…37D8D1`），测试包已随 `data/` 提供。
+- **许可文本改为链接**：安装包不再带 `LICENSES.chromium.html`（19.4 MB 的 Chromium 与第三方许可汇编），
+  `README-upgrade.txt` 给出 Chromium `LICENSE` 与 Electron MIT 许可的地址；Electron 自己的
+  `LICENSE.electron` 仍随包。zip 因此从 160.8 MB 降到 158.6 MB。
 
 ## 怎么装
 
@@ -20,3 +23,10 @@
 ## 门禁
 
 `typecheck` 0；`dedicatus` 新问题 0（基线 37）；`check-offline` 出网 0；`lint` 新问题 0。
+
+## 附件与上传
+
+- olia-v0.8.2-0.1-win-x64.zip（158.6 MB）与 olia-v0.8.2-0.1-win-x64.7z（99.8 MB）内容相同，
+  都是「解压即用、zip 根就是应用根」；.sha256 各一份。Windows 11 资源管理器可直接解 7z。
+- GitHub 网页上传 158.6 MB 容易超时；用 gh release upload 或 curl -X POST 调 API 更稳。2026-12-09
+  这次 release 就是这么传上去的（含 zip 与 7z）。
