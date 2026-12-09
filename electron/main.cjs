@@ -2897,7 +2897,10 @@ function getDownloadedModelsDirectory() {
 }
 
 function getBundledModelsDirectory() {
-  return path.join(app.isPackaged ? process.resourcesPath : path.join(__dirname, '..'), 'models');
+  // 权重只有一个落点：<数据根>/components/models。开发版由 `npm run models` 下载到仓库
+  // data/components/models；打包版从 exe 旁的 data 读。没有 resources/models 这一层兼容目录
+  // （2026-12-09：本 fork 还没有用户，不需要迁就老安装包）。
+  return app.isPackaged ? null : path.join(__dirname, '..', 'data', 'components', 'models');
 }
 
 function getAudioCacheDirectory() {

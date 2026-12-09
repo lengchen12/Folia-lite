@@ -96,10 +96,12 @@ for (const forbidden of ['data/config.json', 'data/session', 'data/ai-usage.json
 }
 
 // 3b. 权重不进包：契约要求模型与权重一律落在 <数据根>/components/models，由用户在组件页按需下载
-//     （M3-22 起 beat_this 与 htdemucs 都不随包）。resources/models 只该留一份说明。
-const modelWeights = names.filter(name => name.startsWith('resources/models/') && name.endsWith('.bin'));
-if (modelWeights.length > 0) problem(`安装包带了模型权重：${modelWeights.slice(0, 3).join(', ')}（应改为按需下载到 data/components/models）`);
-if (!names.includes('resources/models/README.txt')) note('提示：resources/models/README.txt 不在包里（可选）');
+//     （M3-22 起 beat_this 与 htdemucs 都不随包）。2026-12-09 起也没有 resources/models 这一层兼容目录：
+//     本 fork 还没有用户，不需要迁就老安装包；包里只留 data/components/models/README.txt 占位。
+const bundledModelEntries = names.filter(name => name.startsWith('resources/models/'));
+if (bundledModelEntries.length > 0) {
+    problem(`安装包带了 resources/models/ 下的文件：${bundledModelEntries.slice(0, 3).join(', ')}（权重应只放 data/components/models）`);
+}
 
 // 4. 可选：真的跑一次
 async function smoke() {

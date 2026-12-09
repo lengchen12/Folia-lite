@@ -45,7 +45,7 @@ export const knownModels = (models) => new Map(models.flatMap((model) => {
     return names.map((name) => [name, model]);
 }));
 
-/** `beat_this` for `models/beat_this-wgsl.bin`, `align_en` for `models/align-en`. */
+/** `beat_this` for `data/components/models/beat_this-wgsl.bin`, `align_en` for `data/components/models/align-en`. */
 export const modelKey = (model) => (model.kind === 'directory' ? model.name : model.file.replace(/-wgsl\.bin$/, ''));
 
 /** The models `only` names, in manifest order, refused when a name is unknown or repeated. */

@@ -4,7 +4,7 @@ import { useTranslation } from 'react-i18next';
 import { PRIMARY_MODIFIER_LABEL } from '../../../../utils/platform';
 import { HELP_KEY_SECTIONS, type HelpChord } from '../../helpContent';
 import { HELP_PROBLEMS } from '../../helpProblems';
-import { Button, CopyButton, Group, Keys, Row, Value, type SettingsGroupDef } from '../kit';
+import { Button, CopyButton, Group, Keys, Row, type SettingsGroupDef } from '../kit';
 import { openOutsideLink } from '../../../../utils/system/outsideLink';
 import { TUTORIAL_CHAPTERS, type TutorialChapterId } from '../../../../utils/help/tutorialContent';
 import TutorialReader from '../help/TutorialReader';
@@ -12,7 +12,7 @@ import TutorialReader from '../help/TutorialReader';
 // src/components/modal/settings/pages/HelpPage.tsx
 // The 帮助 page: every key this build answers to, grouped by where you press it; the problems the
 // fork can actually answer, unfolded where they are read; and the version with the two project
-// links — this one, still without a home, and the upstream it was forked from. It is not a settings
+// links — this fork's own GitHub repo, and the upstream it was forked from. It is not a settings
 // category, so it is not in pages/index.ts and the search does not list it; the settings window
 // mounts it itself and hands it the click counter behind the cat.
 //
@@ -21,11 +21,14 @@ import TutorialReader from '../help/TutorialReader';
 
 const UPSTREAM_URL = 'https://github.com/chthollyphile/folia-major';
 const UPSTREAM_NAME = 'chthollyphile/folia-major';
+const PROJECT_URL = 'https://github.com/lengchen12/Folia-lite';
+const PROJECT_NAME = 'lengchen12/Folia-lite';
+// 发布包的版本行只写版本号；分支与提交哈希是给开发版看的，别让用户拿 dev/380023ad1 当版本。
 const VERSION_INFO = [
     `folia-lite v${__APP_VERSION__}`,
-    __DOCKER_STACK_VERSION__ ? `Stack ${__DOCKER_STACK_VERSION__}` : '',
-    __GIT_BRANCH__,
-    __COMMIT_HASH__,
+    import.meta.env.DEV ? __DOCKER_STACK_VERSION__ ? `Stack ${__DOCKER_STACK_VERSION__}` : '' : '',
+    import.meta.env.DEV ? __GIT_BRANCH__ : '',
+    import.meta.env.DEV ? __COMMIT_HASH__ : '',
 ].filter(Boolean).join(' · ');
 
 const PROBLEMS: SettingsGroupDef = { id: 'helpProblems', titleKey: 'help.troubleshooting' };
@@ -123,7 +126,10 @@ const HelpPage: React.FC<HelpPageProps> = ({ onProjectLabelClick }) => {
                 </Row>
                 <Row sub notice={t('help.basedOnUpstream')} />
                 <Row label={t('help.thisProject')}>
-                    <Value>{t('help.projectLinkPending')}</Value>
+                    <Button variant="quiet" onClick={() => void openOutsideLink(PROJECT_URL)}>
+                        {PROJECT_NAME}
+                        <ExternalLink size={12} />
+                    </Button>
                 </Row>
                 <Row
                     label={(
@@ -131,7 +137,7 @@ const HelpPage: React.FC<HelpPageProps> = ({ onProjectLabelClick }) => {
                         <button type="button" onClick={onProjectLabelClick} className="cursor-default">{t('help.upstreamProject')}</button>
                     )}
                 >
-                    <Button variant="quiet" onClick={() => openOutsideLink(UPSTREAM_URL)}>
+                    <Button variant="quiet" onClick={() => void openOutsideLink(UPSTREAM_URL)}>
                         {UPSTREAM_NAME}
                         <ExternalLink size={12} />
                     </Button>

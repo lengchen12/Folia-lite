@@ -8,15 +8,15 @@ import {
 } from './modelFiles.mjs';
 
 // build/fetchModels.mjs
-// Puts the model weights in the repo's models/ - where a dev checkout reads them - and refuses to hand
-// over a copy it cannot vouch for. Run by hand (`node build/fetchModels.mjs`) and by `npm run models`
-// (the packaging build).
+// Puts the model weights in data/components/models - the one place both a dev checkout and the
+// portable build read them from - and refuses to hand over a copy it cannot vouch for. Run by hand
+// (`node build/fetchModels.mjs`) and by `npm run models` (the packaging build).
 //
 // WHICH files, WHERE from, and what they should hash to all live in shared/modelManifest.json. There
 // is one description of a model in this project, because two would eventually disagree and the way
 // they'd tell us is a beat grid that is confidently wrong.
 //
-// The weights are NOT in git. A copy already in models/ whose files match the manifest is used as it
+// The weights are NOT in git. A copy already in data/components/models whose files match the manifest is used as it
 // is, so a build machine that has them needs no network.
 //
 // Two shapes, see build/modelFiles.mjs:
@@ -24,13 +24,14 @@ import {
 //   mirrors; `npm run models` fetches exactly these.
 // - directory: the forced-alignment models (a Kaldi model directory of six files, upstream as one
 //   .tar.bz2 per language). They are NOT packaged - the user brings them - so a plain `npm run models`
-//   never downloads them; `npm run models:align` does, into models/align-en and models/align-zh,
+//   never downloads them; `npm run models:align` does, into data/components/models/align-en and
+//   data/components/models/align-zh,
 //   which is how a checkout runs the aligner.
 //
 // The hash is the point of this script, not the download; the manifest's own comment says why.
 
 const HERE = dirname(fileURLToPath(import.meta.url));
-const MODELS = join(HERE, '..', 'models');
+const MODELS = join(HERE, '..', 'data', 'components', 'models');
 const manifest = JSON.parse(readFileSync(join(HERE, '..', 'shared', 'modelManifest.json'), 'utf8'));
 
 /** Every model, both shapes, in manifest order. */
@@ -121,7 +122,7 @@ const installFileModel = async (model, outputDir) => {
 
 /**
  * Downloads one language's aligner archive, unpacks it, checks every file the manifest lists, and
- * puts the directory in models/ under the name the app reads (`align-en`, `align-zh`).
+ * puts the directory in data/components/models under the name the app reads (`align-en`, `align-zh`).
  *
  * Upstream ships a `.tar.bz2` per language and no per-file route, so the archive is the unit of
  * download and the files are the unit of verification. `tar` with bzip2 support comes with Windows
@@ -129,8 +130,8 @@ const installFileModel = async (model, outputDir) => {
  */
 const installDirectoryModel = async (model, outputDir) => {
     const target = join(outputDir, model.dir);
-    // rm -rf below is only ever allowed on exactly models/<dir> - a manifest typo must not reach the
-    // checkout's models/ itself or a path outside it.
+    // rm -rf below is only ever allowed on exactly data/components/models/<dir> - a manifest typo must not reach the
+    // checkout's data/components/models itself or a path outside it.
     if (!model.dir || target === outputDir || !target.startsWith(outputDir + sep)) {
         throw new Error(`[models] refusing to replace "${target}": not a directory inside ${outputDir}`);
     }
@@ -219,7 +220,7 @@ const onlyFromArgv = (argv) => {
     return names.length > 0 ? names : null;
 };
 
-// Run directly (`node build/fetchModels.mjs [--only <name>]`): into the repo's models/.
+// Run directly (`node build/fetchModels.mjs [--only <name>]`): into data/components/models.
 if (process.argv[1] && fileURLToPath(import.meta.url) === process.argv[1]) {
     await prepareBundledModels({ only: onlyFromArgv(process.argv.slice(2)) });
 }

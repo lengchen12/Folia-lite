@@ -104,10 +104,11 @@ Folia\                      ← 用户解压到这里
 
 - 渲染产物 `dist/`、主进程 `electron/`、`shared/`、`package.json`；
 - 图标与托盘图；
-- **两个模型权重不再随包**（`beat_this-wgsl.bin` 41 MB + `htdemucs-wgsl.bin` 92 MB，2026-11-27 M3-22 A6 起）：
-  安装包里只剩 `models/README.txt`，说明怎么自备；构建前 `npm run models` 仍会把权重拉进仓库 `models/`
-  （开发机用），但 `extraResources` 不再拷它们。读取顺序是 `<data>/components/models` →
-  `resources/models`（兼容老版本安装）→ 开发期仓库 `models/`。
+- **两个模型权重不随包**（`beat_this-wgsl.bin` 41 MB + `htdemucs-wgsl.bin` 92 MB，2026-11-27 M3-22 A6 起）：
+  安装机与开发机都只从 `<data>/components/models` 读权重（`<data>` 见文末「数据根」；开发版 2026-12-09 起
+  也从仓库 `data/components/models` 读，不再放仓库根 `models/`）。包里只留一个
+  `data/components/models/README.txt` 占位。读取顺序只有 `<data>/components/models` 一处；
+  `npm run models` 把权重下载到 `data/components/models`，`extraResources` 不拷任何 `.bin`。
 - **Windows 壁纸 helper** `folia-wallpaper-helper.exe` 随包（`build:wallpaper-helper` 真编译后放 `resources/`）；
 - **不带** `build/mnn`；Linux 的 `windowtolayer` 与 Linux 壁纸模式已按 M1-02 决定移除。
 
@@ -120,10 +121,10 @@ Folia\                      ← 用户解压到这里
 | `beat_this-wgsl.bin` | 41,102,271 | automix 拍点、Beat FX / 智能动感模式 | **不随包**，用户自备（下载/导入/自行放入） |
 | `htdemucs-wgsl.bin` | 91,838,176 | 人声/伴奏分离（K 歌、伴奏轨、表现模式） | **不随包**，同上 |
 
-`models/README.txt` 随包，写清两个模型怎么获取、字节数与 sha256。开发版把权重放仓库根目录 `models/`
-（`npm run models` 拉）；绿色版里没权重时，界面会标「未就绪」而不是崩：`beat_this` 缺失退化 automix
-拍点与 Beat FX，`htdemucs` 缺失只影响 K 歌/伴奏分离；播放、歌词与可视化不受影响。老版本安装包里的
-`resources/models/` 仍被优先读，升级不会让已装权重的用户突然缺功能。
+`data/components/models/README.txt` 随包（构建时生成），写清两个模型怎么获取、字节数与 sha256。开发版与
+绿色版读同一处 `data/components/models`（`npm run models` 下载到这里）；没权重时界面标「未就绪」而不是
+崩：`beat_this` 缺失退化 automix 拍点与 Beat FX，`htdemucs` 缺失只影响 K 歌/伴奏分离；播放、歌词与可视化
+不受影响。**没有 `resources/models` 兼容层**（2026-12-09）：本 fork 尚无用户，不必迁就老安装包。
 
 壁纸：Windows helper 构建并随包；Linux `windowtolayer`、`packaging/linux/` 与 Linux 壁纸分支删除；macOS
 用 koffi 沉层，不涉及二进制。构建步骤里先跑 `npm run build:wallpaper-helper`（Windows 需要 Rust 工具链），
@@ -170,3 +171,16 @@ Folia\                      ← 用户解压到这里
   `%APPDATA%/Folia-dev` 也会并进来；合并只补缺、不覆盖，`data/config.json` 已存在就跳过。
 - 这就是「把开发版 `data/` 粘进打包版」能直接用的原因：两边数据的 origin（`http://localhost:3000`）与目录
   形状完全一致。
+
+## 版本号（2026-12-09 起）
+
+`package.json` 的 `version` 是 `A.B.C-N` 两段式：
+
+- **`A.B.C` 是上游 folia-major 的 release 版本号**，本项目追平到哪个上游 release，就写哪个号；
+- **`-N` 是本项目自己的版本号**：追平上游后的第 N 次发布。例：`0.8.2-0.1` = 追平上游 0.8.2 后的第一个本地发布。
+- 发布号变化规则：`A` 用于「追平上游的大更新」；`B` 用于「追平上游的功能批次」；`C` 用于「修复错误」。
+  本地 `-N` 只在本项目重新出包时递增，不跟着上游走。
+
+每次出包只改这三处：`package.json` 的 `version`、`package-lock.json` 顶部的 `version` 与
+`packages[""].version`、`docs/release-notes-<版本>.md`。`__APP_VERSION__` 由 vite 定义从 `package.json`
+读；设置页的版本行只在开发版追加分支与提交哈希，发布包只显示版本号。

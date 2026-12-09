@@ -16,8 +16,9 @@ const componentsRoot = (userData) => path.join(userData, 'components');
 const componentsModelsDir = (userData) => path.join(componentsRoot(userData), 'models');
 
 /**
- * The directories the analysis side searches, in order: the user's components, then whatever the
- * installer still ships (old installs keep their 133 MB there), then a dev checkout's models/.
+ * The directories the analysis side searches, in order: the user's components, then a dev
+ * checkout's data/components/models. Nothing else - the installer no longer ships any models, and
+ * there is no resources/models fallback to keep (2026-12-09).
  */
 const modelsDirs = ({ userData, bundledModelsDir }) => [
     componentsModelsDir(userData),

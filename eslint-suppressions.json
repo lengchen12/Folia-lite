@@ -1372,11 +1372,6 @@
       "count": 1
     }
   },
-  "src/components/modal/settings/pages/HelpPage.tsx": {
-    "@typescript-eslint/no-misused-promises": {
-      "count": 1
-    }
-  },
   "src/components/modal/settings/pages/graphics/GpuPreferenceRow.tsx": {
     "@typescript-eslint/use-unknown-in-catch-callback-variable": {
       "count": 1

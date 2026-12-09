@@ -11,13 +11,14 @@ const { checkFile, checkDirectory } = require('./verify.cjs');
 // 这里也读它——用户自备、应用下载、构建期打包三者核对的是同一组字节数与 sha256，不会出现
 // 「下载器认为完好、加载器认为坏」这种各说各话。
 //
-// 读取顺序（§二.3 的拍板）：<userData>/components/models → resources/models（老用户兼容）→ 开发期 models/。
-// 只有前两者会出现在状态里；开发期目录由 main.cjs 的 getBundledModelsDirectory 折算成第二项。
+// 读取顺序（2026-12-09 起）：<userData>/components/models → 开发期仓库 data/components/models。
+// 打包版不再有 resources/models 这一层（本 fork 尚无用户，不必兼容老安装包）；开发期目录由
+// main.cjs 的 getBundledModelsDirectory 折算成第二项。
 
 /** 应用会用到、且可以用户自备的模型（manifest 的 name）。顺序即组件页顺序。 */
 const COMPONENT_MODEL_NAMES = ['beat_this', 'htdemucs', 'align_en', 'align_zh', 'asr_sensevoice', 'asr_qwen3'];
 
-/** 随包模型：老用户升上来时仍在 resources/models 里，读得到就标 bundled，让人知道可以不动它。 */
+/** 开发期目录里的权重在状态里标 bundled（打包版没有随包权重，source 只可能是 components）。 */
 const BUNDLED_MODEL_NAMES = ['beat_this', 'htdemucs'];
 
 const MANIFEST_CANDIDATES = (appRoot, resourcesPath) => [
