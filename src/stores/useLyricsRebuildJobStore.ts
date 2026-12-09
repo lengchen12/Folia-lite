@@ -48,17 +48,22 @@ export const useLyricsRebuildJobStore = create<LyricsRebuildJobState>()((set, ge
     start: async (rows) => {
         if (get().running || rows.length === 0) return;
         set({ running: true, finished: false, done: 0, total: rows.length, written: 0, failed: 0 });
-        const outcome = await applyLyricsRebuild(rows, {
-            onProgress: (done, total) => set({ done, total }),
-        });
-        set({
-            running: false,
-            finished: true,
-            done: rows.length,
-            total: rows.length,
-            written: outcome.written,
-            failed: outcome.failed,
-        });
+        let outcome: Awaited<ReturnType<typeof applyLyricsRebuild>> = { written: 0, failed: 0, errors: [] };
+        try {
+            outcome = await applyLyricsRebuild(rows, {
+                onProgress: (done, total) => set({ done, total }),
+            });
+        } finally {
+            // 即使写入器意外抛出（它内部逐条 try，理论上只剩编程错误），也不能让面板永远停在「正在写入」。
+            set({
+                running: false,
+                finished: true,
+                done: rows.length,
+                total: rows.length,
+                written: outcome.written,
+                failed: outcome.failed,
+            });
+        }
         await appendLog(rows);
     },
 

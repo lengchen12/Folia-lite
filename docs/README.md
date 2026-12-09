@@ -43,7 +43,8 @@
 | [plans/release-readiness.md](plans/release-readiness.md) | 发布就绪评估：距离可发布差什么、开发版 `data` 为什么粘不进打包版（origin 隔离）、覆盖升级的三个伤数据点与修复方案（2026-12-04） | 现行 |
 | [plans/release-contract.md](plans/release-contract.md) | 发布与升级契约：四条不变量（一个数据根/origin/模组目录/覆盖不碰 data）、P0 任务表、R 系列代码规则、六道自动门与人工冒烟清单（2026-12-04 起稿，2026-12-05 全部落地，见 §10） | 现行 |
 | [plans/release-audit-2026-12-08.md](plans/release-audit-2026-12-08.md) | 发布前审计：12-05..12-08 的 38 个提交、修前 3 红/修后 0 红的门禁原始数字、重打的包与冒烟，以及仍未解决的七条（年度盘点帮助页与 e2e、产品名、签名、版本号、UTC 边界、hifi lint 例外） | 现行 |
-| [plans/release-notes-0.1.0.md](plans/release-notes-0.1.0.md) | 0.1.0 发布说明：装机/数据位置、未签名 exe 的 SmartScreen 处理与 SHA-256 校验、覆盖升级、已知限制（无自动更新、无 mpv、北京时间年界） | 现行 |
+| [plans/release-notes-0.1.0.md](plans/release-notes-0.1.0.md) | 0.1.0 发布说明：装机/数据位置、未签名 exe 的 SmartScreen 处理与 SHA-256 校验、覆盖升级、已知限制（无自动更新、无 mpv、北京时间年界） | 历史 |
+| [plans/release-notes-0.8.2.md](plans/release-notes-0.8.2.md) | 0.8.2 发布说明：0.1.0 以来的歌词重构、曲目档案与「匹配旧歌曲」、探索墙与年度盘点、版本号与上游 0.8.2 的关系、已知限制 | 现行 |
 | [component-tests.md](component-tests.md) | Playwright 组件回归：组件 218/218；`test/ui` 93 过 + 5 隔离 | 现行 |
 | [client-logging.md](client-logging.md) | 日志规范（`[模块名]` 前缀、脱敏） | 现行 |
 | [chore/known-non-bug-issues.md](chore/known-non-bug-issues.md) | 已知的非 bug 现象（不要当缺陷修） | 现行 |

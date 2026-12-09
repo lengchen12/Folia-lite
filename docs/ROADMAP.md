@@ -1,5 +1,11 @@
 # 路线图
 
+> 2026-12-09 傍晚（一百零九次重排，`dev` = 本轮，发版到 `main`）：**0.8.2 发布：审计今日 14 笔兄弟提交、修两处小 bug，版本号追平上游。**
+>
+> 用户定版 `0.8.2`（追平上游所有值得取的 commit；上游 `2ac1f6262 release: v0.8.2` 已在 `800` 笔左右，本地 `upstream` 远端仍在）。审计范围是今天（12-09）的提交：`09cb9b237`（未入库文案）、`8c6c8253c`（封面 ≥500）、`7d0ddefcf`（逐字盖逐字不谎称变粗）、`b16bc9c4e`（扫描快路径 + 并发 + 写后刷角标）、`f4c5fc6ec`（预览按需、优先档退休）、`0855b7a6f`（重构歌词改浮层）、`e3784492a`/`e3db9317e`（探索墙五键与玻璃条）、`b22e20eac`（年度盘点去标题行/计数器）、`cfdb2dcd5`（菜单测量）、`755ae1756`/`a92c282b6`/`2b94a1a1c` 等。发现并修两处：①`test/ui/yearReview.spec.ts` 仍在找已删除的 `[data-year-review-counter]`（两处），改为等 `[data-year-review-page-key]` 并以 `[data-year-review-dot]` 计页数；②`useLyricsRebuildJobStore.applyLyricsRebuild` 的 `running` 没有 `finally`，写入意外抛出后面板永远卡在「正在写入」。版本：`package.json`/`package-lock.json` 0.1.0→0.8.2；新增 [`docs/plans/release-notes-0.8.2.md`](plans/release-notes-0.8.2.md)。门禁：`tsc` 0；全量 930 文件 / 11,589 过 / 22 跳过；`dedicatus` 新问题 0（基线 37）；`--lint` 新问题 0；`check-offline` 出网 0。打包：`buildPortable` 重出 `release/folia-v0.8.2-win-x64.zip`，`verifyRelease`/`verify:data-compat` 另跑。
+>
+> 未取的上游候选记在发布说明「上游对照」：`6b198e747`（逐词边界合并）、`a93743711`+`adf11bc3c`（调音量解除静音）、`5a1143f50`（文件夹句柄重选）、`119c42381`（设置默认值）——都属可移植的纯本地改动，但不在本轮版本范围内。
+
 > 2026-12-09 下午（一百零八次重排，`dev` = 本轮）：**应用数据页按「能不能重建」重排成三张卡：缓存、用户数据、维护。**
 >
 > 用户四问（产物目录是什么 / 歌词缓存还有用吗 / 日志要清理入口 / 彻底区分缓存与用户数据）的回答落成代码：①**产物目录**是 `<userData>/artifacts` 里按内容寻址的封面原图、解析后的歌词稿与分离音轨，被 `song.localCoverAssetId/localLyricsAssetId/localStemsAssetId` 引用——可从音频与库里数据重建，属缓存，但不能整份清空（歌曲行直接引用 id），所以保留「只有大小、没有清除按钮」，孤儿回收紧跟其下，文案如实说明；②**歌词缓存**行删掉：`lyric_*` 只属于在线歌词源（`collectOnlineLyrics` 导出时读它），纯离线后没有写入方，永远 0 B；「批量导出歌词」移到用户数据卡（导出的是用户产物，`data-ponder-lyric-export-settings-entry` 跟着搬过去，Ponder 提示仍找得到）；③**日志**加清理入口：主进程 `clear-app-logs` 把 `app.getPath('logs')` 下的文件逐个截断（Windows 上正在写的 `folia.log` 只能截不能删），preload 暴露 `clearAppLogs`，IPC 登记表补 `clear-app-logs`；④**维护**成为第三张卡：`rebuildMetadata` / `rebuildLyrics` / `matchOldSongs` 从「用户数据」挪出，缓存卡与用户数据卡各加一条 `foot` 说明（「删掉不会有任何损失」/「删掉就是删了，先导出备份」）。顺带修正「清除全部应用缓存」的说明——它清的是可重建的缓存表与影子频谱，封面文件、产物目录与日志各有入口，不跟着一起删。

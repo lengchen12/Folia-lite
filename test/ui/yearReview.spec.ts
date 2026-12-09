@@ -98,9 +98,9 @@ test('the year review generates from a year of listening and turns to the letter
     await expect(start).toBeVisible({ timeout: 10_000 });
     await start.click();
 
-    const counter = panel.locator('[data-year-review-counter]');
-    await expect(counter).toBeVisible({ timeout: 30_000 });
-    const total = Number((await counter.innerText()).split('/')[1]?.trim() ?? '0');
+    // 页计数器随标题一起去掉了；页数改从底部的圆点读（8/9 那行字已经不在，圆点仍在）。
+    await expect(panel.locator('[data-year-review-page-key]')).toHaveCount(1, { timeout: 30_000 });
+    const total = await panel.locator('[data-year-review-dot]').count();
     expect(total).toBeGreaterThanOrEqual(3);
 
     const next = panel.locator('[data-year-review-next]');
@@ -119,5 +119,5 @@ test('the year review generates from a year of listening and turns to the letter
     await page.keyboard.press('Escape');
     await expect(panel).toBeHidden({ timeout: 10_000 });
     await openReview(page);
-    await expect(page.getByTestId('year-review-panel').locator('[data-year-review-counter]')).toBeVisible({ timeout: 10_000 });
+    await expect(page.getByTestId('year-review-panel').locator('[data-year-review-page-key]')).toHaveCount(1, { timeout: 10_000 });
 });
