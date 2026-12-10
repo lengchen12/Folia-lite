@@ -4,6 +4,8 @@ import type { LyricProviderSource } from './utils/lyrics/lyricSources';
 import type { MediaId, OnlineProviderId, ProviderCatalogRef } from './types/onlineMusic';
 import type { PlaybackSourceRef } from './types/playback';
 import type { LocalSongPlayStats } from './types/localHistory';
+import type { LocalSongAvailabilityFlags } from './types/localAvailability';
+export type { LocalSongAvailability } from './types/localAvailability';
 import type { LocalSongAudioFormat, LocalSongImportedMetadata, LocalSongOnlineMetadata, LocalSongReference, LocalSongTitleOrigin } from './types/localLibrary';
 import type { LocalCoverSourceKind } from './types/localCover';
 import type { LocalLyricFileFormat } from './utils/lyrics/localLyricFormatOrder';
@@ -1401,7 +1403,8 @@ export type ActiveLocalLyricsSource = 'local' | 'embedded' | 'online';
 // file the user uploaded from the panel. Records written before this field existed have none.
 export type LocalLyricsOrigin = 'sidecar' | 'upload';
 
-export interface LocalSong extends LocalSongPlayStats {
+
+export interface LocalSong extends LocalSongPlayStats, LocalSongAvailabilityFlags {
   id: string; // UUID for local file
   fileName: string;
   filePath: string; // File path for reference
@@ -1417,6 +1420,7 @@ export interface LocalSong extends LocalSongPlayStats {
   /** 文件标签里的流派（ID3 TCON / Vorbis GENRE），一首可以有多条；老记录没有这个字段。 */
   genres?: string[];
   addedAt: number; // timestamp
+
 
   // Canonical metadata and retained source snapshots
   title: string;

@@ -18,6 +18,7 @@ import {
     removeSongsFromLocalPlaylist,
 } from './localPlaylistService';
 import { recordRatingChange } from './taste/affinityStore';
+import { getStoredBoolean, setStoredBoolean } from '../stores/storagePrimitives';
 import { getStoredJson, setStoredJson } from '../stores/storagePrimitives';
 
 /** 评级变了就广播一次：列表与面板上的心靠它同步（收藏也是五颗心里的一档，沿用老事件名）。 */
@@ -158,6 +159,17 @@ export const rateSong = async (rawSongId: string, rating: SongRating | null): Pr
     notifySongRatingChanged();
 };
 
+/** 归一是一次性迁移：跑完一次就够了，不该每次启动都全库读一遍。 */
+const RATING_NORMALIZED_STORAGE_KEY = 'song_rating_normalized_v1';
+
+export type NormalizeSongRatingsOptions = {
+    /**
+     * 启动时那次迁移：成功过一次就记标记，下次启动直接返回。
+     * 不带它的是「运行期补净」（例如收藏快照刷新时清理写失败留下的重复项），每次都要真扫。
+     */
+    once?: boolean;
+};
+
 /**
  * 启动时归一：同一首歌在多个货架里时只留最高的一档。
  *
@@ -165,7 +177,10 @@ export const rateSong = async (rawSongId: string, rating: SongRating | null): Pr
  * 库里会有「一首歌在 2 心也在 5 心」这种状态。这里从弱到强扫，弱档里已经属于更强档的 id 摘掉。
  * 返回被改动过的歌单数量，方便调用方决定要不要刷新界面。
  */
-export const normalizeSongRatings = async (): Promise<number> => {
+export const normalizeSongRatings = async (options: NormalizeSongRatingsOptions = {}): Promise<number> => {
+    const once = options.once === true;
+    if (once && getStoredBoolean(RATING_NORMALIZED_STORAGE_KEY, false)) return 0;
+
     const playlists = await getLocalPlaylists();
     const shelves = ratingShelfPlaylists(playlists);
     if (shelves.length === 0) return 0;
@@ -193,6 +208,9 @@ export const normalizeSongRatings = async (): Promise<number> => {
     if (changed > 0) {
         notifySongRatingChanged();
     }
+
+    // 成功后记下「已归一」：下次启动不再全库读；中途抛错则不记，下次还会再试一遍。
+    if (once) setStoredBoolean(RATING_NORMALIZED_STORAGE_KEY, true);
 
     return changed;
 };

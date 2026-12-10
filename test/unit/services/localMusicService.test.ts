@@ -13,7 +13,10 @@ import {
     extractMetadataFromFilename,
     getAudioFromFile,
     getAudioFromLocalSong,
+    hideSongsByIds,
     importFolder,
+    listHiddenSongIds,
+    unhideSongsByIds,
     LocalFolderUnavailableError,
     resyncAllFolders,
     resyncFolder,
@@ -907,6 +910,117 @@ describe('localMusicService', () => {
         expect(removeCachedCover).toHaveBeenCalledWith('cover_local_song-1');
     });
 
+    it('removing a song for real clears its play history along with the row', async () => {
+        vi.mocked(getLocalSongs).mockResolvedValue([createSong({ id: 'song-purge' })]);
+        const { appDatabase } = await import('@/services/appDatabase');
+        await appDatabase.play_events.put({
+            id: 'event-purge', songId: 'song-purge', startedAt: 1, endedAt: 2, heardMs: 1,
+            durationMs: 1, completed: 1, endReason: 'ended', seekCount: 0, day: 19_000,
+        } as never);
+        await appDatabase.play_daily.put({
+            id: '19000:song-purge', day: 19_000, songId: 'song-purge', plays: 1,
+            completed: 1, skipped: 0, heardMs: 1, legacy: 0,
+        } as never);
+        await appDatabase.song_affinity.put({ songId: 'song-purge' } as never);
+        await appDatabase.local_library_assignments.put({ songId: 'song-purge' } as never);
+
+        await deleteSongsByIds(['song-purge']);
+
+        expect(await appDatabase.play_events.where('songId').equals('song-purge').count()).toBe(0);
+        expect(await appDatabase.play_daily.where('songId').equals('song-purge').count()).toBe(0);
+        expect(await appDatabase.song_affinity.get('song-purge')).toBeUndefined();
+        expect(await appDatabase.local_library_assignments.get('song-purge')).toBeUndefined();
+    });
+
+    describe('hiding a song keeps the row, its references, and its file', () => {
+        const missingFile = () => {
+            const handle = new FakeFileHandle('Track 01.mp3');
+            (handle as unknown as { getFile: () => Promise<File>; }).getFile =
+                () => Promise.reject(new DOMException('The file is gone', 'NotFoundError'));
+            return handle as unknown as FileSystemFileHandle;
+        };
+        const writtenRows = () => vi.mocked(saveLocalSongs).mock.calls.at(-1)?.[0] as LocalSong[];
+
+        it('marks the row hidden and keeps everything that points at it', async () => {
+            vi.mocked(getLocalSongs).mockResolvedValue([createSong({ id: 'song-hidden' })]);
+            const { appDatabase } = await import('@/services/appDatabase');
+            await appDatabase.play_events.put({
+                id: 'event-hidden', songId: 'song-hidden', startedAt: 1, endedAt: 2, heardMs: 1,
+                durationMs: 1, completed: 1, endReason: 'ended', seekCount: 0, day: 19_000,
+            } as never);
+            await appDatabase.song_affinity.put({ songId: 'song-hidden' } as never);
+            await appDatabase.local_library_assignments.put({ songId: 'song-hidden' } as never);
+
+            expect(await hideSongsByIds(['song-hidden', 'song-hidden'])).toBe(1);
+
+            expect(saveLocalSongs).toHaveBeenCalledWith([
+                expect.objectContaining({ id: 'song-hidden', availability: 'missing', hiddenByUser: true }),
+            ]);
+            expect(deleteLocalSongs).not.toHaveBeenCalled();
+            expect(deleteLocalSong).not.toHaveBeenCalled();
+            expect(await appDatabase.play_events.where('songId').equals('song-hidden').count()).toBe(1);
+            expect(await appDatabase.song_affinity.get('song-hidden')).toBeDefined();
+            expect(await appDatabase.local_library_assignments.get('song-hidden')).toBeDefined();
+        });
+
+        it('ignores ids that are unknown or already missing', async () => {
+            vi.mocked(getLocalSongs).mockResolvedValue([
+                createSong({ id: 'song-missing', availability: 'missing' }),
+            ]);
+
+            expect(await hideSongsByIds(['song-missing', 'song-unknown'])).toBe(0);
+            expect(saveLocalSongs).not.toHaveBeenCalled();
+        });
+
+        it('lists only the rows the listener hid', async () => {
+            vi.mocked(getLocalSongs).mockResolvedValue([
+                createSong({ id: 'song-listener-hidden', availability: 'missing', hiddenByUser: true }),
+                createSong({ id: 'song-scanner-missing', availability: 'missing' }),
+                createSong({ id: 'song-visible' }),
+            ]);
+
+            expect(await listHiddenSongIds()).toEqual(['song-listener-hidden']);
+        });
+
+        it('restores a hidden song whose file is still there', async () => {
+            vi.mocked(getLocalSongs).mockResolvedValue([createSong({
+                id: 'song-back',
+                availability: 'missing',
+                hiddenByUser: true,
+                missingDetectedAt: 500,
+                fileHandle: new FakeFileHandle('Track 01.mp3') as unknown as FileSystemFileHandle,
+            })]);
+
+            expect(await unhideSongsByIds(['song-back'])).toEqual({ restored: 1, missing: 0 });
+            expect(writtenRows()[0]?.availability).toBeUndefined();
+            expect(writtenRows()[0]?.missingDetectedAt).toBeUndefined();
+            expect(writtenRows()[0]?.hiddenByUser).toBeUndefined();
+        });
+
+        it('honours the unhide but leaves a song whose file is gone missing for the scanner', async () => {
+            vi.mocked(getLocalSongs).mockResolvedValue([createSong({
+                id: 'song-gone',
+                availability: 'missing',
+                hiddenByUser: true,
+                missingDetectedAt: 500,
+                fileHandle: missingFile(),
+            })]);
+
+            expect(await unhideSongsByIds(['song-gone'])).toEqual({ restored: 0, missing: 1 });
+            expect(writtenRows()[0]).toEqual(expect.objectContaining({ availability: 'missing' }));
+            expect(writtenRows()[0]?.hiddenByUser).toBeUndefined();
+        });
+
+        it('leaves rows the scanner marked missing alone', async () => {
+            vi.mocked(getLocalSongs).mockResolvedValue([
+                createSong({ id: 'song-scanner', availability: 'missing' }),
+            ]);
+
+            expect(await unhideSongsByIds(['song-scanner'])).toEqual({ restored: 0, missing: 0 });
+            expect(saveLocalSongs).not.toHaveBeenCalled();
+        });
+    });
+
     it('removes an imported root even when it contains no music', async () => {
         vi.mocked(getLocalSongs).mockResolvedValue([]);
 
@@ -995,6 +1109,30 @@ describe('localMusicService', () => {
             expect((error as Error).message).toBe(message?.text);
         });
 
+        it('marks a file that disappeared as missing, keeping its row and its playlists', async () => {
+            const { songs } = await importOnce(twoDiscs());
+            const gone = songs.find(song => song.filePath.includes('Track 02'))!;
+            await createLocalPlaylist('Still here', [gone]);
+
+            // Disc 2 is gone this time round; Disc 1 is untouched.
+            setRootHandle(new FakeDirectoryHandle('Music', [
+                new FakeDirectoryHandle('Disc 1', [new FakeFileHandle('Track 01.mp3')], 'library-root:disc-1'),
+            ], 'library-root'));
+
+            await resyncFolder('Music');
+
+            // The row is not deleted; it is only taken out of the visible library.
+            expect(deleteLocalSong).not.toHaveBeenCalled();
+            const savedRows = vi.mocked(saveLocalSongs).mock.calls
+                .flatMap(call => call[0] as LocalSong[])
+                .filter(song => song.id === gone.id);
+            expect(savedRows.some(row => row.availability === 'missing')).toBe(true);
+            expect(savedRows.every(row => row.title === gone.title)).toBe(true);
+            // The playlist keeps the member, so putting the file back brings the song back in place.
+            const playlist = (await getLocalPlaylists()).find(item => item.name === 'Still here');
+            expect(playlist?.songIds).toContain(gone.id);
+        });
+
         it('stays quiet when the caller asked not to announce (the auto scan), and still throws', async () => {
             await importOnce(twoDiscs());
             setRootHandle(unreadable(twoDiscs()));
@@ -1046,7 +1184,11 @@ describe('localMusicService', () => {
 
             const result = await resyncFolder('Music');
 
-            expect(vi.mocked(deleteLocalSong).mock.calls.map(call => call[0])).toEqual([sibling.id]);
+            expect(deleteLocalSong).not.toHaveBeenCalled();
+            const savedRows = vi.mocked(saveLocalSongs).mock.calls
+                .flatMap(call => call[0] as LocalSong[])
+                .filter(song => song.id === sibling.id);
+            expect(savedRows.some(row => row.availability === 'missing')).toBe(true);
             expect(result?.map(song => song.filePath)).toEqual(['Music/Disc 2/Track 02.mp3']);
         });
 
@@ -1064,7 +1206,10 @@ describe('localMusicService', () => {
 
             await resyncFolder('Music');
 
-            expect(vi.mocked(deleteLocalSong).mock.calls.map(call => call[0])).toEqual([inDisc10.id]);
+            expect(deleteLocalSong).not.toHaveBeenCalled();
+            const savedRows = vi.mocked(saveLocalSongs).mock.calls
+                .flatMap(call => call[0] as LocalSong[]);
+            expect(savedRows.some(row => row.id === inDisc10.id && row.availability === 'missing')).toBe(true);
         });
 
         it('does not delete when a readable root yields no file at all while the library has songs for it', async () => {
@@ -1089,27 +1234,12 @@ describe('localMusicService', () => {
 
             await resyncFolder('Music');
 
-            expect(vi.mocked(deleteLocalSong).mock.calls.map(call => call[0]).sort()).toEqual(songs.map(song => song.id).sort());
-        });
-
-        it('still deletes the song of a file that is really gone, and drops it from the playlists', async () => {
-            const { songs } = await importOnce(twoDiscs());
-            const gone = songs.find(song => song.filePath === 'Music/Disc 2/Track 02.mp3') as LocalSong;
-            // 歌单里有这一行：删歌时那一行也该跟着没了。
-            const playlist = await createLocalPlaylist('Mixed', songs);
-            setRootHandle(new FakeDirectoryHandle('Music', [
-                new FakeDirectoryHandle('Disc 1', [new FakeFileHandle('Track 01.mp3')], 'library-root:disc-1'),
-                new FakeDirectoryHandle('Disc 2', [], 'library-root:disc-2'),
-            ], 'library-root'));
-
-            const result = await resyncFolder('Music');
-
-            expect(vi.mocked(deleteLocalSong).mock.calls.map(call => call[0])).toEqual([gone.id]);
-            const savedPlaylist = (await getLocalPlaylists()).find(entry => entry.id === playlist.id);
-            expect(savedPlaylist?.songIds).not.toContain(gone.id);
-            expect(savedPlaylist?.songIds).toHaveLength(songs.length - 1);
-            expect(result?.map(song => song.filePath)).toEqual(['Music/Disc 1/Track 01.mp3']);
-            expect(saveLocalLibrarySnapshot).toHaveBeenCalledTimes(1);
+            expect(deleteLocalSong).not.toHaveBeenCalled();
+            const savedRows = vi.mocked(saveLocalSongs).mock.calls
+                .flatMap(call => call[0] as LocalSong[]);
+            for (const song of songs) {
+                expect(savedRows.some(row => row.id === song.id && row.availability === 'missing')).toBe(true);
+            }
         });
 
         it('rescans the other folders when one of them is unreadable, then reports that one', async () => {

@@ -105,6 +105,13 @@ export const createLocalDirectoryActions = (port: LibraryDirectoryBatchPort): Li
                 await port.refreshLibrary();
             });
         },
+        hide: (context, options) => {
+            if (context.trackIds.length === 0) return Promise.resolve(fail('unsupported'));
+            return run({ action: 'hide' }, async () => {
+                await port.hideSongsByIds(context.trackIds);
+                await port.refreshLibrary();
+            }, options);
+        },
         remove: (context, options) => {
             if (context.trackIds.length === 0) return Promise.resolve(fail('unsupported'));
             return run({ action: 'remove' }, async () => {

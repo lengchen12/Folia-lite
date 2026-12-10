@@ -2,6 +2,10 @@ import { getDirHandles } from './db';
 import { LOCAL_MUSIC_UPDATED_EVENT, LocalFolderUnavailableError, resyncFolder } from './localMusicService';
 import { summarizeLocalLibraryChanges } from '../utils/localLibraryWatchRecords';
 import { useLocalLibrarySettingsStore } from '../stores/useLocalLibrarySettingsStore';
+import { usePlaybackStore } from '../stores/usePlaybackStore';
+import { useSettingsModalStore } from '../stores/useSettingsModalStore';
+import { PlayerState } from '../types';
+import { scheduleStartupCatchUpScan as scheduleCatchUpScan } from './startupCatchUpScan';
 import type { FileSystemObserverConstructor, FileSystemObserverLike, LocalLibraryAutoScanRootState, LocalLibraryAutoScanState, LocalLibraryChangeRecordLike } from '../types/localLibraryWatch';
 
 // src/services/localLibraryAutoScan.ts
@@ -104,10 +108,41 @@ let scanRunning = false;
 /** Whether the launch scan has run: the first attach catches up on what changed while we were closed. */
 let startupScanDone = false;
 
+// 启动补扫不跟着首次 attach 立刻跑：它会遍历整张库（遍历 + 索引全部歌词/封面），
+// 和库加载、书墙首帧抢主线程，是「进应用后几十秒卡」的一半来源。
+// 改成：首屏稳定后 60 s 起，等页面空闲、且没在播放、没停在设置页时再扫，最多等 10 分钟。
+// 运行期 watcher 捕获的变更不受影响，仍然立即 queueScans。
+let cancelStartupCatchUpScan: (() => void) | null = null;
+
+const startupScanIsQuiet = (): boolean => {
+    if (usePlaybackStore.getState().playerState === PlayerState.PLAYING) return false;
+    if (useSettingsModalStore.getState().settingsModalState.isOpen) return false;
+    return true;
+};
+
+const clearStartupScanTimer = (): void => {
+    cancelStartupCatchUpScan?.();
+    cancelStartupCatchUpScan = null;
+};
+
+const scheduleStartupCatchUpScan = (rootFolderNames: readonly string[]): void => {
+    if (rootFolderNames.length === 0) return;
+    clearStartupScanTimer();
+    cancelStartupCatchUpScan = scheduleCatchUpScan({
+        isQuiet: startupScanIsQuiet,
+        run: () => {
+            // 队列被 stop 之后，已经排队的空闲回调也不许再开扫。
+            if (startCount === 0) return;
+            queueScans(rootFolderNames);
+        },
+    });
+};
+
 /** Runs the queued rescans one at a time, coalescing repeat requests for the same root. */
 /** Queues an incremental rescan for each root; a root already waiting for one is not queued twice. */
 const queueScans = (rootFolderNames: readonly string[]): void => {
     if (rootFolderNames.length === 0) return;
+    if (startCount === 0) return;
     for (const rootFolderName of rootFolderNames) pendingScanRoots.add(rootFolderName);
     void drainScanQueue();
 };
@@ -367,7 +402,7 @@ const runRefresh = async (): Promise<void> => {
         // was closed. Without this the line under the toggle stays "not scanned yet" for ever.
         if (!startupScanDone) {
             startupScanDone = true;
-            queueScans(roots.filter(root => root.watching).map(root => root.rootFolderName));
+            scheduleStartupCatchUpScan(roots.filter(root => root.watching).map(root => root.rootFolderName));
         }
     } catch (error) {
         console.error('[LocalLibraryWatch] Failed to refresh the watched roots:', error);
@@ -456,6 +491,9 @@ export const stopLocalLibraryAutoScan = (): void => {
     }
 
     pendingScanRoots.clear();
+    clearStartupScanTimer();
+    // 下次真正 start 时重新走一次「首屏后补扫」。
+    startupScanDone = false;
     detachAllWatches();
     patchState({ roots: [], attaching: false });
 };

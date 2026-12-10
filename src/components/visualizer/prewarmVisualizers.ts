@@ -7,8 +7,8 @@ import { VISUALIZER_REGISTRY, getVisualizerRegistryEntry, type VisualizerRegistr
 // - 声明了 `prewarmWhenIdle` 的其他样式：首屏出来后再等一会儿，页面空闲时调，第一次切过去时就不用现准备。
 // 都在主窗口里，各调一次。
 
-/** 首屏出来后先等这么久再找空闲：启动时的加载、首屏的布局和图片解码先做完。 */
-const IDLE_DELAY_MS = 2500;
+/** 首屏出来后先等这么久再找空闲：启动时的库加载、封面解码、启动补扫都在前 30 s 里排队，别撞上。 */
+const IDLE_DELAY_MS = 15_000;
 /** 一直不空闲时最多再等这么久，到点照样调。 */
 const IDLE_TIMEOUT_MS = 10_000;
 

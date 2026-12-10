@@ -1,5 +1,5 @@
 import React, { useMemo } from 'react';
-import { Check, ChevronDown, ChevronLeft, ChevronRight, CircleDot, ListPlus, Minus, Play, Plus, RefreshCw, Trash2, Undo2, X } from 'lucide-react';
+import { Check, ChevronDown, ChevronLeft, ChevronRight, CircleDot, EyeOff, ListPlus, Minus, Play, Plus, RefreshCw, Trash2, Undo2, X } from 'lucide-react';
 import { List, type RowComponentProps } from 'react-window';
 import { AnimatePresence, motion } from 'framer-motion';
 import { useTranslation } from 'react-i18next';
@@ -27,6 +27,7 @@ const ACTION_ICONS: Record<BravaisDirectoryActionId, React.ComponentType<{ 'aria
     play: Play,
     enqueue: ListPlus,
     'create-playlist': Plus,
+    hide: EyeOff,
     remove: Trash2,
     clear: X,
 };

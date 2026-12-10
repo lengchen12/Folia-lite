@@ -316,6 +316,8 @@
 }
 
 .bravais-form-input input:focus { border-bottom-color: var(--text-accent, currentColor); }
+.bravais-form-acknowledge { display: flex; align-items: flex-start; gap: 8px; color: var(--bravais-seam-ink-soft); font-size: 12px; line-height: 1.6; cursor: pointer; }
+.bravais-form-acknowledge input { margin: 1px 0 0; accent-color: #ef4444; }
 .bravais-form-buttons { display: flex; flex-wrap: wrap; gap: 6px; }
 .bravais-chrome-button.is-danger.is-primary { background: color-mix(in srgb, #ef4444 26%, transparent); }
 

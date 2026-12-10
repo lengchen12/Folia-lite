@@ -152,6 +152,7 @@ export const useBravaisDirectoryPanel = (input: BravaisDirectoryPanelInput) => {
                 submit: t(isRoot ? 'home.gridFolderRemoveRoot' : 'home.gridFolderRemoveSelected'),
                 cancel,
             },
+            acknowledge: { label: t('home.gridFolderRemoveAcknowledge') },
             onSubmit: value => void submitForm(value),
             onCancel: cancelForm,
         };
@@ -211,6 +212,9 @@ export const useBravaisDirectoryPanel = (input: BravaisDirectoryPanelInput) => {
                 { id: 'play' as const, label: t('playlist.playFilteredTracks', { count: trackCount }), disabled: !canRunDirectoryBatchAction(capabilities, 'play'), run: () => void runAction('play') },
                 { id: 'enqueue' as const, label: t('playlist.addFilteredTracksToQueue', { count: trackCount }), disabled: !canRunDirectoryBatchAction(capabilities, 'enqueue'), run: () => void runAction('enqueue') },
                 { id: 'create-playlist' as const, label: t('localMusic.createPlaylist'), disabled: !canRunDirectoryBatchAction(capabilities, 'create-playlist'), run: () => openForm({ id: 'create-playlist' }) },
+                ...(actions.includes('hide')
+                    ? [{ id: 'hide' as const, label: t('home.gridBatchHide'), disabled: !canRunDirectoryBatchAction(capabilities, 'hide'), run: () => void runAction('hide') }]
+                    : []),
                 ...(actions.includes('remove')
                     ? [{ id: 'remove' as const, label: t('home.gridFolderRemoveSelected'), danger: true, disabled: !canRunDirectoryBatchAction(capabilities, 'remove'), run: () => openForm({ id: 'remove' }) }]
                     : []),

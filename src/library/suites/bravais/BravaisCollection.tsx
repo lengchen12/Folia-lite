@@ -164,6 +164,10 @@ const BravaisCollection: React.FC<LibraryCollectionSurfaceProps> = ({
     const unresolvedRows = collection.source === 'local' && collection.type === 'playlist' && !collection.isVirtual
         ? collection.unresolved ?? NO_UNRESOLVED_ROWS
         : NO_UNRESOLVED_ROWS;
+    // 被隐藏的成员：不出行，只在 meta 尾巴上说一句「另有 N 首已隐藏」。
+    const hiddenTrackCount = collection.source === 'local' && collection.type === 'playlist' && !collection.isVirtual
+        ? collection.hiddenTrackCount ?? 0
+        : 0;
     const orderDraft = useBravaisPlaylistOrderStore(state => (playlistId ? state.orders[playlistId] : undefined));
     const trackByKey = useMemo(() => {
         const map = new Map<string, SongResult>();
@@ -347,11 +351,17 @@ const BravaisCollection: React.FC<LibraryCollectionSurfaceProps> = ({
             crumb: displayTitle,
             // 过滤中显示「匹配 / 总数」（书脊上也是它）。
             // M3-09：一首都没解析出来、只剩未找到条目时，说「N 条未找到」而不是「0 首」。
-            meta: countMeta.kind === 'match'
-                ? countMeta.label
-                : (countMeta.kind === 'unresolved'
-                    ? t('localMusic.playlistUnresolvedCount', { count: countMeta.count })
-                    : t('libraryBravais.trackCount', { count: countMeta.count })),
+            meta: hiddenTrackCount > 0
+                ? `${countMeta.kind === 'match'
+                    ? countMeta.label
+                    : (countMeta.kind === 'unresolved'
+                        ? t('localMusic.playlistUnresolvedCount', { count: countMeta.count })
+                        : t('libraryBravais.trackCount', { count: countMeta.count }))} · ${t('libraryBravais.hiddenMembers', { count: hiddenTrackCount })}`
+                : (countMeta.kind === 'match'
+                    ? countMeta.label
+                    : (countMeta.kind === 'unresolved'
+                        ? t('localMusic.playlistUnresolvedCount', { count: countMeta.count })
+                        : t('libraryBravais.trackCount', { count: countMeta.count }))),
             onPlayScope: declaresScope && scopeEnabled ? callbacks.onPlayScope : undefined,
             onEnqueueScope: declaresEnqueueScope && scopeEnabled ? callbacks.onEnqueueScope : undefined,
             filter: seamFilter,
@@ -359,7 +369,7 @@ const BravaisCollection: React.FC<LibraryCollectionSurfaceProps> = ({
             album: seamAlbum,
             artistSongs: seamArtistSongs,
         };
-    }, [seamAlbum, seamArtistSongs, allItems.length, callbacks, declaresEnqueueScope, declaresScope, displayTitle, matchLabel, scopeEnabled, seamCollection, seamFilter, t, unresolvedRows.length, view.isFilterActive]);
+    }, [seamAlbum, seamArtistSongs, allItems.length, callbacks, declaresEnqueueScope, declaresScope, displayTitle, matchLabel, scopeEnabled, seamCollection, seamFilter, t, unresolvedRows.length, view.isFilterActive, hiddenTrackCount]);
 
     const layer = useMemo<BravaisLayer>(() => ({
         key: sessionKey,

@@ -15,6 +15,16 @@ const find = (id: string): Row => {
 
 const evidence = vi.fn(async (_songId: string, _previous: number | null, _next: number | null) => ({ ok: true as const }));
 
+/** 一次性标记读写的假存储：服务测试跑在 node 环境，没有 window.localStorage。 */
+const storedFlags = vi.hoisted(() => new Map<string, string>());
+
+vi.mock('../../../src/stores/storagePrimitives', () => ({
+    getStoredBoolean: (key: string, fallback: boolean) => (storedFlags.has(key) ? storedFlags.get(key) === 'true' : fallback),
+    setStoredBoolean: (key: string, value: boolean) => {
+        storedFlags.set(key, String(value));
+    },
+}));
+
 /** 让某一次写入失败：用来验证「加失败不动旧的、清理失败不丢评级」。 */
 const failure = vi.hoisted(() => ({ add: null as Error | null, remove: null as Error | null }));
 
@@ -91,6 +101,8 @@ beforeEach(() => {
     evidence.mockClear();
     failure.add = null;
     failure.remove = null;
+    // 归一现在带一次性标记：每条测试都要从「没归一过」开始。
+    storedFlags.clear();
 });
 
 describe('ratingOfPlaylist also reads the hearts in a name', () => {
@@ -205,6 +217,32 @@ describe('normalizeSongRatings', () => {
     it('does nothing when every song is on exactly one shelf', async () => {
         store.playlists[3].songIds = ['song'];
         expect(await normalizeSongRatings()).toBe(0);
+    });
+
+    it('runs the startup migration once and then stops reading the library', async () => {
+        store.playlists[0].songIds = ['song'];
+        store.playlists[4].songIds = ['song'];
+
+        expect(await normalizeSongRatings({ once: true })).toBe(1);
+        expect(storedFlags.get('song_rating_normalized_v1')).toBe('true');
+
+        // 再放回一份脏数据；标记在，就不该再动它，也不该再读全库。
+        store.playlists[0].songIds = ['song'];
+        store.playlists[4].songIds = ['song'];
+        expect(await normalizeSongRatings({ once: true })).toBe(0);
+        expect(store.playlists[4].songIds).toEqual(['song']);
+    });
+
+    it('the runtime repair pass still runs after the startup migration', async () => {
+        store.playlists[0].songIds = ['song'];
+        store.playlists[4].songIds = ['song'];
+        expect(await normalizeSongRatings({ once: true })).toBe(1);
+
+        // 运行期补净（收藏快照刷新那条路）不带 once：写失败留下的重复项还要能清掉。
+        store.playlists[0].songIds = ['song'];
+        store.playlists[4].songIds = ['song'];
+        expect(await normalizeSongRatings()).toBe(1);
+        expect(store.playlists[4].songIds).toEqual([]);
     });
 });
 

@@ -222,6 +222,7 @@ export const STORAGE_KEYS = [
     'web:queue_add_behavior',
     'web:shuffle_queue_size',
     'web:song_rating_last_v1',
+    'web:song_rating_normalized_v1',
     'web:startup_queue_mode',
     'web:auto_play_generated_queue',
     'web:queue_palette_keep_open',

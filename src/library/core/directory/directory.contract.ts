@@ -46,13 +46,15 @@ export interface LibraryDirectoryNode {
 export type LibraryDirectorySelectionType = 'folders' | 'albums' | 'artists';
 
 /**
- * 批量动作 id。隐藏不是批量动作（见 directoryVisibility 的产品语义）。
+ * 批量动作 id。注意区分两种「隐藏」：目录条目的隐藏（隐藏歌单 / 条目，见 directoryVisibility）
+ * 不是批量动作；这里的 `hide` 是**歌曲**的隐藏——行还在、歌单成员还在，只是不再出现在曲库里。
  * play / enqueue / create-playlist 每个批量 section 都有；其余只有本地文件夹有。
  */
 export type LibraryDirectoryBatchActionId =
     | 'play'
     | 'enqueue'
     | 'create-playlist'
+    | 'hide'
     | 'remove'
     | 'rescan-root'
     | 'remove-root'
@@ -94,6 +96,11 @@ export interface LibraryDirectoryBatchController {
     play(context: LibraryDirectoryBatchContext): Promise<LibraryMutationResult>;
     enqueue(context: LibraryDirectoryBatchContext): Promise<LibraryMutationResult>;
     createPlaylist(name: string, context: LibraryDirectoryBatchContext): Promise<LibraryMutationResult>;
+    /**
+     * 隐藏：歌不再出现在曲库里，但行、歌单成员、评分、播放历史全部保留（A 层）。
+     * 与 `remove`（B 层，真的清数据）是两件事。
+     */
+    hide(context: LibraryDirectoryBatchContext, options?: LibraryDirectoryBatchRunOptions): Promise<LibraryMutationResult>;
     /** 文件夹删除的路径规则见实现（「全部歌曲」不按文件夹删；整个文件夹都选中才删文件夹）。 */
     remove(context: LibraryDirectoryBatchContext, options?: LibraryDirectoryBatchRunOptions): Promise<LibraryMutationResult>;
     clearIgnore(folderPath: string, options?: LibraryDirectoryBatchRunOptions): Promise<LibraryMutationResult>;
@@ -112,6 +119,8 @@ export interface LibraryDirectoryBatchPort {
     enqueueLocalSongs(songs: LocalSong[]): Promise<void> | void;
     createLocalPlaylist(name: string, songs: LocalSong[]): Promise<void> | void;
     deleteFolderSongs(folderPath: string): Promise<void> | void;
+    /** 隐藏（标 missing，保留全部数据）。 */
+    hideSongsByIds(songIds: string[]): Promise<number>;
     deleteSongsByIds(songIds: string[]): Promise<void> | void;
     clearFolderIgnore(folderPath: string): Promise<void> | void;
     resyncFolder(rootPath: string): Promise<void> | void;

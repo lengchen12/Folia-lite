@@ -85,6 +85,11 @@ export type BravaisSeamForm = {
     formId?: string;
     /** 来源动作进行中：提交按钮禁用、显示进行中。 */
     pending: boolean;
+    /**
+     * 危险动作的第二道确认：给了就是「需要勾选这句话才能提交」。
+     * 勾选前确认按钮禁用、焦点也不落在它上面（防止回车误触）。
+     */
+    acknowledge?: { label: string };
     labels: {
         title: string;
         message?: string;

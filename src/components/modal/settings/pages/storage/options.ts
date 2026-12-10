@@ -66,6 +66,7 @@ export const O = {
     rebuildMetadata: option(MAINTENANCE, 'rebuildMetadata', 'options.rebuildMetadata'),
     rebuildLyrics: option(MAINTENANCE, 'rebuildLyrics', 'options.rebuildLyrics'),
     matchOldSongs: option(MAINTENANCE, 'matchOldSongs', 'options.matchOldSongs'),
+    restoreHiddenSongs: option(MAINTENANCE, 'restoreHiddenSongs', 'options.restoreHiddenSongs'),
     backupExport: option(BACKUP, 'backupExport', 'options.backupExport'),
     backupImport: option(BACKUP, 'backupImport', 'options.backupImport'),
     backupImportResult: option(BACKUP, 'backupImportResult', 'options.backupImportResult'),

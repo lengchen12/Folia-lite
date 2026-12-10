@@ -155,12 +155,15 @@ const resolveLiveLocalCollection = (
 
     const validSongIds = new Set(surfaceProps.localSongs.map(song => song.id));
     const songIds = playlist.songIds.filter(songId => validSongIds.has(songId));
+    // 被隐藏的成员仍在歌单里、也仍在曲库表里，只是不在 `localSongs` 这一份可见快照里。
+    const hiddenTrackCount = playlist.songIds.length - songIds.length;
 
     return {
         ...collection,
         name: playlist.name,
         songIds,
         trackCount: songIds.length,
+        ...(hiddenTrackCount > 0 ? { hiddenTrackCount } : {}),
         isVirtual: playlist.isFavorite,
         unresolved: playlist.unresolved,
     };

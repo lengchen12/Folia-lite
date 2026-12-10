@@ -2,6 +2,8 @@ import { appDatabase, type AppDatabase } from '../appDatabase';
 import type { LocalArtifact, LocalArtifactKind, NewLocalArtifact } from '../../types/localArtifact';
 
 const now = (): number => Date.now();
+/** 分批读表的批大小：足够摊薄单批时间，又不至于为一件小事排太多轮。 */
+const ORPHAN_CHUNK_SIZE = 500;
 
 export interface ArtifactRepository {
     put(artifact: NewLocalArtifact): Promise<LocalArtifact>;
@@ -46,16 +48,42 @@ export const createArtifactRepository = (database: AppDatabase = appDatabase): A
      * already live on the song row, and a rescan that rebuilds songs cannot
      * leave a counter drifting.
      */
-    const findOrphans = async (): Promise<string[]> => {
-        const songs = await database.local_music.toArray();
-        const referenced = new Set<string>();
-        for (const song of songs) {
-            if (song.localCoverAssetId) referenced.add(song.localCoverAssetId);
-            if (song.localLyricsAssetId) referenced.add(song.localLyricsAssetId);
-            if (song.localStemsAssetId) referenced.add(song.localStemsAssetId);
+    /**
+     * 分批读两张大表：一万首歌的 `toArray` 会在主线程上摊成一大段，把帧卡掉；
+     * 每批之间让出一个宏任务，书墙和播放的帧就能插进来。
+     */
+    const readInChunks = async <Row>(read: (offset: number, limit: number) => Promise<Row[]>, visit: (rows: Row[]) => void): Promise<void> => {
+        for (let offset = 0; ; offset += ORPHAN_CHUNK_SIZE) {
+            const rows = await read(offset, ORPHAN_CHUNK_SIZE);
+            if (rows.length === 0) return;
+            visit(rows);
+            if (rows.length < ORPHAN_CHUNK_SIZE) return;
+            await new Promise<void>(resolve => setTimeout(resolve, 0));
         }
-        const artifacts = await database.local_artifacts.toArray();
-        return artifacts.filter(artifact => !referenced.has(artifact.id)).map(artifact => artifact.id);
+    };
+
+    const findOrphans = async (): Promise<string[]> => {
+        const referenced = new Set<string>();
+        await readInChunks(
+            (offset, limit) => database.local_music.offset(offset).limit(limit).toArray(),
+            songs => {
+                for (const song of songs) {
+                    if (song.localCoverAssetId) referenced.add(song.localCoverAssetId);
+                    if (song.localLyricsAssetId) referenced.add(song.localLyricsAssetId);
+                    if (song.localStemsAssetId) referenced.add(song.localStemsAssetId);
+                }
+            },
+        );
+        const orphans: string[] = [];
+        await readInChunks(
+            (offset, limit) => database.local_artifacts.offset(offset).limit(limit).toArray(),
+            artifacts => {
+                for (const artifact of artifacts) {
+                    if (!referenced.has(artifact.id)) orphans.push(artifact.id);
+                }
+            },
+        );
+        return orphans;
     };
 
     /**

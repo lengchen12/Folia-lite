@@ -206,6 +206,10 @@ describe('directory batch actions', () => {
         play: vi.fn(async () => ({ ok: true as const })),
         enqueue: vi.fn(async () => ({ ok: true as const })),
         createPlaylist: vi.fn(async () => ({ ok: true as const })),
+        hide: vi.fn(async (_context, options) => {
+            await options?.after?.();
+            return { ok: true as const };
+        }),
         remove: vi.fn(async (_context, options) => {
             await options?.after?.();
             return { ok: true as const };
@@ -223,7 +227,16 @@ describe('directory batch actions', () => {
 
     it('gives folders every action, in a fixed order', () => {
         expect(resolveDirectoryBatchActions({ selectionType: 'folders' }))
-            .toEqual(['play', 'enqueue', 'create-playlist', 'remove', 'rescan-root', 'remove-root', 'clear-ignore']);
+            .toEqual(['play', 'enqueue', 'create-playlist', 'hide', 'remove', 'rescan-root', 'remove-root', 'clear-ignore']);
+    });
+
+    it('dispatches hide to the controller, never as a folder delete', async () => {
+        const folders: LibraryDirectoryBatchConfig = { selectionType: 'folders', controller: controller(), afterAction: vi.fn(async () => {}) };
+        const afterAction = vi.fn();
+        folders.afterAction = afterAction;
+        expect(await runDirectoryBatchAction(folders, 'hide', context)).toEqual({ ok: true });
+        expect(folders.controller.hide).toHaveBeenCalledWith(context, { after: expect.any(Function) });
+        expect(folders.controller.remove).not.toHaveBeenCalled();
     });
 
     it('lets the scope actions run only with songs in scope and nothing pending', () => {

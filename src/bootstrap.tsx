@@ -8,10 +8,12 @@ import { ErrorBoundary } from './components/system/ErrorBoundary';
 import i18n from './i18n/config';
 import AppSplashGate from './components/AppSplashGate';
 import RemoteControlApp from './components/remote/RemoteControlApp';
-import { migrateLegacyLocalCoverAssetsInBackground } from './services/localCoverAssetService';import { sweepOrphanArtifacts } from './services/artifactHousekeeping';
+import { migrateLegacyLocalCoverAssetsInBackground } from './services/localCoverAssetService';
+import { sweepOrphanArtifacts } from './services/artifactHousekeeping';
 import { seedAffinityFromLibrary } from './services/taste/affinityStore';
 import { ensureBuiltinPlaylists } from './services/builtinPlaylists';
 import { normalizeSongRatings } from './services/songRating';
+import { enqueueStartupIdleTask, startStartupIdleQueue } from './services/startupIdleQueue';
 import { installLibrarySuiteChromeCommands } from './library/app/installLibrarySuiteChromeCommands';
 import { installNativeDragGuard } from './utils/nativeDragGuard';
 import { prewarmSavedVisualizer, prewarmVisualizersWhenIdle } from './components/visualizer/prewarmVisualizers';
@@ -70,6 +72,9 @@ const AppCrashFallback: React.FC = () => (
     </div>
 );
 
+/** 内置播放列表 / 收藏改名的落点：首屏之后 3 s，新装用户不用盯着空书墙。 */
+const BUILTIN_PLAYLISTS_DELAY_MS = 3_000;
+
 const renderApp = () => root.render(
     // dev 下 StrictMode 会把整棵树双次渲染：换层那一跳在 dev 里约 350ms，production 只有 31ms，
     // 91% 是这个放大。生产构建里 StrictMode 本来就不产生任何运行时开销，所以这里去掉它只影响开发观感。
@@ -93,40 +98,41 @@ if (isMainApp) prewarmSavedVisualizer();
 
 // Covers written by older builds may still sit in IndexedDB as Blobs; move them into the Electron
 // store in the background, as startup did through the removed Web cover runtime.
-void migrateLegacyLocalCoverAssetsInBackground();
+if (isMainApp) {
+    enqueueStartupIdleTask('legacy cover migration', () => migrateLegacyLocalCoverAssetsInBackground());
+}
 
 // 没有歌再引用的封面（删歌、删目录、重扫换过的老封面）会一直躺在 `local-cover-assets/` 里。
-// 首屏之后、等一会儿再扫：这一趟要遍历整张 `local_music`，抢在封面解码前面只会让第一帧变慢。
+// 这一趟要遍历整张 `local_music`：排进启动空闲队列，首屏和书墙首帧都不和它抢主线程。
 if (isMainApp) {
-    window.setTimeout(() => {
-        void sweepOrphanArtifacts()
-            .then(result => {
-                if (result.removed > 0) {
-                    console.log(`[Storage] swept ${result.removed} of ${result.orphans} orphan artifacts`);
-                }
-            })
-            .catch((error: unknown) => console.warn('[Storage] orphan sweep failed', error));
-    }, 8000);
+    enqueueStartupIdleTask('orphan artifact sweep', () => sweepOrphanArtifacts()
+        .then(result => {
+            if (result.removed > 0) {
+                console.log(`[Storage] swept ${result.removed} of ${result.orphans} orphan artifacts`);
+            }
+        })
+        .catch((error: unknown) => console.warn('[Storage] orphan sweep failed', error)));
 }
 
 // 曲库里的播放次数在喜爱度引擎之前就积着，拿它们播一次种，免得升级后每首歌都从 50 分重新开始。
 // 只跑一次（标记写在库里），总开关关着时直接返回；失败只留一行日志，绝不挡启动。
 if (isMainApp) {
-    window.setTimeout(() => {
-        void seedAffinityFromLibrary()
-            .then(seeded => {
-                if (seeded > 0) console.log(`[Taste] seeded ${seeded} affinity rows from the library`);
-            })
-            .catch((error: unknown) => console.warn('[Taste] seeding the affinity rows failed', error));
-    }, 10_000);
+    enqueueStartupIdleTask('affinity seed', () => seedAffinityFromLibrary()
+        .then(seeded => {
+            if (seeded > 0) console.log(`[Taste] seeded ${seeded} affinity rows from the library`);
+        })
+        .catch((error: unknown) => console.warn('[Taste] seeding the affinity rows failed', error)));
 }
-// 内置播放列表：收藏播放列表改名，并且第一次启动时布下四张星级分组。
+
+renderApp();
+
+// 内置播放列表很便宜，但新装的用户第一眼看到的是空书墙：不等 30 s 的空闲队列，首屏后 3 s 就布。
 // 只跑一次（标记写在本地存储）：被删掉的分组不会在下次启动又长回来。
 if (isMainApp) {
     window.setTimeout(() => {
-        void ensureBuiltinPlaylists(key => i18n.t(key))
-            .then(() => normalizeSongRatings())
+        ensureBuiltinPlaylists(key => i18n.t(key))
+            .then(() => normalizeSongRatings({ once: true }))
             .catch((error: unknown) => console.warn('[Playlists] seeding the built-in playlists failed', error));
-    }, 3000);
+    }, BUILTIN_PLAYLISTS_DELAY_MS);
+    startStartupIdleQueue();
 }
-renderApp();

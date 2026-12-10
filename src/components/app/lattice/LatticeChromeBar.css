@@ -4,6 +4,7 @@
  *
  * 这一行的位置以前写在三个地方：.lattice-back（24/20）、.lattice-refresh（72）、
  * .lattice-smart-pills（168）。现在只有一个 .lattice-chrome-row，钮在条里按顺序排。
+ * 2026-12-10：左条里多了「⋯」（LatticeMoreMenu），回首页 / 歌词可视化 / 设置 收进它的菜单。
  */
 
 .lattice-chrome-row {
@@ -73,7 +74,8 @@
 }
 
 .lattice-chrome-bar .lattice-back.is-bare,
-.lattice-chrome-bar .lattice-sections-pill[data-bare='true'] {    position: static;
+.lattice-chrome-bar .lattice-sections-pill[data-bare='true'] {
+    position: static;
     top: auto;
     left: auto;
     width: auto;
@@ -125,4 +127,36 @@
     .lattice-chrome-bar .lattice-back.is-bare {
         width: 28px;
     }
+}
+
+/* 「⋯」：与首页的「更多」是同一个入口。条目复用下拉列表（.lattice-sections-list）的行样式，
+   这里只把行收紧成条里的尺寸：宽 212px、列表内边距 6px、行内左右 10px、图标 15px。
+   贴顶定位由 LatticeSections.css 里 `.lattice-chrome-bar .lattice-sections-list` 那条重置负责。 */
+.lattice-chrome-bar .lattice-more__trigger svg {
+    width: 16px;
+    height: 16px;
+}
+
+.lattice-chrome-bar .lattice-more__list {
+    width: min(212px, calc(100vw - 32px));
+    padding: 6px;
+}
+
+.lattice-chrome-bar .lattice-more__list button {
+    gap: 10px;
+    align-items: center;
+    padding: 8px 10px;
+}
+
+.lattice-chrome-bar .lattice-more__list button svg {
+    flex: 0 0 auto;
+    width: 15px;
+    height: 15px;
+    opacity: 0.7;
+}
+
+.lattice-chrome-bar .lattice-more__list button:disabled {
+    opacity: 0.4;
+    cursor: default;
+    background: none;
 }

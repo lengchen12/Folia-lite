@@ -28,6 +28,10 @@
 
 > 2026-12-09 傍晚（一百零五次重排，`dev` = 本轮）：**重构歌词的扫描不再逐首读盘，写入后角标立刻改口。**
 >
+> 启动卡顿第一档的复查补丁（架构师审计的 6 条偏差）：①补扫去掉 10 分钟死线——等到安静为止（20 s 检查点），10 分钟只记一次「还在等」，不再「这次启动就不扫了」；②启动空闲队列加播放门：正在播放就一直等，暂停后的检查点才动手；③孤儿清理的整库读改成 500 行一批、批间让出宏任务，不再一口气 `toArray` 两个大表；④内置歌单与收藏改名挪出 30 s 队列，首屏后 3 s 就跑（新装用户不用先看半分钟空书墙），其余三条维护仍在队列；⑤`stopLocalLibraryAutoScan` 之后，已排队的空闲回调与 `queueScans` 都有 `startCount` 守卫，退出瞬间不会再入队一次扫描；⑥补上调度测试：`startupCatchUpScan` 5 条（60 s 起步、播放中不扫、无放弃时间、「还在等」只记一次、空闲回调期间又播放则回等待）+ `startupIdleQueue` 新增播放门 1 条。门禁：`tsc` 0；相关 4 文件 / 14 用例全过；lint 门禁 0；dedicatus 新问题 0（基线 37）。仍欠：50 ms 级分片只做到「分批读表 + 条间 200 ms」，单条 1–5 s 的重活仍会占一整段。
+
+> 「歌曲的两层移除」（`docs/plans/song-removal.md`）：扫描不再把「这轮没看到」当删除——缺席行标 `availability: missing`，行/id/歌单成员/评分/播放历史全保留，文件回来或用户取消隐藏即复原；「从曲库移除」成为唯一的真删除，清行、清歌单成员、清 `play_events`/`play_daily`、删墓碑，重新导入是全新歌曲；歌单读时修补不再剪 missing 成员。界面：目录批量条新增「隐藏」，设置 → 存储 → 维护组新增「恢复隐藏歌曲」，移除确认加「我明白」勾选且焦点落取消。两层都不动磁盘文件。单测：`localSongAvailability` 4 条、`localMusicService` 60 条（含新两条）、`directoryBatch` 17 条。门禁：`tsc` 0；相关 10 文件 / 144 用例全过；dedicatus 新问题 0；lint 门禁 0（唯一 1 条 warning 是另一会话的 `Lattice.tsx`）。
+
 > 处理 `docs/plans/lyrics-rebuild.md` §13.5：①没有外部副本的歌不再开文件（`hasExternalLyricsHint` 把标签标记也算线索，`collectSides` 加 `readDisk: false` 快路径；只有「标签说有歌词但库里没缓存正文」才读一次盘）；②`scanLyricsRebuild` 加 `concurrency`（1–8，默认 4），按块并发、结果仍按曲库顺序、取消粒度变成每块；③面板每组一次铺 200 行 + 「显示更多」；④新增 `lyricsStatusRefresh.ts`：写入的若是当前在播那首，重解析并发布 `useLyricsStatusStore`，角标不再等下一首。单测：`lyricsRebuild` 16 条、`lyricsStatusRefresh` 2 条。门禁：`tsc` 0；全量 927 文件 / 11,576 用例（926 过 / 1 跳过）；dedicatus 新问题 0（基线 37）；offline 0。仍欠：扫描没搬进 worker；镜像未重扫时会读到旧侧车。
 
 > 2026-12-09 下午（一百零四次重排，`dev` = 本轮）：**重构歌词不再把整库正文抱在内存里，旧优先档彻底退休。**

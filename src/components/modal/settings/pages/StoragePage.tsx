@@ -2,7 +2,7 @@ import React, { useCallback, useEffect, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import ConfirmDialog from '../../../shared/ConfirmDialog';
 import { clearCacheOnly, resetAppData } from '../../../../services/db';
-import { rebuildLocalLibraryMetadata } from '../../../../services/localMusicService';
+import { listHiddenSongIds, rebuildLocalLibraryMetadata, unhideSongsByIds } from '../../../../services/localMusicService';
 import { PLAY_EVENT_BYTES, clearPlayEvents, countPlayEvents } from '../../../../services/history/historyMaintenance';
 import {
     clearLocalFavorites,
@@ -95,6 +95,8 @@ const StoragePage: React.FC = () => {
     // 重构元数据：重读标签与歌词，只更新已有行，不新建条目、不碰播放历史。
     const [rebuild, setRebuild] = useState<'idle' | 'asking' | 'running'>('idle');
     const [rebuilt, setRebuilt] = useState<number | null>(null);
+    // 隐藏的歌曲：行与全部数据都在，只是被藏起来了。打开页面时读一次数量，恢复后清零。
+    const [hiddenSongs, setHiddenSongs] = useState<string[] | null>(null);
 
     const readDetailRows = useCallback(async () => {
         try {
@@ -102,6 +104,15 @@ const StoragePage: React.FC = () => {
         } catch (error) {
             console.error('[Storage] the play history detail could not be counted:', error);
             setDetailRows(null);
+        }
+    }, []);
+
+    const readHiddenSongs = useCallback(async () => {
+        try {
+            setHiddenSongs(await listHiddenSongIds());
+        } catch (error) {
+            console.error('[Storage] the hidden songs could not be counted:', error);
+            setHiddenSongs(null);
         }
     }, []);
 
@@ -117,7 +128,8 @@ const StoragePage: React.FC = () => {
     useEffect(() => {
         void readDetailRows();
         void readCounts();
-    }, [readDetailRows, readCounts]);
+        void readHiddenSongs();
+    }, [readDetailRows, readCounts, readHiddenSongs]);
 
     const readSpectrum = useCallback(async () => {
         try {
@@ -409,6 +421,30 @@ const StoragePage: React.FC = () => {
                         closeSettings();
                     }}>
                         {t('options.rebuildLyrics')}
+                    </Button>
+                </Row>
+                {/* 隐藏的歌曲：行与全部数据都在，只是被藏起来了。恢复只把它们重新露出来，不重扫、不重导。 */}
+                <Row option={O.restoreHiddenSongs} note={t('options.restoreHiddenSongsNote')}>
+                    <Value>
+                        {hiddenSongs === null
+                            ? null
+                            : t('options.restoreHiddenSongsValue', { count: hiddenSongs.length })}
+                    </Value>
+                    <Button
+                        onClick={() => {
+                            const ids = hiddenSongs ?? [];
+                            if (ids.length === 0) return;
+                            void unhideSongsByIds(ids).then(({ restored, missing }) => {
+                                setHiddenSongs([]);
+                                const text = missing > 0
+                                    ? `${t('options.restoreHiddenSongsDone', { count: restored })} · ${t('options.restoreHiddenSongsMissing', { count: missing })}`
+                                    : t('options.restoreHiddenSongsDone', { count: restored });
+                                setStatusMessage({ type: missing > 0 ? 'info' : 'success', text });
+                            });
+                        }}
+                        disabled={hiddenSongs === null || hiddenSongs.length === 0}
+                    >
+                        {t('options.restoreHiddenSongs')}
                     </Button>
                 </Row>
                 {/* 匹配旧歌曲：文件换了名或重新导入时，把现在的行认回旧档案。 */}

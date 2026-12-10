@@ -62,6 +62,11 @@ export interface LocalGridViewCollectionDescriptor extends BaseGridViewCollectio
      * 只在本地歌单上有；收藏视图（isVirtual）永远没有。
      */
     unresolved?: LocalPlaylistUnresolvedEntry[];
+    /**
+     * 歌单里被隐藏的成员数：宿主用「歌单登记的全部 id」减「可见可播的 id」算出来。
+     * 集合层只会在标题旁说一句「另有 N 首已隐藏」，不出行、不给操作。
+     */
+    hiddenTrackCount?: number;
 }
 
 export interface NavidromeGridViewCollectionDescriptor extends BaseGridViewCollectionDescriptor {

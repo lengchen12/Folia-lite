@@ -254,7 +254,18 @@ export const readLocalLibrary = async (): Promise<LocalLibraryRead> => {
   return localSongsInFlight;
 };
 
-export const getLocalSongs = async (): Promise<LocalSong[]> => (await readLocalLibrary()).songs;
+export type GetLocalSongsOptions = {
+    /**
+     * 默认只返回「文件在场」的歌；扫描、歌单修补、备份这些要把 `missing` 行也看一遍的
+     * 调用方显式传 true。
+     */
+    includeMissing?: boolean;
+};
+
+export const getLocalSongs = async (options: GetLocalSongsOptions = {}): Promise<LocalSong[]> => {
+    const { songs } = await readLocalLibrary();
+    return options.includeMissing ? songs : songs.filter(song => song.availability !== 'missing');
+};
 
 /**
  * 按 id 读一首本地歌曲的最新记录。

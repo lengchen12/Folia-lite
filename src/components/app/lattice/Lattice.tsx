@@ -27,7 +27,10 @@ import { useDiscoverWall } from './useDiscoverWall';
 import DiscoverControls from './DiscoverControls';
 import LatticeChromeBar from './LatticeChromeBar';
 import LatticeNavCluster from './LatticeNavCluster';
+import LatticeMoreMenu from './LatticeMoreMenu';
 import SmartPlaylistPicker from './SmartPlaylistPicker';
+import { Disc3, House, Settings } from 'lucide-react';
+import { openSettings } from '../../../stores/useSettingsModalStore';
 import { SMART_PLAYLISTS, smartPlaylistOf } from '../../../services/discover/smartPlaylists';
 import { openQueuePanel } from '../../../stores/useQueuePanelStore';
 import { requestHomeSection, type HomeSectionRow } from '../../../library/app/homeSectionRequest';
@@ -301,16 +304,38 @@ export default function Lattice({
             <div className="lattice-chrome-row">
                 <LatticeChromeBar className="lattice-chrome-bar--nav">
                     <WallBackButton label={t('home.latticeBack')} onBack={onBack} bare />
-                    {isDiscover && (
-                        <DiscoverControls
-                            canReroll={discover.canReroll}
-                            labels={{ reroll: t('home.exploreRefresh') }}
-                            onReroll={discover.reroll}
-                            bare
-                        />
-                    )}
                     {isDiscover && <span className="lattice-chrome-bar__split" aria-hidden="true" />}
                     {isDiscover && <LatticeNavCluster onGo={goSection} bare />}
+                    {isDiscover && <span className="lattice-chrome-bar__split" aria-hidden="true" />}
+                    {isDiscover && (
+                        <LatticeMoreMenu
+                            label={t('libraryBravaisHome.more')}
+                            items={[
+                                {
+                                    id: 'home',
+                                    label: t('home.backToHome'),
+                                    icon: House,
+                                    onSelect: () => {
+                                        requestHomeSection(0);
+                                        onGoHome?.();
+                                    },
+                                },
+                                {
+                                    id: 'lyrics',
+                                    label: t('libraryBravaisHome.backToPlayer'),
+                                    icon: Disc3,
+                                    onSelect: () => onOpenPlayer?.(),
+                                    disabled: !currentSong,
+                                },
+                                {
+                                    id: 'settings',
+                                    label: t('libraryBravaisHome.settings'),
+                                    icon: Settings,
+                                    onSelect: () => openSettings(),
+                                },
+                            ]}
+                        />
+                    )}
                 </LatticeChromeBar>
                 {isDiscover && (
                     <LatticeChromeBar className="lattice-chrome-bar--menus">
@@ -334,6 +359,13 @@ export default function Lattice({
                                 bare
                             />
                         )}
+                        <span className="lattice-chrome-bar__split" aria-hidden="true" />
+                        <DiscoverControls
+                            canReroll={discover.canReroll}
+                            labels={{ reroll: t('home.exploreRefresh') }}
+                            onReroll={discover.reroll}
+                            bare
+                        />
                     </LatticeChromeBar>
                 )}
             </div>

@@ -188,6 +188,7 @@ const LOCAL_FOLDER_BATCH_ACTIONS: LibraryDirectoryBatchActionId[] = [
     'play',
     'enqueue',
     'create-playlist',
+    'hide',
     'remove',
     'rescan-root',
     'remove-root',
@@ -197,7 +198,7 @@ const TRACK_BATCH_ACTIONS: LibraryDirectoryBatchActionId[] = ['play', 'enqueue',
 
 /**
  * 一个 section 提供的批量动作，按固定顺序（面板按钮与命令都按这个顺序）。
- * 批量 section 都是本地曲库的：文件夹有全部七个（删除、重扫根、移除根、恢复忽略目录只对文件夹有意义），
+ * 批量 section 都是本地曲库的：文件夹有全部八个（删除、重扫根、移除根、恢复忽略目录只对文件夹有意义），
  * 专辑与歌手只有播放、入队、新建歌单。
  */
 export const resolveDirectoryBatchActions = (
@@ -207,7 +208,7 @@ export const resolveDirectoryBatchActions = (
 );
 
 /** 落在选中范围的歌上的动作：范围里没歌、或别的动作还在进行时都不可用。 */
-const TRACK_SCOPE_ACTIONS = new Set<LibraryDirectoryBatchActionId>(['play', 'enqueue', 'create-playlist', 'remove']);
+const TRACK_SCOPE_ACTIONS = new Set<LibraryDirectoryBatchActionId>(['play', 'enqueue', 'create-playlist', 'hide', 'remove']);
 
 /** 批量能力：面板的按钮与目录命令面板都读它（同一个来源，不各自判断）。 */
 export const resolveDirectoryBatchCapabilities = (
@@ -247,6 +248,7 @@ export const runDirectoryBatchAction = (
         case 'play': return controller.play(context);
         case 'enqueue': return controller.enqueue(context);
         case 'create-playlist': return arg?.trim() ? controller.createPlaylist(arg, context) : Promise.resolve(UNSUPPORTED);
+        case 'hide': return controller.hide(context, after);
         case 'remove': return controller.remove(context, after);
         case 'rescan-root': return arg ? controller.rescanRoot(arg, after) : Promise.resolve(UNSUPPORTED);
         case 'remove-root': return arg ? controller.removeRoot(arg, after) : Promise.resolve(UNSUPPORTED);

@@ -57,9 +57,13 @@ const TOOL_ICONS: Record<BravaisHomeToolId, React.ComponentType<{ 'aria-hidden'?
 };
 
 /** 工具格里固定的三格（加「⋯」共四格），按这个顺序；舞台（有时）单独一行排在最前。 */
-const DOCK_TOOLS: readonly BravaisHomeToolId[] = ['stage', 'search', 'settings', 'queue'];
-/** 「⋯」里分隔线之后的 app 级入口。 */
-const APP_TOOLS: ReadonlySet<BravaisHomeToolId> = new Set(['player']);
+const DOCK_TOOLS: readonly BravaisHomeToolId[] = ['stage', 'search', 'queue'];
+/**
+ * 「⋯」里分隔线之后的 app 级入口。
+ * 设置也从工具格收进来了（2026-12-10）：一颗齿轮占一整格，而它一周点不了一次；
+ * 「⋯」里它和「歌词可视化」并排，同属「去哪儿」而不是「摆什么」。
+ */
+const APP_TOOLS: ReadonlySet<BravaisHomeToolId> = new Set(['player', 'settings']);
 
 /** 把工具分成工具格里的（固定顺序）、「⋯」里本页签的、「⋯」里 app 级的（后两组保持原顺序）。 */
 export const splitHomeTools = (tools: readonly BravaisHomeTool[]) => ({

@@ -8,10 +8,10 @@ import {
     findTombstoneByFingerprint,
     findTombstoneByKey,
     findTombstoneByPath,
-    rememberDeletedSong,
-    rememberDeletedSongById,
     type SongTombstone,
 } from './history/songTombstones';
+import { appDatabase } from './appDatabase';
+import { clearLocalSongMissingState, markLocalSongMissing } from './localSongAvailability';
 import { getLocalPlaylists, saveLocalPlaylists } from './localPlaylistService';
 import i18n from '../i18n/config';
 import { setStatusMessage } from '../stores/useStatusMessageStore';
@@ -306,7 +306,7 @@ async function findImportedRootForHandle(dirHandle: FileSystemDirectoryHandle): 
     // 两个真的都叫 Music 的目录（各自有句柄）不会被合并。
     const orphanName = dirHandle.name;
     if (orphanName && !(orphanName in dirHandles)) {
-        const songs = await getLocalSongs();
+        const songs = await getLocalSongs({ includeMissing: true });
         const hasOrphanRoot = songs.some(song => (
             song.folderName === orphanName
             || (typeof song.folderName === 'string' && song.folderName.startsWith(`${orphanName}/`))
@@ -1494,7 +1494,7 @@ async function importFolderContents(dirHandle: FileSystemDirectoryHandle, expect
 
         // If it's a new import (no expectedRootName), ensure the root folder name is unique
         if (!expectedRootName && !isRescanningExistingRoot) {
-            const allSongs = await getLocalSongs();
+            const allSongs = await getLocalSongs({ includeMissing: true });
 
             // Collect existing root folder names (the part before the first '/')
             const existingRootFolders = new Set(
@@ -1513,7 +1513,7 @@ async function importFolderContents(dirHandle: FileSystemDirectoryHandle, expect
         }
 
         const traversalStartedAt = performance.now();
-        const allSongs = await getLocalSongs();
+        const allSongs = await getLocalSongs({ includeMissing: true });
         const existingRootSongs = allSongs.filter(song =>
             song.folderName === rootFolderName || (song.folderName && song.folderName.startsWith(`${rootFolderName}/`))
         );
@@ -1631,6 +1631,14 @@ async function importFolderContents(dirHandle: FileSystemDirectoryHandle, expect
             if (key) song.identityKey = key;
         }
 
+        // 文件回到原位：清掉上一轮留下的 `missing`（用户主动隐藏的不动，等他取消隐藏）。
+        const reusedNeedingAvailability: LocalSong[] = [];
+        for (const song of diffPlan.reusedSongs) {
+            if (song.availability !== 'missing' || song.hiddenByUser) continue;
+            clearLocalSongMissingState(song);
+            reusedNeedingAvailability.push(song);
+        }
+
         // A file that only moved takes its old row over: same id, so the play history, the playlists
         // and the familiar/stranger pools keep pointing at this song instead of at a row that is gone.
         const existingSongIds = new Set(existingRootSongs.map(song => song.id));
@@ -1672,14 +1680,17 @@ async function importFolderContents(dirHandle: FileSystemDirectoryHandle, expect
                 .map(song => song.identityKey ?? identityKeyOfSong(song))
                 .filter((key): key is string => Boolean(key)),
         );
+        // 文件这次没找到 ≠ 这首歌被删了：行、歌单成员、评分、播放历史全部留着，只把它标成
+        // `missing`。拔盘、NAS 离线、目录改名、同步盘暂停都走这条路；文件回来时下一轮扫描
+        // 清掉标记，同一个 id 回库。真正的删除只有用户点「从曲库移除」那一层。
         if (removedSongsToDelete.length > 0) {
-            for (const song of removedSongsToDelete) {
-                await rememberDeletedSong(song);
+            const now = Date.now();
+            const missingRows = removedSongsToDelete.map(song => {
                 fileHandleMap.delete(song.id);
-                await dbDeleteLocalSong(song.id);
-            }
-            // 文件确实不在了：歌单里那一行跟着删（读歌单时的修补也会删，这里不等到那时候）。
-            await removeDeletedSongIdsFromPlaylists(removedSongsToDelete.map(song => song.id));
+                return markLocalSongMissing(song, { hiddenByUser: false, now });
+            });
+            await saveLocalSongs(missingRows);
+            console.log(`[LocalMusic][Import] ${missingRows.length} song(s) are missing; rows and playlist entries are kept.`);
         }
 
         // A returning file claims the marker its old row left. Skipped when the library already holds
@@ -1714,8 +1725,9 @@ async function importFolderContents(dirHandle: FileSystemDirectoryHandle, expect
         const importedSongs = [...diffPlan.reusedSongs];
         try {
             const persistStartedAt = performance.now();
-            const songsToWrite = reusedNeedingKey.length > 0
-                ? [...songsToPersist, ...reusedNeedingKey]
+            const reusedToWrite = [...reusedNeedingKey, ...reusedNeedingAvailability];
+            const songsToWrite = reusedToWrite.length > 0
+                ? [...songsToPersist, ...reusedToWrite]
                 : songsToPersist;
             await saveLocalSongs(songsToWrite);
             await saveLocalLibrarySnapshot(diffPlan.snapshot);
@@ -1754,16 +1766,147 @@ function normalizeTitle(title: string): string {
 }
 
 
+/**
+ * 「从曲库移除」之后要清的引用：歌单成员、播放历史、以及旧版本留下的可认领墓碑。
+ * 这是 B 层（用户明确不要这首歌）与 A 层（隐藏 / 文件暂时不在）的分界：
+ * A 层只标 `missing`，什么引用都不动；B 层删行，这里把指向它的东西一并清掉，
+ * 再导入是全新歌曲、新 id、新 addedAt。
+ */
+async function purgeSongReferences(songIds: readonly string[]): Promise<void> {
+    if (songIds.length === 0) return;
+    const ids = [...songIds];
+    await removeDeletedSongIdsFromPlaylists(ids);
+    try {
+        await appDatabase.play_events.where('songId').anyOf(ids).delete();
+        await appDatabase.play_daily.where('songId').anyOf(ids).delete();
+        // 喜爱度与库归属也按歌曲 id 存行：移除后这些 id 不会再用（重导是新 id），留着就是死行。
+        await appDatabase.song_affinity.bulkDelete(ids);
+        await appDatabase.local_library_assignments.bulkDelete(ids);
+    } catch (error) {
+        console.warn('[LocalMusic] Failed to clear play history for removed songs', error);
+    }
+    // 旧版本「删行时写墓碑」留下的标记也一并清掉，否则重新导入会被认领回旧 id。
+    await Promise.all(ids.map(id => deleteTombstone(id).catch(() => undefined)));
+}
+
+/**
+ * 隐藏：这首歌不再出现在曲库里，但行、id、歌单成员、评分、播放历史、歌词与标签缓存全部保留。
+ * 文件回来也不会自动显示（`hiddenByUser` 会拦住扫描的自动恢复），要用户自己取消隐藏。
+ */
+export async function hideSongsByIds(songIds: readonly string[]): Promise<number> {
+    const uniqueSongIds = Array.from(new Set(songIds));
+    if (uniqueSongIds.length === 0) return 0;
+    const allSongs = await getLocalSongs({ includeMissing: true });
+    const songById = new Map(allSongs.map(song => [song.id, song]));
+    const now = Date.now();
+    const rows: LocalSong[] = [];
+    for (const id of uniqueSongIds) {
+        const song = songById.get(id);
+        if (!song || song.availability === 'missing') continue;
+        fileHandleMap.delete(id);
+        rows.push(markLocalSongMissing(song, { hiddenByUser: true, now }));
+    }
+    if (rows.length === 0) return 0;
+    await saveLocalSongs(rows);
+    notifyLocalMusicUpdated();
+    console.log(`[LocalMusic] Hid ${rows.length} song(s); rows and playlist entries are kept.`);
+    return rows.length;
+}
+
+/** 取消隐藏：把用户主动隐藏的行放回可见；扫描发现缺席的行要等文件回来。 */
+export async function listHiddenSongIds(): Promise<string[]> {
+    const allSongs = await getLocalSongs({ includeMissing: true });
+    return allSongs.filter(song => song.hiddenByUser).map(song => song.id);
+}
+
+/**
+ * 「取消隐藏」前的在场检查。不弹权限框：批量恢复不该突然要授权。
+ * 句柄里的文件确认抛 NotFound/TypeMismatch 才算不在；句柄丢了、权限还没恢复、根目录不在，
+ * 都当作「说不准」返回 true，让下一轮扫描去判。
+ */
+async function isLocalSongFileStillThere(song: LocalSong): Promise<boolean> {
+    const tryRead = async (handle: FileSystemFileHandle): Promise<boolean> => {
+        try {
+            await handle.getFile();
+            return true;
+        } catch (error) {
+            const name = (error as { name?: string } | null)?.name;
+            return name !== 'NotFoundError' && name !== 'TypeMismatchError';
+        }
+    };
+
+    const inMemory = fileHandleMap.get(song.id);
+    if (inMemory) return await tryRead(inMemory);
+    if (song.fileHandle) {
+        fileHandleMap.set(song.id, song.fileHandle);
+        return await tryRead(song.fileHandle);
+    }
+
+    const rootFolderName = getRootFolderName(song);
+    if (!rootFolderName || !song.filePath) return true;
+    const dirHandles = await getDirHandles();
+    const rootDirHandle = dirHandles[rootFolderName] as PermissionAwareDirectoryHandle | undefined;
+    if (!rootDirHandle) return true;
+    const permission = (await rootDirHandle.queryPermission?.({ mode: 'read' })) ?? 'prompt';
+    if (permission !== 'granted') return true;
+    const relativePathFromRoot = song.filePath.startsWith(`${rootFolderName}/`)
+        ? song.filePath.slice(rootFolderName.length + 1)
+        : song.filePath;
+    try {
+        const handle = await resolveFileHandleFromDirHandle(rootDirHandle, relativePathFromRoot);
+        return await tryRead(handle);
+    } catch {
+        return true;
+    }
+}
+
+/** `restored` 是放回可见的；`missing` 是隐藏标记已清、但文件确实不在、仍标 missing 的。 */
+export interface UnhideSongsResult {
+    restored: number;
+    missing: number;
+}
+
+/**
+ * Puts hidden songs back into the visible library. Only rows the listener hid are touched: a row
+ * marked missing by the scanner stays missing until its file comes back.
+ */
+export async function unhideSongsByIds(songIds: readonly string[]): Promise<UnhideSongsResult> {
+    const uniqueSongIds = Array.from(new Set(songIds));
+    if (uniqueSongIds.length === 0) return { restored: 0, missing: 0 };
+    const allSongs = await getLocalSongs({ includeMissing: true });
+    const songById = new Map(allSongs.map(song => [song.id, song]));
+    const rows: LocalSong[] = [];
+    let missing = 0;
+    for (const id of uniqueSongIds) {
+        const song = songById.get(id);
+        if (!song || !song.hiddenByUser) continue;
+        let restored: LocalSong = { ...song };
+        clearLocalSongMissingState(restored);
+        // 文件还没回来：可以取消隐藏（用户的意思要执行），但行仍标 missing，等扫描接回。
+        // `markLocalSongMissing` 返回新行，不写回就等于把「不见了的歌」当成可见行存进去。
+        if (!(await isLocalSongFileStillThere(song))) {
+            restored = markLocalSongMissing(restored, { hiddenByUser: false, now: Date.now() });
+            missing += 1;
+        }
+        rows.push(restored);
+    }
+    if (rows.length === 0) return { restored: 0, missing: 0 };
+    await saveLocalSongs(rows);
+    notifyLocalMusicUpdated();
+    const restored = rows.length - missing;
+    console.log(`[LocalMusic] Unhid ${restored} song(s); ${missing} still missing on disk.`);
+    return { restored, missing };
+}
+
 // Delete local song
 export async function deleteLocalSong(id: string): Promise<void> {
     // Remove fileHandle from memory
     fileHandleMap.delete(id);
-    // Its listens are not going anywhere, so the row leaves a marker a returning file can claim.
-    await rememberDeletedSongById(id);
     await Promise.all([
         dbDeleteLocalSong(id),
         removeCachedCover(`cover_local_${id}`),
     ]);
+    await purgeSongReferences([id]);
 }
 
 function getRootFolderName(song: LocalSong): string | null {
@@ -1847,7 +1990,7 @@ async function getAccessibleFileHandle(song: LocalSong): Promise<FileSystemFileH
 
 async function cleanupDirHandleIfUnused(rootFolderName: string): Promise<void> {
     if ((await getLocalLibrarySnapshot(rootFolderName))?.ignoredFolderPaths?.length) return;
-    const allSongs = await getLocalSongs();
+    const allSongs = await getLocalSongs({ includeMissing: true });
     const stillUsed = allSongs.some(song => {
         const songRoot = getRootFolderName(song);
         return songRoot === rootFolderName;
@@ -2106,7 +2249,7 @@ export async function getAudioFromFile(file: File): Promise<string> {
 export async function deleteSongsByIds(songIds: string[]): Promise<void> {
     const uniqueSongIds = Array.from(new Set(songIds));
     if (uniqueSongIds.length === 0) return;
-    const allSongs = await getLocalSongs();
+    const allSongs = await getLocalSongs({ includeMissing: true });
     const deletedIdSet = new Set(uniqueSongIds);
     const affectedRoots = new Set(
         allSongs
@@ -2119,12 +2262,11 @@ export async function deleteSongsByIds(songIds: string[]): Promise<void> {
         localCoverAssetRequestMap.delete(id);
         songsWithoutEmbeddedCover.delete(id);
     });
-    await Promise.all(uniqueSongIds.map(id => rememberDeletedSongById(id)));
     await Promise.all([
         dbDeleteLocalSongs(uniqueSongIds),
         ...uniqueSongIds.map(id => removeCachedCover(`cover_local_${id}`)),
     ]);
-    await removeDeletedSongIdsFromPlaylists(uniqueSongIds);
+    await purgeSongReferences(uniqueSongIds);
     await Promise.all(Array.from(affectedRoots).map(cleanupDirHandleIfUnused));
     notifyLocalMusicUpdated();
     console.log(`[LocalMusic] Deleted ${uniqueSongIds.length} songs by ID`);
@@ -2140,7 +2282,7 @@ async function removeImportedRootContents(rootFolderName: string): Promise<void>
     if (!normalizedRoot) return;
     removedRootGenerations.set(normalizedRoot, (removedRootGenerations.get(normalizedRoot) || 0) + 1);
 
-    const allSongs = await getLocalSongs();
+    const allSongs = await getLocalSongs({ includeMissing: true });
     const songIds = allSongs
         .filter(song => getRootFolderName(song) === normalizedRoot)
         .map(song => song.id);
@@ -2203,7 +2345,7 @@ function getLocalSongRootFolderName(song: LocalSong): string | null {
 
 // Resyncs all imported local roots once, even when the song list contains nested folders.
 export async function resyncAllFolders(options: LocalFolderRescanOptions = {}): Promise<LocalSong[] | null> {
-    const allSongs = await getLocalSongs();
+    const allSongs = await getLocalSongs({ includeMissing: true });
     const handles = await getDirHandles();
     const rootFolderNames = Array.from(new Set(
         [...Object.keys(handles), ...allSongs
@@ -2280,7 +2422,7 @@ async function deleteFolderContents(folderName: string): Promise<void> {
     if (!folderName.includes('/')) return removeImportedRootContents(folderName);
     await setLocalFolderIgnored(folderName, true);
     // Get all local songs
-    const allSongs = await getLocalSongs();
+    const allSongs = await getLocalSongs({ includeMissing: true });
 
     // Filter songs that belong to this folder OR are nested under it
     const songsToDelete = allSongs.filter(song =>
@@ -2288,7 +2430,6 @@ async function deleteFolderContents(folderName: string): Promise<void> {
     );
 
     const songIdsToDelete = songsToDelete.map(song => song.id);
-    await Promise.all(songsToDelete.map(song => rememberDeletedSong(song)));
     songIdsToDelete.forEach(id => {
         fileHandleMap.delete(id);
         localCoverAssetRequestMap.delete(id);
@@ -2298,7 +2439,7 @@ async function deleteFolderContents(folderName: string): Promise<void> {
         dbDeleteLocalSongs(songIdsToDelete),
         ...songIdsToDelete.map(id => removeCachedCover(`cover_local_${id}`)),
     ]);
-    await removeDeletedSongIdsFromPlaylists(songIdsToDelete);
+    await purgeSongReferences(songIdsToDelete);
 
     notifyLocalMusicUpdated();
     console.log(`[LocalMusic] Deleted ${songsToDelete.length} songs from folder tree: ${folderName}`);

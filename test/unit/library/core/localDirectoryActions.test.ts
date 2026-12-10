@@ -44,6 +44,7 @@ const createPort = (songs: LocalSong[] = SONGS) => {
         playLocalSongs: vi.fn(async (list: LocalSong[]) => { calls.push(['play', list.map(item => item.id)]); }),
         enqueueLocalSongs: vi.fn(async (list: LocalSong[]) => { calls.push(['enqueue', list.map(item => item.id)]); }),
         createLocalPlaylist: vi.fn(async (name: string, list: LocalSong[]) => { calls.push(['createLocalPlaylist', name, list.map(item => item.id)]); }),
+        hideSongsByIds: vi.fn(async (list: string[]) => { calls.push(['hideSongsByIds', list]); return list.length; }),
         deleteFolderSongs: record('deleteFolderSongs'),
         deleteSongsByIds: record('deleteSongsByIds'),
         clearFolderIgnore: record('clearFolderIgnore'),

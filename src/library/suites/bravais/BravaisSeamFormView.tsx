@@ -127,9 +127,17 @@ const DailyStylePicker: React.FC<{ form: BravaisSeamForm }> = ({ form }) => {
 const BravaisSeamFormView: React.FC<{ form: BravaisSeamForm }> = ({ form }) => {
     const { state, labels, pending } = form;
     const confirmRef = useRef<HTMLButtonElement>(null);
+    const cancelRef = useRef<HTMLButtonElement>(null);
+    const needsAcknowledge = Boolean(form.acknowledge);
+    const [acknowledged, setAcknowledged] = useState(false);
+    // 每次翻到新表单都从「没勾」开始：上一次勾过的不能替这一次说话。
+    useEffect(() => setAcknowledged(false), [form.formId, state.kind]);
     useEffect(() => {
-        if (state.kind === 'confirm-delete') confirmRef.current?.focus({ preventScroll: true });
-    }, [state.kind]);
+        if (state.kind !== 'confirm-delete') return;
+        // 需要勾选的危险动作：焦点先落在「取消」，回车不会替用户确认。
+        if (needsAcknowledge) cancelRef.current?.focus({ preventScroll: true });
+        else confirmRef.current?.focus({ preventScroll: true });
+    }, [state.kind, needsAcknowledge]);
 
     return (
         <div className="bravais-seam-form" data-bravais-form={state.kind} data-bravais-form-id={form.formId} role="group" aria-label={labels.title}>
@@ -148,13 +156,25 @@ const BravaisSeamFormView: React.FC<{ form: BravaisSeamForm }> = ({ form }) => {
                 />
             )}
             {state.kind === 'confirm-delete' && (
-                <span className="bravais-form-buttons">
-                    <button ref={confirmRef} type="button" className="bravais-chrome-button is-primary is-danger" data-bravais-form-action="confirm"
-                        disabled={pending} onClick={() => form.onSubmit('')}>
-                        {pending && <Loader2 aria-hidden className="animate-spin" />}{labels.submit}
-                    </button>
-                    <button type="button" className="bravais-chrome-button" data-bravais-form-action="cancel" onClick={form.onCancel}>{labels.cancel}</button>
-                </span>
+                <>
+                    {form.acknowledge && (
+                        <label className="bravais-form-acknowledge" data-bravais-form-acknowledge>
+                            <input
+                                type="checkbox"
+                                checked={acknowledged}
+                                onChange={event => setAcknowledged(event.target.checked)}
+                            />
+                            <span>{form.acknowledge.label}</span>
+                        </label>
+                    )}
+                    <span className="bravais-form-buttons">
+                        <button ref={confirmRef} type="button" className="bravais-chrome-button is-primary is-danger" data-bravais-form-action="confirm"
+                            disabled={pending || (needsAcknowledge && !acknowledged)} onClick={() => form.onSubmit('')}>
+                            {pending && <Loader2 aria-hidden className="animate-spin" />}{labels.submit}
+                        </button>
+                        <button ref={cancelRef} type="button" className="bravais-chrome-button" data-bravais-form-action="cancel" onClick={form.onCancel}>{labels.cancel}</button>
+                    </span>
+                </>
             )}
             {state.kind === 'pick-playlist' && (
                 <>

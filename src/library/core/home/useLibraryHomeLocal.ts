@@ -153,7 +153,8 @@ export const useLocalHomeBatchConfig = ({
         directoryTrees: trees,
         controller,
         afterAction: async action => {
-            if (action === 'remove') {
+            // 隐藏与删除都会让文件夹里的歌离开曲库视图：树要重读，否则面板里还挂着那个文件夹。
+            if (action === 'remove' || action === 'hide') {
                 await reloadTrees();
             } else if (action === 'clear-ignore') {
                 await reloadAllTrees();

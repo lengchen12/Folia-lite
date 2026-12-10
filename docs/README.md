@@ -23,7 +23,10 @@
 - [plans/song-rating.md](plans/song-rating.md) — 评级与五个内置歌单：五颗心、一首歌一档、点击循环与启动归一（2026-12-04）
 - [plans/year-in-review.md](plans/year-in-review.md) — 年度总结：点一次算一次存一份的十页「你的这一年」，数据源盘点、冻结模型、页面清单、文案模板与 LLM 润色、P1–P5 与不做清单（2026-12-05，计划中）
 - [plans/lyrics-workspace.md](plans/lyrics-workspace.md) — 歌词工作台（M3-24）：五分区、草稿机制、审核与 diff、切片与验收
+- [plans/song-removal.md](plans/song-removal.md) — 歌曲的两层移除：A 隐藏（保留歌单/评分/历史，文件回来即复原）与 B 从曲库移除（清行与所有引用，重新导入是全新歌曲），两层都不动磁盘文件（2026-12-10 已实现）
+- [plans/library-song-removal.md](plans/library-song-removal.md) — 两层移除的盘点与设计：文件暂时消失为什么会丢掉歌单成员（扫描的删除分支、读歌单时的修补、墓碑不认领）、现行「从音乐库移除」链路做了什么、状态模型与界面确认（2026-12-10，已按 §3 实现）
 - [plans/lyrics-rebuild.md](plans/lyrics-rebuild.md) — 重构歌词：设置里的新入口、外部候选（内嵌/侧车）对内部槽位的覆盖矩阵、「明显更差」指标、面板四组与写入契约（2026-12-08；2026-12-09 已实现并按评审修订，见 §13）
+- [plans/lyrics-workspace-split.md](plans/lyrics-workspace-split.md) — 歌词工作台拆成「逐字稿」与「翻译」：只读盘点（非显示语言歌曲、自带译文）、翻译流水线、译文来源与出网方案、文案修正、P0–P3 拆分
 - [plans/library-row-identity.md](plans/library-row-identity.md) — 库行身份：`addedAt` 被「删行重建」重置的机制、无 UUID 的现状、墓碑/认领三级修复，以及「匹配旧歌曲」手动入口任务书（2026-12-09）
 - [plans/song-dockets.md](plans/song-dockets.md) — 曲目档案与稳定 UUID：主键属于歌、档案永久保留、匹配事务与设置里的「匹配旧歌曲」面板（执行任务书，2026-12-09）
 - [plans/metadata-workspace.md](plans/metadata-workspace.md) — 元数据工作台（第一版）：总览与缺失筛查、歌词三态、512 封面为什么要显式量、自绘下拉的原因
@@ -43,6 +46,7 @@
 | [plans/release-readiness.md](plans/release-readiness.md) | 发布就绪评估：距离可发布差什么、开发版 `data` 为什么粘不进打包版（origin 隔离）、覆盖升级的三个伤数据点与修复方案（2026-12-04） | 现行 |
 | [plans/release-contract.md](plans/release-contract.md) | 发布与升级契约：四条不变量（一个数据根/origin/模组目录/覆盖不碰 data）、P0 任务表、R 系列代码规则、六道自动门与人工冒烟清单（2026-12-04 起稿，2026-12-05 全部落地，见 §10） | 现行 |
 | [plans/release-audit-2026-12-08.md](plans/release-audit-2026-12-08.md) | 发布前审计：12-05..12-08 的 38 个提交、修前 3 红/修后 0 红的门禁原始数字、重打的包与冒烟，以及仍未解决的七条（年度盘点帮助页与 e2e、产品名、签名、版本号、UTC 边界、hifi lint 例外） | 现行 |
+| [plans/release-audit-2026-12-10.md](plans/release-audit-2026-12-10.md) | 发布后审计：快照 `2ce53f2c0` 之后 12 个提交的逐条结论、修掉的四件小事（取消隐藏丢 missing 标记、隐藏链路缺测试、玻璃条样式表注释与 BOM、README 索引）、没修的跨层问题（隐藏计数把 missing 算进去）与门禁原始输出 | 现行 |
 | [plans/release-notes-0.1.0.md](plans/release-notes-0.1.0.md) | 0.1.0 发布说明：装机/数据位置、未签名 exe 的 SmartScreen 处理与 SHA-256 校验、覆盖升级、已知限制（无自动更新、无 mpv、北京时间年界） | 历史 |
 | [plans/release-notes-0.8.2-0.1.md](plans/release-notes-0.8.2-0.1.md) | 0.8.2-0.1 测试包：模型统一落 data/components/models、设置页版本行与仓库链接、合并说明只写更新内容 | 当前 |
 | [plans/release-notes-0.8.2.md](plans/release-notes-0.8.2.md) | 0.8.2 发布说明：0.1.0 以来的歌词重构、曲目档案与「匹配旧歌曲」、探索墙与年度盘点、版本号与上游 0.8.2 的关系、已知限制 | 历史 |

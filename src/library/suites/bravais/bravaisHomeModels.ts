@@ -150,7 +150,7 @@ export type BravaisDirectoryRow = {
     ignoredPath?: string;
 };
 
-export type BravaisDirectoryActionId = 'play' | 'enqueue' | 'create-playlist' | 'remove' | 'clear';
+export type BravaisDirectoryActionId = 'play' | 'enqueue' | 'create-playlist' | 'hide' | 'remove' | 'clear';
 
 export type BravaisDirectoryPanel = {
     title: string;
