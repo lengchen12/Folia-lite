@@ -34,6 +34,12 @@ vite 而重新跑 electron-builder，用 `node dev/packaging/buildPortable.mjs -
 `data/components/models/README.txt`），并在 `win-unpacked/` 写一份 `README-upgrade.txt` 一起进 zip；
 打完之后它不还原 `data/`，因为它只改 `release/win-unpacked/`，不碰开发数据根。
 
+`packaging/portable/electron-builder.json` 的 `files` 还排除了 `node_modules` 里的
+`*.ts/.tsx/.h/.hh/.hpp/.cc/.cpp/.lib/.pdb/.def`、`doc/`、`docs/`、`*.md` 与 `*.map`——koffi 的
+napi 头文件和 doc、ajv 的 TS 源、各包的 README 都不进 asar。2026-12-11 实测 asar
+34.59 → 33.53 MB、条目 3011 → 2839，打包冒烟通过。运行时只 `require` `.js` 与 `.node`，
+这些后缀不影响功能；新增依赖若把运行时代码放在这些后缀里，必须先在 `files` 里把它加回来。
+
 ## 升级与回滚
 
 覆盖升级只允许一种操作：**把新 zip 解压到旧应用目录里，覆盖同名文件**。数据全部在 `data/`：

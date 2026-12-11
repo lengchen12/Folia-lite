@@ -14,7 +14,20 @@
         "electron/**/*",
         "shared/**/*",
         "package.json",
-        "!**/*.map"
+        "!**/*.map",
+        "!**/node_modules/**/*.ts",
+        "!**/node_modules/**/*.tsx",
+        "!**/node_modules/**/*.h",
+        "!**/node_modules/**/*.hh",
+        "!**/node_modules/**/*.hpp",
+        "!**/node_modules/**/*.cc",
+        "!**/node_modules/**/*.cpp",
+        "!**/node_modules/**/*.lib",
+        "!**/node_modules/**/*.pdb",
+        "!**/node_modules/**/*.def",
+        "!**/node_modules/**/doc/**",
+        "!**/node_modules/**/docs/**",
+        "!**/node_modules/**/*.md"
     ],
     "extraFiles": [
         {

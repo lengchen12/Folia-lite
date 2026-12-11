@@ -454,11 +454,6 @@
       "count": 20
     }
   },
-  "electron/stageConnectionFile.cjs": {
-    "@stylistic/indent": {
-      "count": 48
-    }
-  },
   "electron/tempDirEnvironment.cjs": {
     "@stylistic/indent": {
       "count": 18
