@@ -45,6 +45,7 @@
 | [packaging.md](packaging.md) | 绿色版打包：构建序列、electron-builder 配置、体积账 | 现行 |
 | [plans/release-readiness.md](plans/release-readiness.md) | 发布就绪评估：距离可发布差什么、开发版 `data` 为什么粘不进打包版（origin 隔离）、覆盖升级的三个伤数据点与修复方案（2026-12-04） | 现行 |
 | [plans/release-contract.md](plans/release-contract.md) | 发布与升级契约：四条不变量（一个数据根/origin/模组目录/覆盖不碰 data）、P0 任务表、R 系列代码规则、六道自动门与人工冒烟清单（2026-12-04 起稿，2026-12-05 全部落地，见 §10） | 现行 |
+| [plans/layered-packaging.md](plans/layered-packaging.md) | 分层打包（拆包发布）计划：runtime/app 两层边界、版本闸门、完整包 + app-only 形态、任务分解与验收（2026-12-11 起稿，后续分步落地） | 待办 |
 | [plans/release-audit-2026-12-08.md](plans/release-audit-2026-12-08.md) | 发布前审计：12-05..12-08 的 38 个提交、修前 3 红/修后 0 红的门禁原始数字、重打的包与冒烟，以及仍未解决的七条（年度盘点帮助页与 e2e、产品名、签名、版本号、UTC 边界、hifi lint 例外） | 现行 |
 | [plans/release-audit-2026-12-10.md](plans/release-audit-2026-12-10.md) | 发布后审计：快照 `2ce53f2c0` 之后 12 个提交的逐条结论、修掉的四件小事（取消隐藏丢 missing 标记、隐藏链路缺测试、玻璃条样式表注释与 BOM、README 索引）、没修的跨层问题（隐藏计数把 missing 算进去）与门禁原始输出 | 现行 |
 | [plans/release-notes-0.1.0.md](plans/release-notes-0.1.0.md) | 0.1.0 发布说明：装机/数据位置、未签名 exe 的 SmartScreen 处理与 SHA-256 校验、覆盖升级、已知限制（无自动更新、无 mpv、北京时间年界） | 历史 |
