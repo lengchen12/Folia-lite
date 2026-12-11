@@ -129,6 +129,19 @@ function stripBundledLicenses() {
     console.log(`[pack] stripped ${CHROMIUM_LICENSES_FILE} (${(bytes / 1024 / 1024).toFixed(1)} MB)`);
 }
 
+/**
+ * The unpacked folder is reused between builds: electron-builder overwrites its own output but
+ * leaves behind whatever the app wrote there when it was started from this folder. The zip is a
+ * copy of this tree, so a stale root-level `logs/` (crash logs from a smoke run) would ship to
+ * every user. Remove the app-owned runtime folders before collecting; `data/` is rebuilt from the
+ * placeholders right after.
+ */
+function cleanRuntimeFolders() {
+    for (const relative of ['logs', 'data']) {
+        fs.rmSync(path.join(unpacked, relative), { recursive: true, force: true });
+    }
+}
+
 function writePlaceholders() {
     const files = [
         ['data/README.txt', DATA_README],
@@ -257,6 +270,7 @@ function main() {
     }
     const exe = assertUnpacked();
     stripBundledLicenses();
+    cleanRuntimeFolders();
     writePlaceholders();
 
     const files = collectFiles(unpacked);

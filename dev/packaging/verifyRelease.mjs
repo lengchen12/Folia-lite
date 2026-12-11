@@ -89,7 +89,7 @@ if (!dataEntries.includes('data/README.txt')) problem('zip 里没有 data/README
 if (!dataEntries.includes('data/components/models/README.txt')) problem('zip 里没有 data/components/models/README.txt');
 
 // 3. 覆盖升级风险文件
-for (const forbidden of ['data/config.json', 'data/session', 'data/ai-usage.jsonl', 'data/cache', 'data/logs']) {
+for (const forbidden of ['data/config.json', 'data/session', 'data/ai-usage.jsonl', 'data/cache', 'data/logs', 'logs']) {
     if (names.includes(forbidden) || names.some(name => name.startsWith(`${forbidden}/`))) {
         problem(`zip 里打包了真实数据：${forbidden}`);
     }
