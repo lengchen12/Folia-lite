@@ -83,6 +83,12 @@ rows.push(restored);
 点进隐藏管理却看不到它（那里只列 `hiddenByUser`）。
 **建议**：要么把文案改成中性的「另有 N 首不在曲库」，要么下一轮把 `hiddenByUser` 加进 collection 契约。
 
+**已修（2026-12-10，同一天）**：`useLocalLibrary` 读整表时顺手分出 `hiddenSongIds`（经
+`LibraryHomeData.hiddenSongIds` 传到集合宿主），歌单头的计数改由
+`core/collection/hiddenPlaylistMembers.ts` 求交，文案保持「已隐藏」；单测见
+`test/unit/library/core/hiddenPlaylistMembers.test.ts`。`listHiddenSongIds()` 仍是 async 全表读，
+没有进渲染路径。
+
 ### 3.2 `df4795241` 的「docs 提交回退源码」
 
 见 §1。当前 HEAD 正确，但这类误提交没有门禁能挡住（`dedicatus` 只看登记表）。建议后续 docs 提交前

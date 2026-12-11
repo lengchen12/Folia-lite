@@ -1750,7 +1750,7 @@ export default {
     "radioTab": "Radio",
     "explore": "Explore",
     "exploreRefresh": "Refresh",
-    "wallNavFolders": "Show as list",
+    "wallNavFolders": "Folders",
     "wallNavArtists": "Artists",
     "wallNavAlbums": "Albums",
     "wallNavPlaylists": "Playlists",

@@ -121,7 +121,7 @@ function LatticeHeading({
                             className="lattice-heading-action"
                             onClick={() => onSectionAction?.('play', songs, section.note)}
                         >
-                            <Play size={14} aria-hidden />
+                            <Play size={17} aria-hidden />
                             {t('home.sectionPlay')}
                         </button>
                         <button
@@ -129,7 +129,7 @@ function LatticeHeading({
                             className="lattice-heading-action"
                             onClick={() => onSectionAction?.('list', songs, section.note)}
                         >
-                            <List size={14} aria-hidden />
+                            <List size={17} aria-hidden />
                             {t('home.sectionList')}
                         </button>
                         <button
@@ -139,7 +139,7 @@ function LatticeHeading({
                             data-tip={t('home.sectionWhy')}
                             onClick={() => onSectionAction?.('explain', songs, section.note)}
                         >
-                            <Info size={15} aria-hidden />
+                            <Info size={18} aria-hidden />
                         </button>
                     </span>
                 )}

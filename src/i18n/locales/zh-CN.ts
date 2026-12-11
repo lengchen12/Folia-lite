@@ -1750,7 +1750,7 @@ export default {
     "radioTab": "推荐",
     "explore": "探索",
     "exploreRefresh": "换一批",
-    "wallNavFolders": "列表显示",
+    "wallNavFolders": "目录",
     "wallNavArtists": "歌手",
     "wallNavAlbums": "专辑",
     "wallNavPlaylists": "歌单",

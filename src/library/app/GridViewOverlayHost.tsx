@@ -39,6 +39,7 @@ import {
 } from '../registry';
 import { resolveLibraryLayerPresentation } from '../core/suite/libraryStage';
 import { projectNavigationTrail, resolveCollectionPush } from '../core/collection/collectionNavigation';
+import { countHiddenPlaylistMembers } from '../core/collection/hiddenPlaylistMembers';
 import { LIBRARY_HOME_SESSION_KEY } from './librarySuiteChoice';
 import LibrarySuiteStageSlot from './LibrarySuiteStageSlot';
 
@@ -139,6 +140,7 @@ const resolveLiveLocalCollection = (
     collection: LocalGridViewCollectionDescriptor,
     surfaceProps: HomeSurfaceProps,
     catalog: LibraryLocalCatalogSnapshot,
+    hiddenSongIds: ReadonlySet<string>,
 ): LocalGridViewCollectionDescriptor | null => {
     if (!collection.playlistId) {
         return refreshLocalGridViewCollection(
@@ -156,7 +158,10 @@ const resolveLiveLocalCollection = (
     const validSongIds = new Set(surfaceProps.localSongs.map(song => song.id));
     const songIds = playlist.songIds.filter(songId => validSongIds.has(songId));
     // 被隐藏的成员仍在歌单里、也仍在曲库表里，只是不在 `localSongs` 这一份可见快照里。
-    const hiddenTrackCount = playlist.songIds.length - songIds.length;
+    // 但「不在可见快照里」有两种：用户自己隐藏的（hiddenByUser），和文件暂时不在的（扫描器标的
+    // missing，拔盘 / 挪走一首歌）。隐藏管理页只列前者，所以「另有 N 首已隐藏」也只数前者；
+    // 缺失的歌按现有取舍完全不提（见 docs/plans/release-audit-2026-12-10.md §3.1）。
+    const hiddenTrackCount = countHiddenPlaylistMembers(playlist.songIds, hiddenSongIds);
 
     return {
         ...collection,
@@ -231,6 +236,11 @@ const GridViewOverlayHost: React.FC<GridViewOverlayHostProps> = ({
     // 本地集合的自定义封面（键 → URL）：盖在下面由曲目推出来的自动封面上。
     const localCollectionCoverUrls = useLocalCollectionCoverUrls();
     const selectedCollectionKey = collectionKey(selectedCollection);
+    // 用户手动隐藏的 id：歌单头的「另有 N 首已隐藏」按它数，缺失（missing）的歌不在里面。
+    const hiddenSongIdSet = useMemo(
+        () => new Set(surfaceProps.hiddenSongIds ?? []),
+        [surfaceProps.hiddenSongIds],
+    );
     const refreshedSelectedCollection = useMemo(() => {
         if (!selectedCollection || !isLocalGridViewCollection(selectedCollection)) {
             if (selectedCollection?.source !== 'online') return selectedCollection;
@@ -244,8 +254,8 @@ const GridViewOverlayHost: React.FC<GridViewOverlayHostProps> = ({
                 : selectedCollection;
         }
 
-        return resolveLiveLocalCollection(selectedCollection, surfaceProps, localLibraryCatalog);
-    }, [surfaceProps, surfaceProps.localPlaylists, surfaceProps.localSongs, surfaceProps.playlists, localLibraryCatalog, selectedCollection]);
+        return resolveLiveLocalCollection(selectedCollection, surfaceProps, localLibraryCatalog, hiddenSongIdSet);
+    }, [surfaceProps, surfaceProps.localPlaylists, surfaceProps.localSongs, surfaceProps.playlists, localLibraryCatalog, selectedCollection, hiddenSongIdSet]);
     // Navidrome 歌单的名字以刷新过的歌单列表为准：改名之后 refreshNavidromePlaylists 带回新名字，
     // 不必就地改写导航栈里的描述（嵌套返回再进来也还是新名字）。单独一层 memo：别的来源不随歌单列表换新对象
     // （本地集合的 effect 会清空这个列表，放进同一个 memo 会互相触发）。

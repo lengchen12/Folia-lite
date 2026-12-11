@@ -6,7 +6,8 @@
 
 import { useCallback, useMemo, useState } from 'react';
 import type { LocalPlaylist, LocalSong, SongResult } from '../types';
-import { getLocalSongs } from '../services/db';
+import { readLocalLibrary } from '../services/db';
+import { splitLocalLibraryRows } from '../services/localSongAvailability';
 import { addSongsToLocalPlaylist, buildCanonicalLocalSongIdIndex, createLocalPlaylist, getLocalPlaylists, removeSongsFromLocalPlaylist } from '../services/localPlaylistService';
 import { collectSongRatings, getLastSongRating, nextSongRating, rateSong } from '../services/songRating';
 import type { SongRating } from '../services/ratingNames';
@@ -20,6 +21,11 @@ import { useTranslation } from 'react-i18next';
 export type LocalLibraryController = {
     localSongs: LocalSong[];
     localPlaylists: LocalPlaylist[];
+    /**
+     * 用户手动隐藏的歌曲 id（`hiddenByUser`）。它们和「文件暂时不在」的行一样不在 `localSongs` 里，
+     * 所以单独留一份：歌单头的「另有 N 首已隐藏」只能按这些数。
+     */
+    hiddenSongIds: string[];
     loadLocalSongs: () => Promise<void>;
     loadLocalPlaylists: () => Promise<void>;
     /** Re-reads the library, then rebuilds the playing song and the queue from it. */
@@ -40,6 +46,16 @@ export const useLocalLibrary = (): LocalLibraryController => {
     const { t } = useTranslation();
     const [localSongs, setLocalSongs] = useState<LocalSong[]>([]);
     const [localPlaylists, setLocalPlaylists] = useState<LocalPlaylist[]>([]);
+    const [hiddenSongIds, setHiddenSongIds] = useState<string[]>([]);
+
+    // 曲库两份「看不见的歌」：用户自己隐藏的（hiddenByUser）与文件暂时不在的（扫描器标的 missing）。
+    // 它们都被 getLocalSongs() 滤掉，只能从整表行里分开；这里顺手留下隐藏 id，界面按它数「已隐藏」。
+    const applyLibraryRows = useCallback((rows: readonly LocalSong[]) => {
+        const split = splitLocalLibraryRows(rows);
+        setLocalSongs(split.songs);
+        setHiddenSongIds(split.hiddenSongIds);
+        return split;
+    }, []);
 
     const resolveLocalSongRecord = useCallback((song: SongResult | null | undefined): LocalSong | undefined => {
         if (!song || !isLocalPlaybackSong(song)) return undefined;
@@ -48,11 +64,11 @@ export const useLocalLibrary = (): LocalLibraryController => {
 
     const loadLocalSongs = useCallback(async () => {
         try {
-            setLocalSongs(await getLocalSongs());
+            applyLibraryRows((await readLocalLibrary()).songs);
         } catch (error) {
             console.error('[Library] failed to load local songs:', error);
         }
-    }, []);
+    }, [applyLibraryRows]);
 
     const loadLocalPlaylists = useCallback(async () => {
         try {
@@ -65,8 +81,8 @@ export const useLocalLibrary = (): LocalLibraryController => {
     }, [t]);
 
     const onRefreshLocalSongs = useCallback(async () => {
-        const [songs] = await Promise.all([getLocalSongs(), loadLocalPlaylists()]);
-        setLocalSongs(songs);
+        const [library] = await Promise.all([readLocalLibrary(), loadLocalPlaylists()]);
+        const { songs } = applyLibraryRows(library.songs);
 
         // Everything the player holds is built from a library record, so a record that is gone (its
         // file deleted, its folder removed) takes its song out of the queue rather than leaving a
@@ -83,7 +99,7 @@ export const useLocalLibrary = (): LocalLibraryController => {
             if (rebuiltCurrent) makeSongCurrent(rebuiltCurrent);
         }
         store.setPlayQueue(store.playQueue.map(rebuild).filter((song): song is SongResult => song !== null));
-    }, [loadLocalPlaylists]);
+    }, [applyLibraryRows, loadLocalPlaylists]);
 
     const favoritePlaylist = useMemo(
         () => localPlaylists.find(playlist => playlist.isFavorite) ?? null,
@@ -184,6 +200,7 @@ export const useLocalLibrary = (): LocalLibraryController => {
     return {
         localSongs,
         localPlaylists,
+        hiddenSongIds,
         loadLocalSongs,
         loadLocalPlaylists,
         onRefreshLocalSongs,

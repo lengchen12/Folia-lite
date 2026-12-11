@@ -1750,7 +1750,7 @@ export default {
     "radioTab": "Radio",
     "explore": "Jelajahi",
     "exploreRefresh": "Muat ulang",
-    "wallNavFolders": "Tampilkan sebagai daftar",
+    "wallNavFolders": "Folder",
     "wallNavArtists": "Artis",
     "wallNavAlbums": "Album",
     "wallNavPlaylists": "Playlist",

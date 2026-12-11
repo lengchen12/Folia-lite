@@ -15,6 +15,26 @@ export const isLocalSongAvailable = (song: LocalSong): boolean => !isLocalSongMi
 export const filterAvailableLocalSongs = (songs: readonly LocalSong[]): LocalSong[] =>
     songs.filter(isLocalSongAvailable);
 
+/**
+ * 用户自己点了「隐藏」的行。扫描器标的 `missing` 没有这个字段，所以它是区分
+ * 「用户隐藏」与「文件暂时不在」的唯一依据——两者都是 `availability === 'missing'`，
+ * 都会被 `getLocalSongs()` 滤掉。
+ */
+export const isLocalSongHiddenByUser = (song: LocalSong): boolean => song.hiddenByUser === true;
+
+/**
+ * 把一份完整曲库行（`readLocalLibrary()` / `getLocalSongs({ includeMissing: true })`）拆成
+ * 曲库看得见的那份和用户手动隐藏的 id。隐藏 id 的集合与隐藏管理页同源（只认 `hiddenByUser`），
+ * 歌单头的「另有 N 首已隐藏」就该只数这些。
+ */
+export const splitLocalLibraryRows = (songs: readonly LocalSong[]): {
+    songs: LocalSong[];
+    hiddenSongIds: string[];
+} => ({
+    songs: filterAvailableLocalSongs(songs),
+    hiddenSongIds: songs.filter(isLocalSongHiddenByUser).map(song => song.id),
+});
+
 /** 扫描发现文件回来、或用户取消隐藏时，把可用性字段清干净。 */
 export const clearLocalSongMissingState = (song: LocalSong): void => {
     delete song.availability;

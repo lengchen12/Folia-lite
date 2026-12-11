@@ -56,6 +56,12 @@ export interface LibraryHomeData {
     cloudPlaylist?: ProviderCollection | null;
     currentTrack?: SongResult | null;
     localSongs: LocalSong[];
+    /**
+     * 用户自己隐藏的歌曲 id（`LocalSong.hiddenByUser`）。这些行不在 `localSongs` 里，但仍在歌单的
+     * `songIds` 里，和「文件暂时不在」（扫描器标的 `missing`）混在一起；两者都缺 `localSongs` 的
+     * 那一份 id，只有这份集合能分开。歌单头的「另有 N 首已隐藏」只数这些（不传时按「没有」处理）。
+     */
+    hiddenSongIds?: string[];
     localLibraryCatalog: LibraryLocalCatalogSnapshot;
     localPlaylists: LocalPlaylist[];
     onRefreshLocalSongs: () => Promise<void> | void;

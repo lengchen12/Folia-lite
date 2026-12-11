@@ -40,6 +40,8 @@ export type HomeModelDeps = {
     /** 退出搜索：宿主把地址退回搜索前的页面。 */
     onSearchExit: () => void;
     localSongs: HomeSurfaceProps['localSongs'];
+    /** 用户手动隐藏的 id：`localSongs` 里没有它们，歌单头却要按它们数「已隐藏」。 */
+    hiddenSongIds: HomeSurfaceProps['hiddenSongIds'];
     localLibraryCatalog: HomeSurfaceProps['localLibraryCatalog'];
     localPlaylists: HomeSurfaceProps['localPlaylists'];
     onRefreshLocalSongs: HomeSurfaceProps['onRefreshLocalSongs'];
@@ -76,6 +78,7 @@ export const buildHomeModel = ({
     searchRoute,
     onSearchExit,
     localSongs,
+    hiddenSongIds,
     localLibraryCatalog,
     localPlaylists,
     onRefreshLocalSongs,
@@ -132,6 +135,7 @@ export const buildHomeModel = ({
             searchRoute,
             onSearchExit,
             localSongs,
+            hiddenSongIds,
             localLibraryCatalog,
             user: null,
             playlists: [],

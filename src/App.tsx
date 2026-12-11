@@ -718,6 +718,7 @@ export default function App() {
     const {
         localSongs,
         localPlaylists,
+        hiddenSongIds,
         loadLocalSongs,
         loadLocalPlaylists,
         onRefreshLocalSongs,
@@ -1674,6 +1675,7 @@ export default function App() {
         searchRoute,
         onSearchExit: exitSearch,
         localSongs,
+        hiddenSongIds,
         localLibraryCatalog,
         localPlaylists,
         onRefreshLocalSongs,
