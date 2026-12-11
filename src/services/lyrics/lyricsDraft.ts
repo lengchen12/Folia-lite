@@ -10,6 +10,7 @@ import {
     type LyricsDraft,
     type LyricsDraftKind,
     type LyricsDraftParams,
+    type LyricsDraftSource,
 } from './lyricsDraftModel';
 
 // src/services/lyrics/lyricsDraftModel.ts 之上的存储层：草稿住在缓存表里（与 analysis 行同层），
@@ -26,6 +27,10 @@ export type LyricsDraftInput = {
     chars: number;
     refined: boolean;
     params?: LyricsDraftParams;
+    /** 翻译草稿取自哪个歌词来源（第 2 步的页签），见 `LyricsDraft.source`。 */
+    source?: LyricsDraftSource;
+    /** 用户手工还原过的行（正文），识别时要跳过它们，见 `LyricsDraft.restored`。 */
+    restored?: readonly string[];
 };
 
 const asDraft = (value: unknown): LyricsDraft | null => (isLyricsDraft(value) ? value : null);
@@ -66,6 +71,8 @@ export const saveLyricsDraft = async (input: LyricsDraftInput, now: number = Dat
         refined: input.refined,
         createdAt: now,
         ...(input.params ? { params: input.params } : {}),
+        ...(input.source ? { source: input.source } : {}),
+        ...(input.restored && input.restored.length > 0 ? { restored: [...input.restored] } : {}),
     };
     await saveToCache(lyricsDraftKey(input.songId), draft);
     await pruneLyricsDrafts(now);

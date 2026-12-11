@@ -261,10 +261,12 @@ const SourceSection: React.FC = () => {
     const playQueue = usePlaybackStore(state => state.playQueue);
     const priority = useLyricSettingsStore(state => state.localLyricsPriority);
     const setSection = useLyricsWorkspaceStore(state => state.setSection);
+    const mode = useLyricsWorkspaceStore(state => state.mode);
+    const translationSong = useLyricsWorkspaceStore(state => state.translationSong);
 
-    // 目标歌：正在播放的那首，否则队列第一首。和工作台顶部的规则一致。
-    const song: SongResult | null = currentSong ?? playQueue.at(0) ?? null;
-    const songId = song ? songIdOf(song) : null;
+    // 目标歌：逐字稿跟着播放走；翻译工作台的目标是第一步选出来的那首。
+    const song: SongResult | null = mode === 'translation' ? null : currentSong ?? playQueue.at(0) ?? null;
+    const songId = mode === 'translation' ? translationSong?.id ?? null : song ? songIdOf(song) : null;
 
     const [candidates, setCandidates] = useState<ExistingCandidate[]>([]);
     const [activeKey, setActiveKey] = useState<ExistingCandidateKey>('local');
@@ -994,14 +996,6 @@ const SourceSection: React.FC = () => {
                                                 className={`whitespace-pre-wrap break-words ${translationIsTheSong ? 'text-[color:var(--st-t1)]' : 'text-[color:var(--st-t3)]'}`}
                                             >
                                                 {t('lyricsWorkspace.sourceLineTranslation')}{line.translation}
-                                            </div>
-                                        ) : null}
-                                        {line.romanization ? (
-                                            <div
-                                                data-lyrics-source-line-romanization={index}
-                                                className="whitespace-pre-wrap break-words text-[color:var(--st-t3)]"
-                                            >
-                                                {t('lyricsWorkspace.sourceLineRomanization')}{line.romanization}
                                             </div>
                                         ) : null}
                                     </div>

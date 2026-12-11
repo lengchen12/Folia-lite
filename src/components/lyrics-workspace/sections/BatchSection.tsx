@@ -124,7 +124,6 @@ const BatchSection: React.FC = () => {
 
     const [playlists, setPlaylists] = useState<LocalPlaylist[]>([]);
     const [playlistId, setPlaylistId] = useState('');
-    const [translate, setTranslate] = useState(false);
     // 批量默认 standard：fine 是每首听写 ×5，整轮等待时间会从约一小时变五小时，
     // 所以它必须是这一轮开始前用户明确的选择，不继承单曲。
     const [transcriptWindow, setTranscriptWindow] = useState<TranscriptWindow>(() => readBatchTranscriptWindow());
@@ -192,7 +191,6 @@ const BatchSection: React.FC = () => {
                             if (!playlistId || state.running) return;
                             void runBatchLyrics({
                                 playlistId,
-                                translateNonChinese: translate,
                                 transcript: transcriptWindow,
                             });
                         }}
@@ -214,16 +212,6 @@ const BatchSection: React.FC = () => {
                             saveBatchTranscriptWindow(value);
                         }}
                     />
-                    <label className="ml-auto flex items-center gap-2 text-[12px] text-[color:var(--st-t2)]">
-                        <input
-                            type="checkbox"
-                            checked={translate}
-                            disabled={state.running}
-                            data-lyrics-batch-translate=""
-                            onChange={event => setTranslate(event.target.checked)}
-                        />
-                        {t('lyricsWorkspace.batchTranslateNonChinese')}
-                    </label>
                 </div>
             </Bar>
 

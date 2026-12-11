@@ -27,6 +27,8 @@ export const Bar: React.FC<{ children: React.ReactNode; testId?: string }> = ({ 
     </div>
 );
 
+// 填色按钮的 hover 不能再换一层底色：`--st-track` 是滑杆轨道那种淡色，换上去等于把底纹擦掉，
+// 看着就是「鼠标放上去反而没有 hover」（2026-12-11 用户第 3 条）。所以保留底色、只提亮一点。
 export const Btn: React.FC<{
     children: React.ReactNode;
     onClick: () => void;
@@ -39,10 +41,10 @@ export const Btn: React.FC<{
         data-lyrics-workspace-button={testId}
         onClick={onClick}
         disabled={disabled}
-        className={`inline-flex items-center gap-1.5 rounded-lg px-2.5 py-1.5 text-[12px] leading-4 transition-colors disabled:opacity-45 ${
+        className={`inline-flex items-center gap-1.5 rounded-lg px-2.5 py-1.5 text-[12px] leading-4 transition-[background-color,filter,color] disabled:opacity-45 ${
             tone === 'primary'
-                ? 'bg-[var(--st-fill2)] text-[color:var(--st-t1)] hover:bg-[var(--st-fill3)]'
-                : 'text-[color:var(--st-t2)] hover:bg-[var(--st-fill2)]'
+                ? 'bg-[var(--st-fill2)] text-[color:var(--st-t1)] hover:brightness-[1.28] active:brightness-95'
+                : 'text-[color:var(--st-t2)] hover:bg-[var(--st-fill2)] hover:text-[color:var(--st-t1)]'
         }`}
     >
         {children}

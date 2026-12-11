@@ -9,8 +9,8 @@
 // 语义与优先级：
 // - `sidecar` = 音频旁边那份外挂歌词文件（`.lrc`/`.vtt`/…）存在。镜像优先，老记录（没有镜像
 //   字段）回落到 `localLyricsOrigin === 'sidecar'` 的播放槽位。
-// - `system`  = 曲库/工作台写回的那份（`localLyricsOrigin === 'upload'`）。`origin` 缺失的老
-//   记录只能按「槽位里有正文」算成 system，和元数据工作台的老口径一致。
+// - `system`  = 曲库里存着的那份，也就是播放槽位（`localLyricsContent`），无论它是工作台写回的
+//   （`origin === 'upload'`）还是从外挂收进来的（`origin === 'sidecar'`）——槽位就是库。
 // - `embedded` = 音频标签里的内嵌歌词。
 // 三者互不排斥；播放用哪一份仍由 `selectLocalSongLyricsSource` 决定（upload > sidecar > embedded）。
 
@@ -50,10 +50,19 @@ const readSidecarLyrics = (song: LocalSong): LocalSongLyricInventoryEntry | unde
     };
 };
 
-/** 曲库/工作台写回的那份歌词。`origin` 缺失的老记录按「槽位里有正文」认。 */
+/**
+ * 曲库里存着的那份歌词 —— 也就是播放槽位本身。
+ *
+ * 以前这里只认 `origin === 'upload'`（外加没有 origin 的老记录），于是「从外挂收进来、正文已经
+ * 落库」的歌，界面上一律显示「数据库没有歌词」，而同一份正文又被算进「外挂」那一格
+ * （2026-12-10 报的 My Heart Will Go On：`hasLocalLyrics` 为真、槽位有一整份词级 LRC、
+ * `origin` 是 sidecar —— 数据一点没丢，是口径错了）。
+ *
+ * 槽位就是库，`origin` 只说明这份正文是怎么进来的；外挂文件本身另有 `sidecar` 那一格记账。
+ * 所以只要槽位标着有、或者槽位里有正文，就算库里有。
+ */
 const readSystemLyrics = (song: LocalSong): LocalSongLyricInventoryEntry | undefined => {
-    const legacyUnattributed = song.localLyricsOrigin === undefined && (song.hasLocalLyrics || hasText(song.localLyricsContent));
-    const present = song.localLyricsOrigin === 'upload' || legacyUnattributed;
+    const present = song.hasLocalLyrics || song.localLyricsOrigin === 'upload' || hasText(song.localLyricsContent);
     if (!present) return undefined;
     return {
         content: song.localLyricsContent,

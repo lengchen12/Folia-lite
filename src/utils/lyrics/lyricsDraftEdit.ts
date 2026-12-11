@@ -304,3 +304,82 @@ export const writeLineAnnotations = (
         { song: envelope.song, source: envelope.source, offsetMs: envelope.offsetMs },
     ));
 };
+
+/**
+ * 把一组编辑（改字 / 写译文 / 删行）落回 `.fia`，**逐字时间原样保留**。
+ *
+ * 与 `reviseDraftFia` 的区别只在「没被改过的那一行」：那边为了合并行会把所有行的 words 压成
+ * 一个整行词，这边只有真被改了字的行才退化，其余行连 words 带译文一起不动。翻译回写曲库走
+ * 这条：整首歌 90% 的行只多了一句译文，不该因此丢掉逐字高亮。
+ *
+ * 文档级的 `isWordByWord` 跟着留下的行重新算：保住了行内 words 却写 false，
+ * 下游按这个字段判断「是不是逐字稿」时会把它当行级稿（2026-12-11 审计 P3）。
+ */
+export const applyDraftEditsPreservingWords = (
+    fia: string,
+    edits: {
+        texts?: ReadonlyMap<number, string>;
+        translations?: ReadonlyMap<number, string>;
+        deleted?: ReadonlySet<number>;
+    },
+): string | null => {
+    const lyrics = parseFoliaLyricDocument(fia);
+    const envelope = envelopeOf(fia);
+    if (!lyrics || !envelope) return null;
+    const texts = edits.texts ?? new Map<number, string>();
+    const translations = edits.translations ?? new Map<number, string>();
+    const deleted = edits.deleted ?? new Set<number>();
+    const lines: Line[] = [];
+    lyrics.lines.forEach((line, index) => {
+        if (deleted.has(index)) return;
+        const text = (texts.get(index) ?? line.fullText).trim();
+        if (!text) return;
+        const translation = (translations.get(index) ?? line.translation ?? '').trim();
+        const changed = text !== line.fullText.trim();
+        const next: Line = { ...line, fullText: text };
+        if (changed) {
+            next.words = [{ text, startTime: line.startTime, endTime: line.endTime }];
+        }
+        if (translation) next.translation = translation;
+        else delete next.translation;
+        lines.push(next);
+    });
+    if (lines.length === 0) return null;
+    return serializeFoliaLyricDocument(buildFoliaLyricDocument(
+        { ...lyrics, lines, isWordByWord: lines.some(line => line.words.length > 1) },
+        { song: envelope.song, source: envelope.source, offsetMs: envelope.offsetMs },
+    ));
+};
+
+/**
+ * 原文 ↔ 译文整份对调。
+ *
+ * 有些歌其实是中文歌，只是把中文写进了译文的槽位（用户 2026-12-11：“戴韩安妮这首狼之风暴，
+ * 其实是中文歌，只是放进了双语”）。对调之后，第 3 步改的就是中文、第 4 步写进曲库的也是中文。
+ *
+ * 只动有译文的那几行：没有译文的行原样留着——整份对调不等于把空行也换过去。
+ * 文字整句换了，原来那一行的逐字时间轴不再成立，所以塌回「整行一个词」，时间沿用原来那句。
+ */
+export const swapTranslationLines = (fia: string): string | null => {
+    const lyrics = parseFoliaLyricDocument(fia);
+    const envelope = envelopeOf(fia);
+    if (!lyrics || !envelope) return null;
+    // 一行有译文都没有时不必重写整份文档（也没有可对调的东西）。
+    const hasTranslation = lyrics.lines.some(line => (line.translation ?? '').trim().length > 0);
+    if (!hasTranslation) return null;
+    const lines: Line[] = lyrics.lines.map(line => {
+        const translation = (line.translation ?? '').trim();
+        if (!translation) return line;
+        return {
+            ...line,
+            fullText: translation,
+            // 原正文变成译文：这一行的译文就是它原来那句原文。
+            translation: line.fullText,
+            words: [{ text: translation, startTime: line.startTime, endTime: line.endTime }],
+        };
+    });
+    return serializeFoliaLyricDocument(buildFoliaLyricDocument(
+        { ...lyrics, lines, isWordByWord: lines.some(line => line.words.length > 1) },
+        { song: envelope.song, source: envelope.source, offsetMs: envelope.offsetMs },
+    ));
+};

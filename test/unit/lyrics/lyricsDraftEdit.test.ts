@@ -5,7 +5,7 @@ import {
     parseFoliaLyricDocument,
     serializeFoliaLyricDocument,
 } from '../../../src/utils/lyrics/foliaLyricDocument';
-import { readDraftLines, reviseDraftFia, writeLineShifts, writeLineTimings, writeWordTimings } from '../../../src/utils/lyrics/lyricsDraftEdit';
+import { applyDraftEditsPreservingWords, readDraftLines, reviseDraftFia, swapTranslationLines, writeLineShifts, writeLineTimings, writeWordTimings } from '../../../src/utils/lyrics/lyricsDraftEdit';
 
 const line = (text: string, start: number, end: number): Line => ({
     fullText: text,
@@ -252,5 +252,70 @@ describe('writeWordTimings', () => {
     it('ignores an empty change set and unknown line indexes', () => {
         expect(writeWordTimings(twoWords, new Map())).toBeNull();
         expect(writeWordTimings(twoWords, new Map([[9, [{ text: 'x', startMs: 0, endMs: 100 }]]]))).toBeNull();
+    });
+});
+describe('applyDraftEditsPreservingWords', () => {
+    const wordedDraft = draft({
+        lines: [
+            {
+                fullText: '甲乙',
+                startTime: 1,
+                endTime: 3,
+                words: [
+                    { text: '甲', startTime: 1, endTime: 1.8 },
+                    { text: '乙', startTime: 1.8, endTime: 3 },
+                ],
+            },
+            line('整行', 3, 5),
+        ],
+    });
+
+    it('writes a translation without touching the word timings', () => {
+        const next = applyDraftEditsPreservingWords(wordedDraft, {
+            translations: new Map([[1, '整行译文']]),
+        });
+        expect(parseFoliaLyricDocument(next as string)?.lines[1].translation).toBe('整行译文');
+        expect(readDraftLines(next as string)[0].words).toEqual([
+            { text: '甲', startMs: 1000, endMs: 1800 },
+            { text: '乙', startMs: 1800, endMs: 3000 },
+        ]);
+    });
+
+    // 保留行内 words 却把文档级 isWordByWord 写成 false，下游会把它当行级稿（审计 P3）。
+    it('keeps the document word-by-word flag when the words survive', () => {
+        const next = applyDraftEditsPreservingWords(wordedDraft, {
+            translations: new Map([[0, '译文']]),
+        });
+        expect(parseFoliaLyricDocument(next as string)?.isWordByWord).toBe(true);
+    });
+});
+
+describe('swapTranslationLines', () => {
+    it('swaps text and translation for the lines that have one', () => {
+        const source = draft({
+            lines: [
+                { ...line('Every night in my dreams', 0, 2), translation: '每个夜晚' },
+                line('no translation here', 2, 4),
+            ],
+        });
+        const swapped = swapTranslationLines(source);
+        expect(swapped).not.toBeNull();
+        const lines = parseFoliaLyricDocument(swapped ?? '')?.lines ?? [];
+        expect(lines[0].fullText).toBe('每个夜晚');
+        expect(lines[0].translation).toBe('Every night in my dreams');
+        expect(lines[1].fullText).toBe('no translation here');
+        expect(lines[1].translation).toBeUndefined();
+    });
+
+    it('returns null when no line has a translation', () => {
+        expect(swapTranslationLines(threeLines)).toBeNull();
+    });
+
+    it('swaps back to the original when run twice', () => {
+        const source = draft({ lines: [{ ...line('Every night in my dreams', 0, 2), translation: '每个夜晚' }] });
+        const once = swapTranslationLines(source) ?? '';
+        const twice = swapTranslationLines(once) ?? '';
+        expect(textsOf(twice)).toEqual(['Every night in my dreams']);
+        expect((parseFoliaLyricDocument(twice)?.lines ?? [])[0].translation).toBe('每个夜晚');
     });
 });

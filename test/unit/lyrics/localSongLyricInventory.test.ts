@@ -42,7 +42,7 @@ describe('readLocalSongLyricInventory', () => {
         });
     });
 
-    it('reads an old record whose playback slot is still the sidecar file', () => {
+    it('counts a sidecar-origin playback slot as library lyrics too', () => {
         const inventory = readLocalSongLyricInventory(buildSong({
             hasLocalLyrics: true,
             localLyricsContent: '[00:01.00]外挂',
@@ -51,12 +51,17 @@ describe('readLocalSongLyricInventory', () => {
             localTranslationLyricsContent: '[00:01.00]译文',
         }));
 
+        // 正文就在库里：外挂那一格说明「音频旁边也有」，库这一格说明「这份正文存住了」。
         expect(inventory.sidecar).toMatchObject({
             content: '[00:01.00]外挂',
             format: 'vtt',
             translation: '[00:01.00]译文',
         });
-        expect(inventory.system).toBeUndefined();
+        expect(inventory.system).toMatchObject({
+            content: '[00:01.00]外挂',
+            format: 'vtt',
+            translation: '[00:01.00]译文',
+        });
     });
 
     it('treats a record with no origin and a payload as library lyrics (the old metadata rule)', () => {

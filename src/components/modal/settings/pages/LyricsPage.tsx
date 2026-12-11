@@ -16,7 +16,8 @@ import { ChosenSceneName } from '../../../scenes/settings/SceneWindow';
 import { getVisualizerModeLabel } from '../../../visualizer/registry';
 import { usePlayerChromeSettingsStore } from '../../../../stores/usePlayerChromeSettingsStore';
 import { useVisualizerSettingsStore } from '../../../../stores/useVisualizerSettingsStore';
-import { openLyricsWorkspace } from '../../../../stores/useLyricsWorkspaceStore';
+import { openLyricsTranslationWorkspace, openLyricsWorkspace } from '../../../../stores/useLyricsWorkspaceStore';
+import { closeSettings } from '../../../../stores/useSettingsModalStore';
 import { readWordDistribution, saveWordDistribution, type WordDistribution } from '../../../../services/lyrics/wordDistributionPreference';
 
 // src/components/modal/settings/pages/LyricsPage.tsx
@@ -56,6 +57,7 @@ const O = {
     filter: option(ADJUST, 'lyricFilterRegex', 'options.lyricFilterRegex'),
     autoAiSegmentation: option(ADJUST, 'autoAiLyricSegmentation', 'options.autoAiLyricSegmentation'),
     openWorkspace: option(WORKSPACE, 'openLyricsWorkspace', 'options.openLyricsWorkspace'),
+    openTranslationWorkspace: option(WORKSPACE, 'openLyricsWorkspaceTranslation', 'options.openLyricsWorkspaceTranslation'),
     wordDistribution: option(WORKSPACE, 'wordDistribution', 'options.wordDistribution'),
     subtitleEnabled: option(SUBTITLE, 'subtitleOverlayEnabled', 'options.subtitleOverlayEnabled'),
     subtitleRows: option(SUBTITLE, 'subtitleOverlayLayout', 'options.subtitleOverlayRows'),
@@ -256,7 +258,6 @@ const LyricsPage: React.FC = () => {
                             value={subtitles.contentMode}
                             options={[
                                 { label: t('options.subtitleContentTranslation'), value: 'translation' },
-                                { label: t('options.subtitleContentRomanization'), value: 'romanization' },
                                 { label: t('options.subtitleContentBoth'), value: 'both' },
                                 { label: t('options.subtitleContentNone'), value: 'none' },
                             ]}
@@ -281,8 +282,16 @@ const LyricsPage: React.FC = () => {
                     option={O.openWorkspace}
                     hint={t('options.openLyricsWorkspaceHint')}
                 >
-                    <Button onClick={() => openLyricsWorkspace()}>
+                    <Button onClick={() => { closeSettings(); openLyricsWorkspace(); }}>
                         {t('options.openLyricsWorkspaceOpen')}
+                    </Button>
+                </Row>
+                <Row
+                    option={O.openTranslationWorkspace}
+                    hint={t('options.openLyricsWorkspaceTranslationHint')}
+                >
+                    <Button onClick={() => { closeSettings(); openLyricsTranslationWorkspace(); }}>
+                        {t('options.openLyricsWorkspaceTranslationOpen')}
                     </Button>
                 </Row>
                 <Row

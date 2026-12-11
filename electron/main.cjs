@@ -8062,18 +8062,27 @@ ipcMain.handle('translate-lyrics', firstParty('translate-lyrics', async (event, 
     ? payload.language.trim()
     : 'English';
 
+  // 歌名/歌手/专辑只用来消歧义（人名、地名、作品名），不写进译文。
+  const context = payload && payload.context && typeof payload.context === 'object'
+    ? {
+        title: typeof payload.context.title === 'string' ? payload.context.title : '',
+        artist: typeof payload.context.artist === 'string' ? payload.context.artist : '',
+        album: typeof payload.context.album === 'string' ? payload.context.album : '',
+      }
+    : null;
+
   const useSystemProxy = store.get('USE_SYSTEM_PROXY_FOR_AI') || false;
   const customFetch = (url, options) => fetchWithOptionalSystemProxy(url, options, useSystemProxy);
   const provider = store.get('AI_PROVIDER') || 'gemini';
-  console.log(`[translate-lyrics] ${sourceLines.length} lines into ${targetLanguage} via ${provider}${useSystemProxy ? ' (system proxy)' : ''}`);
+  console.log(`[translate-lyrics] ${sourceLines.length} lines into ${targetLanguage} via ${provider}${context && context.title ? ` (${context.title})` : ''}${useSystemProxy ? ' (system proxy)' : ''}`);
 
   try {
     return await runAiJsonCompletion({
       store: aiCredentials.settingsView,
       usageMeter: aiUsageMeter,
       task: 'translate',
-      systemPrompt: aiSystemPrompt('translate', buildTranslateSystemPrompt(targetLanguage), targetLanguage),
-      sourcePrompt: buildTranslateSourcePrompt(sourceLines, targetLanguage),
+      systemPrompt: aiSystemPrompt('translate', buildTranslateSystemPrompt(targetLanguage, context), targetLanguage),
+      sourcePrompt: buildTranslateSourcePrompt(sourceLines, targetLanguage, context),
       schema: TRANSLATE_JSON_SCHEMA,
       schemaName: TRANSLATE_SCHEMA_NAME,
       geminiSchema: TRANSLATE_GEMINI_SCHEMA,

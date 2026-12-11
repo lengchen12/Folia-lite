@@ -22,8 +22,9 @@ const FALLBACK_PRIMARY = { light: '#18181b', dark: '#f4f4f5' };
 const LyricsWorkspacePanel: React.FC<LyricsWorkspacePanelProps> = ({ isDaylight, theme }) => {
     const { t } = useTranslation();
     const open = useLyricsWorkspaceStore(state => state.open);
+    const mode = useLyricsWorkspaceStore(state => state.mode);
     const close = useLyricsWorkspaceStore(state => state.closeLyricsWorkspace);
-    const title = t('lyricsWorkspace.title');
+    const title = t(mode === 'translation' ? 'lyricsTranslation.title' : 'lyricsWorkspace.titleTiming');
     const kitTheme = React.useMemo(() => ({ isDaylight, theme }), [isDaylight, theme]);
     const style = React.useMemo<CSSProperties>(() => ({
         '--text-primary': theme?.primaryColor ?? (isDaylight ? FALLBACK_PRIMARY.light : FALLBACK_PRIMARY.dark),

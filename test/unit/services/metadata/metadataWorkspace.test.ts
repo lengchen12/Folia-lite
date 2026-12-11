@@ -258,12 +258,14 @@ describe('issuesOf', () => {
 });
 
 describe('lyricsStateOf', () => {
-    it('reads a legacy sidecar row as the sidecar file', () => {
+    // 播放槽位就是库：老记录的槽位里装着外挂正文，库里确实存着这份歌词，所以「库」这一盏
+    // 也要亮（2026-12-10 之前这里报 false，用户看到的是「数据库没有歌词」而正文就在库里）。
+    it('sees the library copy behind a legacy sidecar slot', () => {
         expect(lyricsStateOf(song({
             hasLocalLyrics: true,
             localLyricsContent: '[00:01.00]外挂',
             localLyricsOrigin: 'sidecar',
-        }))).toEqual({ library: false, embedded: false, sidecar: true });
+        }))).toEqual({ library: true, embedded: false, sidecar: true });
     });
 
     it('keeps the sidecar light on after an upload overwrote the playback slot', () => {

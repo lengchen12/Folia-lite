@@ -1,5 +1,5 @@
 import { parseTranslateResponse, planTextChunks } from '../../../shared/lyricsTextPrompt.mjs';
-import { isLyricTranslationAvailable, isMissingAiApiKeyError, translateLyricLines } from '../aiText';
+import { isLyricTranslationAvailable, isMissingAiApiKeyError, translateLyricLines, type TranslateLyricsContext } from '../aiText';
 import { readDraftLines, writeLineTranslations } from '../../utils/lyrics/lyricsDraftEdit';
 import { saveLyricsDraft } from './lyricsDraft';
 import type { LyricsDraft } from './lyricsDraftModel';
@@ -25,11 +25,13 @@ export type LyricTranslationResult =
   | { ok: true; draft: LyricsDraft; lines: number }
   | { ok: false; failure: LyricTranslationFailure; detail?: string };
 
-type TranslateRequest = (lines: string[], language: string) => Promise<unknown>;
+type TranslateRequest = (lines: string[], language: string, context?: TranslateLyricsContext) => Promise<unknown>;
 
 export type TranslateLyricsDraftOptions = {
     /** Injected in tests; production passes through to the IPC bridge. */
     request?: TranslateRequest;
+    /** Song facts that disambiguate names; the prompt may use them but never prints them. */
+    context?: TranslateLyricsContext;
 };
 
 const messageOf = (error: unknown): string => {
@@ -67,7 +69,7 @@ export const translateLyricsDraft = async (
         const chunk = rows.slice(start, end).map((row) => row.text);
         let raw: unknown;
         try {
-            raw = await request(chunk, target);
+            raw = options.context ? await request(chunk, target, options.context) : await request(chunk, target);
         } catch (error) {
             if (isMissingAiApiKeyError(error)) {
                 return { ok: false, failure: 'api-key-missing' };
@@ -100,6 +102,7 @@ export const translateLyricsDraft = async (
         chars: draft.chars,
         refined: draft.refined,
         params: draft.params,
+        restored: draft.restored,
     });
     if (!saved) {
         return { ok: false, failure: 'write-failed' };

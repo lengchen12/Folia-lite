@@ -1,16 +1,21 @@
 import { defineCommand } from '../commandFactories';
-import { openLyricsWorkspace, type LyricsWorkspaceSection } from '../../../stores/useLyricsWorkspaceStore';
+import {
+    openLyricsTranslationWorkspace,
+    openLyricsWorkspace,
+    type LyricsWorkspaceSection,
+} from '../../../stores/useLyricsWorkspaceStore';
 
 // src/components/command-palette/commands/lyricsWorkspaceCommands.ts
 // 歌词工作台：一条总入口加各分区深链。命令只负责「把工作台打开到某个分区」，
 // 不代替用户改设置——分区里的每个动作都由那个分区自己承担。
 const SECTION_KEYWORDS: Record<LyricsWorkspaceSection, string[]> = {
+    select: ['pick song', 'translation', 'playlist', '选歌', '翻译', '歌单'],
     source: ['lyrics source', 'dictation', 'asr', 'transcribe', '歌词来源', '听写', '识别'],
     content: ['lyrics draft', 'drafts', 'review', 'edit', '草稿', '歌词正文', '校对'],
     timing: ['lyrics timing', 'word by word', 'alignment', 'offset', '逐字', '对齐', '偏移'],
     test: ['lyrics test', 'preview', 'sync', 'play along', '测试', '试听', '校验'],
+    batch: ['lyrics batch', 'playlist batch', '批量', '整张歌单', '批处理'],
     style: ['lyrics style', 'visualizer', 'effects', '样式', '歌词动画', '播放特效'],
-    batch: ['lyrics batch', 'playlist', 'bulk', '歌词批量', '批量', '歌单'],
 };
 
 const openSection = (section?: LyricsWorkspaceSection) => () => {
@@ -41,5 +46,15 @@ export const lyricsWorkspaceCommands = [
     sectionCommand('timing', 'Lyrics: timing', 'Align the lines to words and check the result'),
     sectionCommand('test', 'Lyrics: test and save', 'Play the song from the start, watch the lines light up, then write the draft into the library'),
     sectionCommand('style', 'Lyrics: style', 'Jump to the playback effects panel that owns lyric styling'),
-    sectionCommand('batch', 'Lyrics: batch', 'Run the whole playlist: find lyrics, align, translate, write to the library'),
+    defineCommand({
+        id: 'lyrics-open-translation',
+        group: 'panel',
+        title: 'Translation workspace',
+        description: 'Open the translation workspace: generate, edit, repair bilingual lines, write to the library',
+        keywords: ['translation', 'translate', '译文', '翻译', '双语', 'terjemahan'],
+        execute: () => {
+            openLyricsTranslationWorkspace();
+            return true;
+        },
+    }),
 ];

@@ -15,7 +15,7 @@ import type { BravaisHomeChrome } from './useBravaisHomeChrome';
 import BravaisHomeDirectory from './BravaisHomeDirectory';
 import { getLocalCoverUrl } from '../../core/home/localHomeModel';
 import { getLocalCoverAssetUrl } from '../../../services/localCoverAssetUrl';
-import { openLyricsWorkspace } from '../../../stores/useLyricsWorkspaceStore';
+import { openLyricsTranslationWorkspace, openLyricsWorkspace } from '../../../stores/useLyricsWorkspaceStore';
 import { openMetadataWorkspace } from '../../../stores/useMetadataWorkspaceStore';
 import { buildHistoryDoorCards } from './history/historyDoorCards';
 import { useHistoryBoard } from './history/useHistoryBoard';
@@ -136,10 +136,16 @@ export const BravaisHomeLocal: React.FC<BravaisHomeSourceCommonProps & {
         })),
         // 歌词工作台是「这一首歌的歌词」的总入口，和「导入文件夹 / 刷新 / 导入歌单」同一排摆着，
         // 不用再记一条命令。工作台自己会落在当前播放（没有就队列第一首）那首歌上。
+        // 逐字稿与翻译是两个工作台（同一套壳，模式不同），所以菜单里给两条入口。
         {
             id: 'home-lyrics-workspace',
-            label: t('lyricsWorkspace.title'),
+            label: t('options.openLyricsWorkspace'),
             run: () => openLyricsWorkspace(),
+        },
+        {
+            id: 'home-lyrics-translation',
+            label: t('options.openLyricsWorkspaceTranslation'),
+            run: () => openLyricsTranslationWorkspace(),
         },
         // 元数据工作台看的是整库（不是当前这首歌），所以和歌词工作台并排放在「⋯」里，
         // 而不是做成播放页上的某个按钮。

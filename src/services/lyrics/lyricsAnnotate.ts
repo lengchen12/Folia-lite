@@ -5,6 +5,7 @@ import {
     isMissingAiApiKeyError,
     romanizeLyricLines,
     translateLyricLines,
+    type TranslateLyricsContext,
 } from '../aiText';
 import { readDraftLines, writeLineAnnotations } from '../../utils/lyrics/lyricsDraftEdit';
 import { saveLyricsDraft } from './lyricsDraft';
@@ -37,12 +38,14 @@ export type LyricAnnotateResult =
     | { ok: true; draft: LyricsDraft; lines: number }
     | { ok: false; failure: LyricAnnotateFailure; detail?: string };
 
-type TranslateRequest = (lines: string[], language: string) => Promise<unknown>;
+type TranslateRequest = (lines: string[], language: string, context?: TranslateLyricsContext) => Promise<unknown>;
 type RomanizeRequest = (lines: string[]) => Promise<unknown>;
 
 export type AnnotateOptions = {
     /** Injected in tests; production passes through to the IPC bridge. */
     request?: unknown;
+    /** 歌名/歌手/专辑：只用于让模型消歧义人名地名，不会被写进译文。 */
+    context?: TranslateLyricsContext;
 };
 
 const messageOf = (error: unknown): string => {
@@ -73,6 +76,10 @@ const persist = async (draft: LyricsDraft, fia: string): Promise<LyricsDraft | n
         chars: draft.chars,
         refined: draft.refined,
         params: draft.params,
+        // 识别结果要跟着草稿一起走：AI 翻译只加译文，不该把「用户手工还原过的行」或
+        // 「这份草稿取自哪个来源」抹掉——第 4 步读的就是这里写下的草稿。
+        source: draft.source,
+        restored: draft.restored,
     });
 };
 
@@ -106,7 +113,9 @@ export const translateDraftLines = async (
         const lines = chunk.map(index => rows[index].text);
         let raw: unknown;
         try {
-            raw = await request(lines, target);
+            raw = options.context
+                ? await request(lines, target, options.context)
+                : await request(lines, target);
         } catch (error) {
             if (isMissingAiApiKeyError(error)) {
                 return { ok: false, failure: 'api-key-missing' };

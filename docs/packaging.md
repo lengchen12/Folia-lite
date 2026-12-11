@@ -37,8 +37,10 @@ vite 而重新跑 electron-builder，用 `node dev/packaging/buildPortable.mjs -
 `packaging/portable/electron-builder.json` 的 `files` 还排除了 `node_modules` 里的
 `*.ts/.tsx/.h/.hh/.hpp/.cc/.cpp/.lib/.pdb/.def`、`doc/`、`docs/`、`*.md` 与 `*.map`——koffi 的
 napi 头文件和 doc、ajv 的 TS 源、各包的 README 都不进 asar。2026-12-11 实测 asar
-34.59 → 33.53 MB、条目 3011 → 2839，打包冒烟通过。运行时只 `require` `.js` 与 `.node`，
-这些后缀不影响功能；新增依赖若把运行时代码放在这些后缀里，必须先在 `files` 里把它加回来。
+34.59 → 33.53 MB、条目 3011 → 2839，打包冒烟通过。运行时只直接 `require` `.js` 与 `.node`；
+`.json` / `.dll` 等资源不在排除列表里（asar 仍有 82 个 `.json`，koffi / sherpa 的 `.node` 在
+`app.asar.unpacked`），不受影响。新增依赖若把运行期资源放在这些被排除的后缀或 `doc/`、`docs/` 里，
+必须先在 `files` 里把它加回来。
 
 ## 升级与回滚
 

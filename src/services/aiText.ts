@@ -185,7 +185,7 @@ export type LyricLookupMeta = {
 
 type LyricTextBridge = {
   lookupLyrics?: (payload: { title?: string | null; artist?: string | null; durationMs?: number | null }) => Promise<unknown>;
-  translateLyrics?: (payload: { lines: string[]; language: string }) => Promise<unknown>;
+  translateLyrics?: (payload: TranslateLyricsPayload) => Promise<unknown>;
   romanizeLyrics?: (payload: { lines: string[] }) => Promise<unknown>;
 };
 
@@ -231,13 +231,26 @@ export const romanizeLyricLines = async (lines: string[]): Promise<unknown> => {
     return bridge.romanizeLyrics({ lines });
 };
 
+/** Song facts that help disambiguate names; never rendered into the translation itself. */
+export type TranslateLyricsContext = { title?: string; artist?: string; album?: string };
+
+export type TranslateLyricsPayload = {
+  lines: string[];
+  language: string;
+  context?: TranslateLyricsContext;
+};
+
 /** One translation request for one run of lines; the caller pairs the answer with its lines. */
-export const translateLyricLines = async (lines: string[], language: string): Promise<unknown> => {
+export const translateLyricLines = async (
+  lines: string[],
+  language: string,
+  context?: TranslateLyricsContext,
+): Promise<unknown> => {
   const bridge = getLyricTextBridge();
   if (!bridge?.translateLyrics) {
     throw new Error('Lyric translation needs the desktop app');
   }
-  return bridge.translateLyrics({ lines, language });
+  return bridge.translateLyrics({ lines, language, ...(context ? { context } : {}) });
 };
 
 /** Whether model discovery can run here; saved credentials stay in the desktop main process. */

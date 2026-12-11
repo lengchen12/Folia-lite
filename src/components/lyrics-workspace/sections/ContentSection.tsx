@@ -2,17 +2,22 @@ import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import { Check, Languages, Loader2, Trash2 } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 import { usePlaybackStore } from '../../../stores/usePlaybackStore';
+import { useLyricsWorkspaceStore } from '../../../stores/useLyricsWorkspaceStore';
 import { isLocalPlaybackSong } from '../../../utils/appPlaybackGuards';
-import { loadCurrentLyricsFia } from '../../../services/lyrics/lyricsDraftActions';
-import { deleteLyricsDraft, getLyricsDraft, saveLyricsDraft } from '../../../services/lyrics/lyricsDraft';
+import { openTranslationDraft } from '../../../services/lyrics/lyricsDraftActions';
+import { deleteLyricsDraft, saveLyricsDraft } from '../../../services/lyrics/lyricsDraft';
 import {
-    romanizeDraftLines,
     translateDraftLines,
     type LyricAnnotateFailure,
 } from '../../../services/lyrics/lyricsAnnotate';
 import type { LyricsDraft } from '../../../services/lyrics/lyricsDraftModel';
-import { readDraftLines, writeLineAnnotations, type EditableDraftLine } from '../../../utils/lyrics/lyricsDraftEdit';
+import {
+    readDraftLines,
+    writeLineAnnotations,
+    type EditableDraftLine,
+} from '../../../utils/lyrics/lyricsDraftEdit';
 import { looksChinese } from '../../../utils/lyrics/lyricsLanguage';
+import { userLanguageOfLocale } from '../../../services/lyrics/lyricsLanguage';
 import { Bar, Btn, Hint } from '../ui';
 
 // src/components/lyrics-workspace/sections/ContentSection.tsx
@@ -25,7 +30,17 @@ import { Bar, Btn, Hint } from '../ui';
 // 行数也只有一次对齐的机会。译文和注音都是机器产物，用户改得动，最后在第 5 步才写进曲库。
 // 这一页只暂存草稿——「暂存草稿」按钮的意义是把当前内容落盘，不是发布。
 
-const TRANSLATE_LANGUAGE = '中文';
+// 目标语言来自「翻译工作台」顶部的下拉（默认中文）。译文提示里写的是语言名，不是代码。
+const TARGET_LANGUAGE_LABELS: Record<string, string> = {
+    zh: '中文',
+    ja: '日文',
+    ko: '韩文',
+    en: '英文',
+    id: '印尼文',
+    ru: '俄文',
+    other: '其它',
+};
+const translateLanguageLabel = (locale: string): string => TARGET_LANGUAGE_LABELS[userLanguageOfLocale(locale)] ?? '中文';
 
 const FAILURE_KEYS: Record<LyricAnnotateFailure, string> = {
     empty: 'lyricsWorkspace.translateNoSelection',
@@ -69,17 +84,25 @@ const AnnotationField: React.FC<{
 };
 
 const ContentSection: React.FC = () => {
-    const { t } = useTranslation();
+    const { t, i18n } = useTranslation();
+    const mode = useLyricsWorkspaceStore(state => state.mode);
+    // 逐字稿模式下这一页只剩原文、注音与只读译文：译文编辑归翻译工作台。
+    const translationMode = mode === 'translation';
+    const translationSong = useLyricsWorkspaceStore(state => state.translationSong);
     const currentSong = usePlaybackStore(state => state.currentSong);
     const queued = usePlaybackStore(state => state.playQueue);
     const target = currentSong ?? queued.at(0) ?? null;
+    // 译文的「目标语言」是给人看的语言（zh/ja/…），别和上面那个「正在播的歌」混成一个名字。
+    const bilingualTarget = userLanguageOfLocale(i18n.language);
     // 草稿按本地歌曲 id 存（与第 1、3 步一致）。用 target.id 会指向另一个键，于是「第二步是空的」。
-    const songId = target && isLocalPlaybackSong(target) ? target.localRef.songId : null;
+    const songId = translationMode
+        ? translationSong?.id ?? null
+        : target && isLocalPlaybackSong(target) ? target.localRef.songId : null;
 
     const [draft, setDraft] = useState<LyricsDraft | null>(null);
     const [rows, setRows] = useState<EditableDraftLine[]>([]);
     const [selected, setSelected] = useState<ReadonlySet<number>>(new Set());
-    const [busy, setBusy] = useState<'translate' | 'romanize' | null>(null);
+    const [busy, setBusy] = useState<'translate' | null>(null);
     const [note, setNote] = useState<string | null>(null);
     const [failure, setFailure] = useState<string | null>(null);
     const [reading, setReading] = useState(true);
@@ -100,29 +123,10 @@ const ContentSection: React.FC = () => {
             return;
         }
         setReading(true);
-        const existing = await getLyricsDraft(songId);
-        if (existing) {
-            adopt(existing);
-            setReading(false);
-            return;
-        }
-        const fia = await loadCurrentLyricsFia(songId);
-        if (!fia) {
-            adopt(null);
-            setReading(false);
-            return;
-        }
-        const saved = await saveLyricsDraft({
-            songId,
-            kind: 'import',
-            fia,
-            lines: readDraftLines(fia).length,
-            chars: 0,
-            refined: false,
-        });
-        adopt(saved);
+        // 连带识别这份文本里已经存在的译文：直接从第 3 步进来时，译文栏不该是空的。
+        adopt(await openTranslationDraft(songId, 'system', bilingualTarget));
         setReading(false);
-    }, [adopt, songId]);
+    }, [adopt, bilingualTarget, songId]);
 
     useEffect(() => {
         void load();
@@ -148,7 +152,7 @@ const ContentSection: React.FC = () => {
         setFailure(null);
     };
 
-    const run = async (kind: 'translate' | 'romanize') => {
+    const run = async () => {
         if (!draft) return;
         const picked = [...selected];
         if (picked.length === 0) {
@@ -156,39 +160,39 @@ const ContentSection: React.FC = () => {
             return;
         }
         // 「翻译为中文」对本来就是中文的行是破坏性的，选中的行里先把它们摘掉，全中文就直接说清楚。
-        const indices = kind === 'translate'
-            ? picked.filter((index) => {
-                const line = rows.find(item => item.index === index);
-                return line ? !looksChinese(line.text) : true;
-            })
-            : picked;
+        const indices = picked.filter((index) => {
+            const line = rows.find(item => item.index === index);
+            return line ? !looksChinese(line.text) : true;
+        });
         if (indices.length === 0) {
             setNote(t('lyricsWorkspace.translateAlreadyChinese'));
             setFailure(null);
             return;
         }
-        setBusy(kind);
+        // 歌名/歌手/专辑一起发过去，模型才知道「阿刁」是人名、「Faye」是歌手，不会硬翻。
+        const songContext = currentSong ? {
+            title: currentSong.name,
+            artist: currentSong.artists.map(artist => artist.name).join(' / '),
+            album: currentSong.album.name,
+        } : undefined;
+        setBusy('translate');
         setNote(null);
         setFailure(null);
-        const result = kind === 'translate'
-            ? await translateDraftLines(draft, indices, TRANSLATE_LANGUAGE)
-            : await romanizeDraftLines(draft, indices);
+        const result = await translateDraftLines(draft, indices, translateLanguageLabel(i18n.language), { context: songContext });
         setBusy(null);
         if (!result.ok) {
             setFailure(t(FAILURE_KEYS[result.failure]));
             return;
         }
         adopt(result.draft);
-        setNote(t(kind === 'translate' ? 'lyricsWorkspace.translateDone' : 'lyricsWorkspace.translateRomanizeDone', { count: result.lines }));
+        setNote(t('lyricsWorkspace.translateDone', { lines: result.lines }));
     };
 
     // Editing an annotation writes it straight back into the draft: a machine translation the user
     // has fixed up is worth keeping even if they close the panel before saving it to the library.
-    const editAnnotation = async (index: number, kind: 'translation' | 'romanization', value: string) => {
+    const editAnnotation = async (index: number, value: string) => {
         if (!draft) return;
-        const layer = kind === 'translation'
-            ? { translations: new Map([[index, value]]) }
-            : { romanizations: new Map([[index, value]]) };
+        const layer = { translations: new Map([[index, value]]) };
         const fia = writeLineAnnotations(draft.fia, layer);
         if (!fia) return;
         const saved = await saveLyricsDraft({
@@ -199,6 +203,8 @@ const ContentSection: React.FC = () => {
             chars: draft.chars,
             refined: draft.refined,
             params: draft.params,
+            source: draft.source,
+            restored: draft.restored,
         });
         if (!saved) {
             setFailure(t('lyricsWorkspace.translateWriteFailed'));
@@ -218,6 +224,8 @@ const ContentSection: React.FC = () => {
             chars: draft.chars,
             refined: draft.refined,
             params: draft.params,
+            source: draft.source,
+            restored: draft.restored,
         });
         if (!saved) {
             setFailure(t('lyricsWorkspace.translateWriteFailed'));
@@ -238,11 +246,19 @@ const ContentSection: React.FC = () => {
     const meta = useMemo(() => (draft ? t('lyricsWorkspace.translateDraftMeta', { count: rows.length }) : null), [draft, rows.length, t]);
 
     if (reading) {
-        return <Hint>{t('lyricsWorkspace.sourceExistingReading')}</Hint>;
+        return (
+            <div className="flex h-full min-h-0 flex-col gap-2">
+                <Hint>{t('lyricsWorkspace.sourceExistingReading')}</Hint>
+            </div>
+        );
     }
 
     if (!draft) {
-        return <Hint>{t('lyricsWorkspace.translateEmptyDraftHint')}</Hint>;
+        return (
+            <div className="flex h-full min-h-0 flex-col gap-2">
+                <Hint>{t('lyricsWorkspace.translateEmptyDraftHint')}</Hint>
+            </div>
+        );
     }
 
     return (
@@ -254,14 +270,12 @@ const ContentSection: React.FC = () => {
                         {t('lyricsWorkspace.translateSelectAll')}
                     </Btn>
                     <Hint>{t('lyricsWorkspace.translateSelectedCount', { count: selectedCount })}</Hint>
-                    <Btn tone="primary" onClick={() => void run('translate')} disabled={busy !== null} testId="translate-run">
-                        {busy === 'translate' ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Languages className="h-3.5 w-3.5" />}
-                        {busy === 'translate' ? t('lyricsWorkspace.translateRunning') : t('lyricsWorkspace.translateButton')}
-                    </Btn>
-                    <Btn onClick={() => void run('romanize')} disabled={busy !== null} testId="romanize-run">
-                        {busy === 'romanize' ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Languages className="h-3.5 w-3.5" />}
-                        {busy === 'romanize' ? t('lyricsWorkspace.translateRomanizeRunning') : t('lyricsWorkspace.translateRomanizeButton')}
-                    </Btn>
+                    {translationMode ? (
+                        <Btn tone="primary" onClick={() => void run()} disabled={busy !== null} testId="translate-run">
+                            {busy === 'translate' ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Languages className="h-3.5 w-3.5" />}
+                            {busy === 'translate' ? t('lyricsWorkspace.translateRunning') : t('lyricsWorkspace.translateButton', { language: translateLanguageLabel(i18n.language) })}
+                        </Btn>
+                    ) : null}
                     <Btn tone="primary" onClick={() => void stashDraft()} testId="translate-accept">
                         {t('lyricsWorkspace.translateAccept')}
                     </Btn>
@@ -296,20 +310,27 @@ const ContentSection: React.FC = () => {
                                 <div className="min-w-0 flex-1 text-[13px] leading-5 text-[var(--st-t1)]">{line.text}</div>
                             </div>
                             <div className="mt-1 flex flex-col gap-1 pl-6">
-                                <AnnotationField
-                                    label={t('lyricsWorkspace.translateTranslationLabel')}
-                                    value={line.translation ?? ''}
-                                    rows={1}
-                                    testId={`translation-${line.index}`}
-                                    onCommit={(value) => void editAnnotation(line.index, 'translation', value)}
-                                />
-                                <AnnotationField
-                                    label={t('lyricsWorkspace.translateRomanizationLabel')}
-                                    value={line.romanization ?? ''}
-                                    rows={1}
-                                    testId={`romanization-${line.index}`}
-                                    onCommit={(value) => void editAnnotation(line.index, 'romanization', value)}
-                                />
+                                {translationMode ? (
+                                    <AnnotationField
+                                        label={t('lyricsWorkspace.translateTranslationLabel')}
+                                        value={line.translation ?? ''}
+                                        rows={1}
+                                        testId={`translation-${line.index}`}
+                                        onCommit={(value) => void editAnnotation(line.index, value)}
+                                    />
+                                ) : (
+                                    <div className="flex flex-col gap-0.5">
+                                        <span className="text-[11px] text-[var(--st-t3)]">{t('lyricsWorkspace.translateTranslationLabel')}</span>
+                                        <div
+                                            className="min-h-[22px] rounded border border-[color:var(--st-line)] px-1.5 py-1 text-[12px] text-[var(--st-t1)]"
+                                            data-translation-readonly={line.index}
+                                        >
+                                            {line.translation?.trim()
+                                                ? line.translation
+                                                : <span className="text-[var(--st-t3)]">{t('lyricsWorkspace.translationReadOnlyEmpty')}</span>}
+                                        </div>
+                                    </div>
+                                )}
                             </div>
                         </div>
                     );

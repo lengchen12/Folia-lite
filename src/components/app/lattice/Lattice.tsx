@@ -344,7 +344,7 @@ export default function Lattice({
                                     id: 'lyrics',
                                     label: t('libraryBravaisHome.backToPlayer'),
                                     icon: Disc3,
-                                    onSelect: () => onOpenPlayer?.(),
+                                    onSelect: () => onOpenPlayer(),
                                     disabled: !currentSong,
                                 },
                                 {

@@ -1,14 +1,17 @@
 import React, { useCallback, useEffect, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { useMotionValueEvent } from 'framer-motion';
-import { Pause, Play, RotateCcw, Save } from 'lucide-react';
+import { Download, Pause, Play, RotateCcw, Save } from 'lucide-react';
 import { PlayerState } from '../../../types';
 import { usePlaybackStore } from '../../../stores/usePlaybackStore';
+import { useLyricSettingsStore } from '../../../stores/useLyricSettingsStore';
 import { currentTime } from '../../../stores/motionSignals';
 import { togglePlayback } from '../../../player/playerCommands';
 import { seekPlaybackNow } from '../../../player/playerSeekCommands';
 import { acceptLyricsDraft, loadWorkspaceLyrics } from '../../../services/lyrics/lyricsDraftActions';
 import { deleteLyricsDraft, saveLyricsDraft } from '../../../services/lyrics/lyricsDraft';
+import { exportCurrentSongLyrics } from '../../../services/lyricExport/currentSongExport';
+import { LYRIC_EXPORT_FORMATS, type LyricExportFormat } from '../../../services/lyricExport/types';
 import type { LyricsDraft } from '../../../services/lyrics/lyricsDraftModel';
 import { isLocalPlaybackSong } from '../../../utils/appPlaybackGuards';
 import { readDraftLines, type EditableDraftLine } from '../../../utils/lyrics/lyricsDraftEdit';
@@ -30,6 +33,14 @@ import { Bar, Btn, Hint } from '../ui';
 // 步长：0.01 s 是「再小就听不出来」的那一档，默认落在 0.05 s，再往上是粗调。
 const STEP_CHOICES = [10, 50, 100, 500, 1000];
 
+/** 导出格式的按钮文案；四种格式共用一份映射，和设置里的批量导出说同一套话。 */
+const FORMAT_LABEL_KEYS: Record<LyricExportFormat, string> = {
+    fia: 'lyricExport.formatFia',
+    lrc: 'lyricExport.formatLrc',
+    vtt: 'lyricExport.format_vtt',
+    ttml: 'lyricExport.format_ttml',
+};
+
 /** 1000 → `1s`，50 → `0.05s`：文案里不出现 `0.050`。 */
 const stepLabel = (ms: number): string => `${Number((ms / 1000).toFixed(2))}s`;
 
@@ -49,6 +60,8 @@ const TestSection: React.FC = () => {
     const [applying, setApplying] = useState(false);
     const [applied, setApplied] = useState(false);
     const [applyFailed, setApplyFailed] = useState(false);
+    const [exporting, setExporting] = useState<LyricExportFormat | null>(null);
+    const [exportNote, setExportNote] = useState<string | null>(null);
 
     const songId = currentSong && isLocalPlaybackSong(currentSong) ? currentSong.localRef.songId : null;
     const durationMs = currentSong && typeof currentSong.durationMs === 'number' && currentSong.durationMs > 0
@@ -176,6 +189,31 @@ const TestSection: React.FC = () => {
         seekPlaybackNow(ms / 1000);
     }, []);
 
+    /** 导出这首歌的歌词：口径与设置里的批量导出相同（读曲库里那份，不读屏幕上过滤过的）。 */
+    const exportAs = async (format: LyricExportFormat) => {
+        if (!currentSong) {
+            setExportNote(t('lyricsWorkspace.outputNoSong'));
+            return;
+        }
+        setExporting(format);
+        setExportNote(null);
+        try {
+            const exported = await exportCurrentSongLyrics({
+                song: currentSong,
+                onScreenLyrics: usePlaybackStore.getState().lyrics ?? null,
+                activeLocalLyricsSource: usePlaybackStore.getState().activeLocalLyricsSource,
+                localLyricsPriority: useLyricSettingsStore.getState().localLyricsPriority,
+            }, format);
+            setExportNote(exported
+                ? t('lyricsWorkspace.outputExported', { format: format.toUpperCase() })
+                : t('lyricsWorkspace.outputNoLyrics'));
+        } catch {
+            setExportNote(t('lyricsWorkspace.outputNoLyrics'));
+        } finally {
+            setExporting(null);
+        }
+    };
+
     if (reading) {
         return <Hint>{t('lyricsWorkspace.testReading')}</Hint>;
     }
@@ -240,6 +278,23 @@ const TestSection: React.FC = () => {
                         {t('lyricsWorkspace.translateDiscard')}
                     </Btn>
                     <Hint>{statusText()}</Hint>
+                </div>
+                {/* 导出链路（2026-12-11 第 8 条加回）：写进曲库之后，这首歌的歌词可以另存成
+                    别的格式给其它播放器用。口径与设置里的批量导出一致，见 `exportCurrentSongLyrics`。 */}
+                <div className="mt-1 flex flex-wrap items-center gap-2" data-test-export-row="">
+                    <span className="text-[11px] text-[color:var(--st-t3)]">{t('lyricsWorkspace.testExport')}</span>
+                    {LYRIC_EXPORT_FORMATS.map(format => (
+                        <Btn
+                            key={format}
+                            testId={`test-export-${format}`}
+                            disabled={exporting !== null}
+                            onClick={() => void exportAs(format)}
+                        >
+                            <Download size={12} strokeWidth={1.9} />
+                            {t(FORMAT_LABEL_KEYS[format])}
+                        </Btn>
+                    ))}
+                    {exportNote ? <Hint>{exportNote}</Hint> : null}
                 </div>
             </Bar>
 

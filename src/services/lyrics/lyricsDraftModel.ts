@@ -11,6 +11,10 @@ export const LYRICS_DRAFT_MAX_BYTES = 512 * 1024;
 
 export type LyricsDraftKind = 'asr' | 'wordTiming' | 'import';
 
+/** 翻译工作台第 2 步选的歌词来源；记进草稿，页签才不会「换了源、内容还是旧的」。 */
+export type LyricsDraftSource = 'auto' | 'system' | 'sidecar' | 'embedded';
+
+
 export type LyricsDraftParams = {
     /** Which recognizer produced an ASR draft. */
     transcribeKind?: 'auto' | 'sensevoice' | 'qwen3-asr';
@@ -30,6 +34,21 @@ export type LyricsDraft = {
     refined: boolean;
     createdAt: number;
     params?: LyricsDraftParams;
+    /**
+     * 这份草稿是从哪个歌词来源建的（翻译工作台第 2 步的三个页签）。
+     *
+     * 以前只有 songId 一个键：人换过来源、再回到第 2 步，页签回到默认的「数据库」，内容却是
+     * 外挂那份——页签和内容对不上（2026-12-11 审计 P2-2）。来源随草稿存下来，界面上以草稿为准。
+     */
+    source?: LyricsDraftSource;
+    /**
+     * 用户在工作台里手工「还原」过的行（还原后那一行的完整正文）。
+     *
+     * 双语修复会拆开每行原文译文；但算法偶尔会拆错人想留着的混排行（中文歌里夹一句英文、
+     * 或者本来就该是一行的一句话），人点「还原」以后，下一次识别不能再把它拆回去。
+     * 存正文而不是行号：草稿被识别改写过行号会变，正文才是稳定的身份。
+     */
+    restored?: string[];
 };
 
 export const isLyricsDraftKind = (value: unknown): value is LyricsDraftKind => (

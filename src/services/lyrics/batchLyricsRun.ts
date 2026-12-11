@@ -83,7 +83,8 @@ export type BatchLyricsEntry = {
 export type BatchLyricsOptions = {
     playlistId: string;
     /** 只有打开时才翻译；中文歌永远不翻（会把中文改坏）。 */
-    translateNonChinese: boolean;
+    /** 旧版批量翻译的开关。批量翻译整条链已移除，字段留着只为不让老调用点炸（现在恒 false）。 */
+    translateNonChinese?: boolean;
     /**
      * 听写窗口，逐首透传给 `generateWordTimingLyrics`。批量默认 `standard`：`fine` 是听写 ×5，
      * 一张 20 首的歌单从约一小时变成五小时，而 P0 复核显示收益只在部分歌上。

@@ -79,6 +79,22 @@ describe('translateLyricsDraft', () => {
         expect(translationsOf(saved.fia)).toEqual(['first line', 'second line', 'third line']);
     });
 
+    it('hands the song context to the model but keeps it out of the translation', async () => {
+        translateLyricLines.mockResolvedValue({ translations: ['one', 'two'] });
+        const result = await translateLyricsDraft(makeDraft(['一', '二']), 'English', {
+            request: translateLyricLines,
+            context: { title: 'Song', artist: 'Singer', album: 'Album' },
+        });
+        expect(result.ok).toBe(true);
+        expect(translateLyricLines).toHaveBeenCalledWith(
+            ['一', '二'],
+            'English',
+            { title: 'Song', artist: 'Singer', album: 'Album' },
+        );
+        const saved = saveLyricsDraft.mock.calls[0][0] as { fia: string };
+        expect(translationsOf(saved.fia)).toEqual(['one', 'two']);
+    });
+
     it('drops a whole chunk when the line count comes back different', async () => {
         translateLyricLines.mockResolvedValue({ translations: ['only one'] });
         const result = await translateLyricsDraft(makeDraft(['一', '二', '三']), 'English', { request: translateLyricLines });

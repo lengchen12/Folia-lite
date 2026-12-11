@@ -96,3 +96,13 @@ export const instrumentalGenreOfSong = (
     song: { genres?: readonly string[] } | null | undefined,
     markers: readonly string[] | null | undefined,
 ): string | null => matchedInstrumentalGenre(song?.genres, markers);
+
+/**
+ * 「这首歌按纯音乐对待」的唯一判据，两处来源合起来看：
+ * ①用户手动标的 `markedPureMusic`（元数据面板那个开关）；②流派命中设置里的纯音乐流派白名单。
+ * 自动匹配、播放时的歌词来源、翻译工作台的清点都用这一条，避免三处各写一半。
+ */
+export const isInstrumentalSong = (
+    song: { genres?: readonly string[]; markedPureMusic?: boolean } | null | undefined,
+    markers: readonly string[] | null | undefined,
+): boolean => Boolean(song?.markedPureMusic) || isInstrumentalGenre(song?.genres, markers);

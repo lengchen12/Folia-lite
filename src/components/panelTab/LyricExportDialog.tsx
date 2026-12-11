@@ -36,7 +36,7 @@ type RunState =
 const DEFAULT_OPTIONS: LyricExportOptions = {
     formats: ['fia', 'lrc'],
     includeTranslation: true,
-    includeRomanization: true,
+    includeRomanization: false,
 };
 
 /** The formats other players read; `.fia` and `.lrc` get cards of their own above these chips. */
@@ -168,9 +168,6 @@ export default function LyricExportDialog({
                                     <ExtraChip tone={tone} label={t('lyricExport.extraTranslation')} hint={t('lyricExport.includeTranslationDesc')}
                                         checked={options.includeTranslation} disabled={isRunning}
                                         onClick={() => setOptions(current => ({ ...current, includeTranslation: !current.includeTranslation }))} />
-                                    <ExtraChip tone={tone} label={t('lyricExport.extraRomanization')} hint={t('lyricExport.includeRomanizationDesc')}
-                                        checked={options.includeRomanization} disabled={isRunning}
-                                        onClick={() => setOptions(current => ({ ...current, includeRomanization: !current.includeRomanization }))} />
                                 </div>
                             )}
                         </section>

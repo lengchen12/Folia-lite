@@ -26,6 +26,7 @@ import {
 import {
   readLocalSong,
   readLocalSongSummaries,
+  readLocalSongs,
 } from './repositories/localSongRepository';
 import { clearSessionValues, putSessionValue, readSession } from './repositories/sessionRepository';
 import { readThemeRegistryEntries, writeThemeRegistryEntries } from './repositories/themeRegistryRepository';
@@ -265,6 +266,21 @@ export type GetLocalSongsOptions = {
 export const getLocalSongs = async (options: GetLocalSongsOptions = {}): Promise<LocalSong[]> => {
     const { songs } = await readLocalLibrary();
     return options.includeMissing ? songs : songs.filter(song => song.availability !== 'missing');
+};
+
+/**
+ * 读全表、带歌词正文。只有「要逐首看歌词内容」的扫描类调用方能用（语言清点、歌词回填），
+ * 首屏、列表、播放这些热路径一律走 `getLocalSongs()` 的摘要行——正文按曲读，别整表克隆。
+ * 读失败时按空表返回，调用方从「清点出 0 首」看不出是库空还是读挂了，所以这里打日志。
+ */
+export const getLocalSongsWithLyrics = async (): Promise<LocalSong[]> => {
+    try {
+        const songs = await readLocalSongs();
+        return songs.filter(song => song.availability !== 'missing');
+    } catch (error) {
+        console.error('[DB] Failed to read local songs with lyrics', error);
+        return [];
+    }
 };
 
 /**

@@ -26,7 +26,6 @@ const {
     // 三个新前缀键给真中文：这两段断言的是「人看见什么」，不是键名。
     const labels: Record<string, string> = {
         'lyricsWorkspace.sourceLineTranslation': '译文：',
-        'lyricsWorkspace.sourceLineRomanization': '注音：',
         'lyricsWorkspace.sourceLineWords': '逐字：',
     };
     return {
@@ -141,7 +140,6 @@ const richLyrics = (): LyricData => ({
             startTime: 1,
             endTime: 2,
             translation: 'AB',
-            romanization: 'jiayi',
             words: [
                 { text: '甲', startTime: 1, endTime: 1.4 },
                 { text: '乙', startTime: 1.5, endTime: 2 },
@@ -300,7 +298,6 @@ describe('第 1 步：一个来源一张纸，右栏只有一个框', () => {
         // 行首章 + 正文 + 字缝里的逐字章，一行说完，不再有「逐字：甲 00:01.00 | 乙 00:01.50」这种副行。
         expect(left).toContain('[00:01.00] 甲<00:01.50>乙');
         expect(left).toContain('译文：AB');
-        expect(left).toContain('注音：jiayi');
         expect(container.querySelector('[data-lyrics-source-line-words]')).toBeNull();
         // 第二行只有时间与正文，缺哪项就不显示哪项。
         expect(container.querySelector('[data-lyrics-source-line-translation="1"]')).toBeNull();
@@ -317,7 +314,6 @@ describe('第 1 步：一个来源一张纸，右栏只有一个框', () => {
         const value = candidateTextarea()?.value ?? '';
         expect(value).toContain('[00:01.00] 甲<00:01.50>乙');
         expect(value).toContain('// AB');
-        expect(value).toContain('~ jiayi');
     });
 
     it('纯文本候选也不多一块：只有一个框', async () => {

@@ -171,6 +171,7 @@ export const STORAGE_KEYS = [
     'web:lyrics_filter_enabled',
     'web:lyrics_filter_pattern',
     'web:lyrics_filter_rules',
+    'web:lyrics_foreign_threshold',
     'web:lyrics_font_fallback_families',
     'web:lyrics_source_order',
     'web:lyrics_word_first',

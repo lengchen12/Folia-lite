@@ -899,11 +899,6 @@ const LineTimeline = forwardRef<LineTimelineHandle, LineTimelineProps>(({
                                                     {row.line.translation}
                                                 </span>
                                             ) : null}
-                                            {row.line.romanization ? (
-                                                <span className="block w-full text-left text-[12.5px] leading-[17px] italic text-[color:var(--st-t3)]" data-line-romanization={row.line.index}>
-                                                    {row.line.romanization}
-                                                </span>
-                                            ) : null}
                                         </span>
                                         {/* 原行级时间与首字时间不一致时，用户可以直接采纳量出来的那个：
                                             整行搬过去，行时长与词时间一起走（不是只挪行首）。 */}
