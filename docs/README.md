@@ -48,6 +48,7 @@
 | [plans/layered-packaging.md](plans/layered-packaging.md) | 分层打包（拆包发布）计划：runtime/app 两层边界、版本闸门、完整包 + app-only 形态、任务分解与验收（2026-12-11 起稿，后续分步落地） | 待办 |
 | [plans/release-audit-2026-12-08.md](plans/release-audit-2026-12-08.md) | 发布前审计：12-05..12-08 的 38 个提交、修前 3 红/修后 0 红的门禁原始数字、重打的包与冒烟，以及仍未解决的七条（年度盘点帮助页与 e2e、产品名、签名、版本号、UTC 边界、hifi lint 例外） | 现行 |
 | [plans/release-audit-2026-12-10.md](plans/release-audit-2026-12-10.md) | 发布后审计：快照 `2ce53f2c0` 之后 12 个提交的逐条结论、修掉的四件小事（取消隐藏丢 missing 标记、隐藏链路缺测试、玻璃条样式表注释与 BOM、README 索引）、没修的跨层问题（隐藏计数把 missing 算进去）与门禁原始输出 | 现行 |
+| [plans/release-audit-2026-12-11.md](plans/release-audit-2026-12-11.md) | 0.8.2-0.1 以来 28 个提交的审计：修掉 5 处小问题、P1 草稿串用（未修，待复核）、main 合并的四组规划（未执行） | 现行 |
 | [plans/release-notes-0.1.0.md](plans/release-notes-0.1.0.md) | 0.1.0 发布说明：装机/数据位置、未签名 exe 的 SmartScreen 处理与 SHA-256 校验、覆盖升级、已知限制（无自动更新、无 mpv、北京时间年界） | 历史 |
 | [plans/release-notes-0.8.2-0.1.md](plans/release-notes-0.8.2-0.1.md) | 0.8.2-0.1 测试包：模型统一落 data/components/models、设置页版本行与仓库链接、合并说明只写更新内容 | 当前 |
 | [plans/release-notes-0.8.2.md](plans/release-notes-0.8.2.md) | 0.8.2 发布说明：0.1.0 以来的歌词重构、曲目档案与「匹配旧歌曲」、探索墙与年度盘点、版本号与上游 0.8.2 的关系、已知限制 | 历史 |
