@@ -13,6 +13,8 @@ type Bridge = {
     setWindowLayout?: (freeLayout: boolean) => Promise<{ applied: boolean; freeLayout: boolean } | null>;
     setRememberWindowSize?: (rememberSize: boolean) => Promise<{ applied: boolean; rememberSize: boolean } | null>;
     getRememberWindowSize?: () => Promise<{ rememberSize: boolean } | null>;
+    setRememberWindowPosition?: (rememberPosition: boolean) => Promise<{ applied: boolean; rememberPosition: boolean } | null>;
+    getRememberWindowPosition?: () => Promise<{ rememberPosition: boolean } | null>;
 };
 
 const installBridge = (bridge: Bridge) => {
@@ -25,7 +27,7 @@ const removeBridge = () => {
 
 const reset = () => {
     removeBridge();
-    useWindowLayoutStore.setState({ freeLayout: false, rememberSize: true });
+    useWindowLayoutStore.setState({ freeLayout: false, rememberSize: true, rememberPosition: false });
 };
 
 describe('the window layout switches', () => {
@@ -98,6 +100,38 @@ describe('the window layout switches', () => {
         await expect(useWindowLayoutStore.getState().refresh()).resolves.toBeUndefined();
         expect(useWindowLayoutStore.getState().freeLayout).toBe(false);
         expect(useWindowLayoutStore.getState().rememberSize).toBe(true);
+    });
+
+    it('leaves the position switch off unless the main process says otherwise', async () => {
+        installBridge({
+            getWindowLayout: vi.fn().mockResolvedValue({ freeLayout: false }),
+            getRememberWindowSize: vi.fn().mockResolvedValue({ rememberSize: true }),
+            getRememberWindowPosition: vi.fn().mockResolvedValue({}),
+        });
+
+        await useWindowLayoutStore.getState().refresh();
+
+        expect(useWindowLayoutStore.getState().rememberPosition).toBe(false);
+    });
+
+    it('flips the position switch and tells the main process', () => {
+        const setRememberWindowPosition = vi.fn().mockResolvedValue({ applied: true, rememberPosition: true });
+        installBridge({ setRememberWindowPosition });
+
+        useWindowLayoutStore.getState().toggleRememberPosition();
+
+        expect(useWindowLayoutStore.getState().rememberPosition).toBe(true);
+        expect(setRememberWindowPosition).toHaveBeenCalledWith(true);
+    });
+
+    it('reads a remembered position back from the main process', async () => {
+        installBridge({
+            getRememberWindowPosition: vi.fn().mockResolvedValue({ rememberPosition: true }),
+        });
+
+        await useWindowLayoutStore.getState().refresh();
+
+        expect(useWindowLayoutStore.getState().rememberPosition).toBe(true);
     });
 
     it('treats a missing remember flag as "remember"', async () => {

@@ -45,6 +45,7 @@ export const STORAGE_KEYS = [
     'main:VOICE_INPUT_PAUSE_ENABLED',
     'main:FREE_WINDOW_LAYOUT',
     'main:REMEMBER_WINDOW_SIZE',
+    'main:REMEMBER_WINDOW_POSITION',
     'main:HIDE_TASKBAR_ICON',
     'main:WINDOW_BOUNDS',
     'main:WINDOW_IS_MAXIMIZED',

@@ -28,6 +28,7 @@ const O = {
     transparentBackground: option(WINDOW, 'transparentPlayerBackground', 'options.transparentPlayerBackground'),
     titlebarButtons: option(WINDOW, 'alwaysShowMainWindowTitlebar', 'options.alwaysShowMainWindowTitlebar'),
     rememberWindowSize: option(WINDOW, 'rememberWindowSize', 'options.rememberWindowSize'),
+    rememberWindowPosition: option(WINDOW, 'rememberWindowPosition', 'options.rememberWindowPosition'),
     freeWindowLayout: option(WINDOW, 'freeWindowLayout', 'options.freeWindowLayout'),
 };
 
@@ -65,8 +66,10 @@ const DesktopPage: React.FC = () => {
     const windowLayout = useWindowLayoutStore(useShallow(state => ({
         freeLayout: state.freeLayout,
         rememberSize: state.rememberSize,
+        rememberPosition: state.rememberPosition,
         toggleFreeLayout: state.toggle,
         toggleRememberSize: state.toggleRememberSize,
+        toggleRememberPosition: state.toggleRememberPosition,
     })));
 
     return (
@@ -103,6 +106,9 @@ const DesktopPage: React.FC = () => {
                 <Row notice={t('options.windowLayoutNote')} />
                 <Row option={O.rememberWindowSize} hint={t('options.rememberWindowSizeDesc')}>
                     <Toggle checked={windowLayout.rememberSize} onChange={windowLayout.toggleRememberSize} />
+                </Row>
+                <Row option={O.rememberWindowPosition} hint={t('options.rememberWindowPositionDesc')}>
+                    <Toggle checked={windowLayout.rememberPosition} onChange={windowLayout.toggleRememberPosition} />
                 </Row>
                 <Row option={O.freeWindowLayout} hint={t('options.freeWindowLayoutDesc')}>
                     <Toggle checked={windowLayout.freeLayout} onChange={windowLayout.toggleFreeLayout} />

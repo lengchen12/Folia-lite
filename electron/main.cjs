@@ -2462,6 +2462,8 @@ const MAIN_WINDOW_FREE_MIN_WIDTH = 960;
 const MAIN_WINDOW_FREE_MIN_HEIGHT = 640;
 const FREE_WINDOW_LAYOUT_SETTING_KEY = 'FREE_WINDOW_LAYOUT';
 const REMEMBER_WINDOW_SIZE_SETTING_KEY = 'REMEMBER_WINDOW_SIZE';
+// 位置单独一个开关，默认关：原来的 WINDOW_BOUNDS 一直连着位置一起记，用户只想记尺寸时没法拆开。
+const REMEMBER_WINDOW_POSITION_SETTING_KEY = 'REMEMBER_WINDOW_POSITION';
 const THUMBAR_ICON_DIR = path.join(__dirname, '../build/thumbar');
 
 function loadThumbarIcon(name) {
@@ -2658,21 +2660,26 @@ function broadcastPlaybackSyncBridgeStatus() {
 }
 
 function getStoredWindowState() {
-  if (!isRememberWindowSizeEnabled()) {
-    return { bounds: DEFAULT_WINDOW_BOUNDS, isMaximized: false };
-  }
-
   const storedBounds = store.get('WINDOW_BOUNDS');
-  const storedMaximized = store.get('WINDOW_IS_MAXIMIZED');
+  const stored = storedBounds
+    && typeof storedBounds.width === 'number'
+    && typeof storedBounds.height === 'number'
+    ? storedBounds
+    : null;
+
+  // 尺寸和位置是两个独立的开关（docs/plans/window-geometry.md）：尺寸沿用上一个开关，位置沿用
+  // 它下面那个。关掉位置时不带 x / y，BrowserWindow 自己把窗口摆在屏幕中央。
+  const size = isRememberWindowSizeEnabled() && stored
+    ? { width: stored.width, height: stored.height }
+    : DEFAULT_WINDOW_BOUNDS;
+  const position = isRememberWindowPositionEnabled() && stored
+    && typeof stored.x === 'number' && typeof stored.y === 'number'
+    ? { x: stored.x, y: stored.y }
+    : {};
 
   return {
-    bounds:
-      storedBounds &&
-        typeof storedBounds.width === 'number' &&
-        typeof storedBounds.height === 'number'
-        ? storedBounds
-        : DEFAULT_WINDOW_BOUNDS,
-    isMaximized: Boolean(storedMaximized),
+    bounds: { ...size, ...position },
+    isMaximized: isRememberWindowSizeEnabled() && Boolean(store.get('WINDOW_IS_MAXIMIZED')),
   };
 }
 
@@ -2775,7 +2782,8 @@ function saveWindowState(win, options = {}) {
     return;
   }
 
-  if (!isRememberWindowSizeEnabled()) {
+  // 两个开关任一打开就要记：只开了「记住位置」时，也得知道上次窗口落在哪儿。
+  if (!isRememberWindowSizeEnabled() && !isRememberWindowPositionEnabled()) {
     return;
   }
 
@@ -4263,6 +4271,11 @@ function isFreeWindowLayoutEnabled() {
 // 关掉以后每次按 1280×800 起窗，也不写回尺寸（但最大化仍然允许）。
 function isRememberWindowSizeEnabled() {
   return store.get(REMEMBER_WINDOW_SIZE_SETTING_KEY) !== false;
+}
+
+// 「记住窗口位置」默认关：起窗落在屏幕中央，只有人明确打开才回到上次的位置。
+function isRememberWindowPositionEnabled() {
+  return store.get(REMEMBER_WINDOW_POSITION_SETTING_KEY) === true;
 }
 
 // 主窗口几何的唯一实现（docs/plans/window-geometry.md）：
@@ -6830,6 +6843,33 @@ ipcMain.handle('window-remember-size-set', (event, rememberSize) => {
   }
 
   return { applied: true, rememberSize: isRememberWindowSizeEnabled() };
+});
+
+ipcMain.handle('window-remember-position-get', (event) => {
+  if (!isTrustedMainWindowContents(event.sender)) {
+    return null;
+  }
+
+  return { rememberPosition: isRememberWindowPositionEnabled() };
+});
+
+ipcMain.handle('window-remember-position-set', (event, rememberPosition) => {
+  if (!isTrustedMainWindowContents(event.sender)) {
+    return { applied: false, rememberPosition: isRememberWindowPositionEnabled() };
+  }
+
+  store.set(REMEMBER_WINDOW_POSITION_SETTING_KEY, rememberPosition === true);
+  // 关掉时立刻把窗口挪回屏幕中央：不然这一会话里它还在角落里，直到下次启动才「生效」。
+  if (!isRememberWindowPositionEnabled() && mainWindow && !mainWindow.isDestroyed() && !mainWindow.isMaximized()) {
+    const { width, height } = mainWindow.getBounds();
+    const workArea = screen.getDisplayNearestPoint(screen.getCursorScreenPoint()).workArea;
+    mainWindow.setPosition(
+      workArea.x + Math.round((workArea.width - width) / 2),
+      workArea.y + Math.round((workArea.height - height) / 2),
+    );
+  }
+
+  return { applied: true, rememberPosition: isRememberWindowPositionEnabled() };
 });
 
 ipcMain.handle('window-layout-get', (event) => {

@@ -141,6 +141,8 @@ contextBridge.exposeInMainWorld('electron', {
     saveSettings: (key, value) => ipcRenderer.invoke('save-settings', key, value),
     getRememberWindowSize: () => ipcRenderer.invoke('window-remember-size-get'),
     setRememberWindowSize: (rememberSize) => ipcRenderer.invoke('window-remember-size-set', rememberSize),
+    getRememberWindowPosition: () => ipcRenderer.invoke('window-remember-position-get'),
+    setRememberWindowPosition: (rememberPosition) => ipcRenderer.invoke('window-remember-position-set', rememberPosition),
     getWindowLayout: () => ipcRenderer.invoke('window-layout-get'),
     setWindowLayout: (freeLayout) => ipcRenderer.invoke('window-layout-set', freeLayout),
     getDesktopLyricModeState: () => ipcRenderer.invoke('desktop-lyric-get-state'),

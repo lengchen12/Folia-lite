@@ -389,11 +389,17 @@ export default function Lattice({
                     </LatticeChromeBar>
                 )}
             </div>
-            {tiles.length === 0 && (isDiscover ? emptyText && (
+            {tiles.length === 0 && (isDiscover ? (discover.loading ? (
+                // 冷启动的几秒里历史库还在读：说「正在加载」，别说「曲库还没有歌」。
+                <div className="lattice-empty lattice-empty--loading">
+                    <span className="lattice-empty__spinner" aria-hidden="true" />
+                    <strong>{t('home.discoverLoading')}</strong>
+                </div>
+            ) : emptyText && (
                 <div className="lattice-empty">
                     <strong>{t(emptyText)}</strong>
                 </div>
-            ) : (
+            )) : (
                 <div className="lattice-empty">
                     <strong>{t('home.latticeEmptyTitle')}</strong>
                     <span>{t('home.latticeEmptyText')}</span>

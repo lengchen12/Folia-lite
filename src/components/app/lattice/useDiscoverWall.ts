@@ -49,6 +49,8 @@ export type SmartPlaylistWall = {
     canReroll: boolean;
     /** What a page without blocks says, as an i18n key; null while the first read is running. */
     emptyText: string | null;
+    /** The first read of this page has not landed yet: the wall has nothing to show, but not nothing to say. */
+    loading: boolean;
     /** The text of the first block's heading card, keyed by that block: a review or a note. */
     notes: ReadonlyMap<string, string>;
     /** How many entries each block really holds, when filling it repeated some songs. */
@@ -204,6 +206,8 @@ export const useDiscoverWall = ({ isOn }: { isOn: boolean }): SmartPlaylistWall 
         // One song cannot be shuffled into a different batch, so there is nothing to reroll.
         canReroll: isOn && (data?.songs.length ?? 0) > 1,
         emptyText: !isOn || data === null ? null : sections.length === 0 ? smartPlaylistOf(playlist).emptyKey : null,
+        // 冷启动要等历史库读完（几百毫秒到几秒）。这段时间说「加载曲库中」，不说「曲库还没有歌」。
+        loading: isOn && data === null,
         notes: isOn ? notes : NO_NOTES,
         totals: isOn ? totals : NO_TOTALS,
     };

@@ -163,6 +163,8 @@ export const IPC_CHANNELS = {
     'window-layout-set': { level: 'first-party', why: '写窗口几何设置（firstParty）' },
     'window-remember-size-get': { level: 'first-party', why: '读「记住自定义窗口尺寸」开关（firstParty）' },
     'window-remember-size-set': { level: 'first-party', why: '写「记住自定义窗口尺寸」开关（firstParty）' },
+    'window-remember-position-get': { level: 'first-party', why: '读「记住窗口位置」开关（firstParty）' },
+    'window-remember-position-set': { level: 'first-party', why: '写「记住窗口位置」开关（firstParty）' },
     'window-toggle-maximize': { level: 'first-party', why: '操作主窗口（firstParty）' },
 };
 

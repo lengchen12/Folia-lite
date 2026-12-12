@@ -213,6 +213,27 @@
 .lattice-empty strong { font-size: 17px; letter-spacing: 0.16em; }
 .lattice-empty span { font-size: 12px; opacity: 0.5; }
 
+/* 冷启动的第一屏：历史库还在读，一行「正在加载」加一个很轻的转圈，和「曲库还没有歌」那种
+   终态区分开。转圈只在这一屏出现，读完之后整块消失。 */
+.lattice-empty--loading { gap: 14px; }
+.lattice-empty--loading strong { letter-spacing: 0.12em; opacity: 0.72; }
+.lattice-empty__spinner {
+    width: 22px;
+    height: 22px;
+    border-radius: 50%;
+    border: 2px solid rgba(255, 255, 255, 0.16);
+    border-top-color: rgba(255, 255, 255, 0.72);
+    animation: lattice-empty-spin 0.9s linear infinite;
+}
+
+@keyframes lattice-empty-spin {
+    to { transform: rotate(360deg); }
+}
+
+@media (prefers-reduced-motion: reduce) {
+    .lattice-empty__spinner { animation-duration: 2.4s; }
+}
+
 /* The marks of the explore wall's tiles are drawn on ::before (above); with motion reduced for the
    wall they change at once, as the rest of a poster does (components/wall/wall.css). */
 :root[data-reduce-motion~='lattice'] .lattice-poster::before { transition: none; }
