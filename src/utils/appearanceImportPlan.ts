@@ -81,6 +81,8 @@ const FIELD_GROUPS: Record<string, ImportGroup> = {
     subtitleOverlayBackground: 'visualizer',
     subtitleUpcomingLyricsBlur: 'visualizer',
     subtitleOverlayOpacity: 'visualizer',
+    subtitleSpectrumPosition: 'visualizer',
+    subtitleSpectrumStyle: 'visualizer',
     showHarmonySubtitle: 'visualizer',
     harmonySubtitleBackground: 'visualizer',
     visualizerTunings: 'visualizer',

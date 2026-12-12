@@ -66,6 +66,8 @@ const O = {
     subtitleBlur: option(SUBTITLE, 'subtitleUpcomingLyricsBlur', 'options.subtitleUpcomingLyricsBlur'),
     subtitleScale: option(SUBTITLE, 'subtitleFontScale', 'options.subtitleFontScale'),
     subtitleContent: option(SUBTITLE, 'subtitleContentMode', 'options.subtitleContentMode'),
+    subtitleSpectrumPosition: option(SUBTITLE, 'subtitleSpectrumPosition', 'options.subtitleSpectrumPosition'),
+    subtitleSpectrumStyle: option(SUBTITLE, 'subtitleSpectrumStyle', 'options.subtitleSpectrumStyle'),
 };
 
 export const OPTIONS: SettingsOptionDef[] = Object.values(O);
@@ -113,6 +115,10 @@ const LyricsPage: React.FC = () => {
         setContentMode: state.handleSetSubtitleContentMode,
         setFontScale: state.handleSetSubtitleFontScale,
         setBlursUpcoming: state.handleToggleSubtitleUpcomingLyricsBlur,
+        spectrumPosition: state.subtitleSpectrumPosition,
+        spectrumStyle: state.subtitleSpectrumStyle,
+        setSpectrumPosition: state.handleSetSubtitleSpectrumPosition,
+        setSpectrumStyle: state.handleSetSubtitleSpectrumStyle,
     })));
     // A new order only applies on the next scan of the local folders, so a change offers one.
     const [needsResync, setNeedsResync] = useState(false);
@@ -243,6 +249,34 @@ const LyricsPage: React.FC = () => {
                     <Row sub option={O.subtitleBlur}>
                         <Toggle checked={subtitles.blursUpcoming} onChange={subtitles.setBlursUpcoming} />
                     </Row>
+                    {/* The spectrum strip: where first (off draws nothing), then how it is coloured.
+                        The style row is pointless while the strip is off, so it folds away with it. */}
+                    <Row sub option={O.subtitleSpectrumPosition} note={t('options.subtitleSpectrumPositionDesc')}>
+                        <Select
+                            value={subtitles.spectrumPosition}
+                            options={[
+                                { label: t('options.subtitleSpectrumPositionOff'), value: 'off' },
+                                { label: t('options.subtitleSpectrumPositionCenter'), value: 'center' },
+                                { label: t('options.subtitleSpectrumPositionTop'), value: 'top' },
+                                { label: t('options.subtitleSpectrumPositionLeft'), value: 'left' },
+                                { label: t('options.subtitleSpectrumPositionRight'), value: 'right' },
+                            ]}
+                            onChange={subtitles.setSpectrumPosition}
+                        />
+                    </Row>
+                    <Reveal when={subtitles.spectrumPosition !== 'off'}>
+                        <Row sub option={O.subtitleSpectrumStyle}>
+                            <Select
+                                value={subtitles.spectrumStyle}
+                                options={[
+                                    { label: t('options.subtitleSpectrumStyleSpectrum'), value: 'spectrum' },
+                                    { label: t('options.subtitleSpectrumStyleMono'), value: 'mono' },
+                                    { label: t('options.subtitleSpectrumStyleAccent'), value: 'accent' },
+                                ]}
+                                onChange={subtitles.setSpectrumStyle}
+                            />
+                        </Row>
+                    </Reveal>
                     <Row sub option={O.subtitleScale}>
                         <Slider
                             value={subtitles.fontScale}

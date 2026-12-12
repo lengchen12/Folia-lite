@@ -50,6 +50,8 @@ export function buildVisualSettingsConfig(): Record<string, unknown> {
         subtitleOverlayBackground: storeTypographySettings.subtitleOverlayBackground,
         subtitleUpcomingLyricsBlur: storeTypographySettings.subtitleUpcomingLyricsBlur,
         subtitleOverlayOpacity: storeTypographySettings.subtitleOverlayOpacity,
+        subtitleSpectrumPosition: storeTypographySettings.subtitleSpectrumPosition,
+        subtitleSpectrumStyle: storeTypographySettings.subtitleSpectrumStyle,
         showHarmonySubtitle: storeTypographySettings.showHarmonySubtitle,
         harmonySubtitleBackground: storeTypographySettings.harmonySubtitleBackground,
         lyricsFontStyle: storeTypographySettings.lyricsFontStyle,

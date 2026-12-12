@@ -1,4 +1,4 @@
-import React from 'react';
+import React, { useRef } from 'react';
 import { AnimatePresence, motion, useTransform } from 'framer-motion';
 import { Line, SubtitleOverlayLayout, SubtitleOverlayRowSource, Theme } from '../../types';
 import { resolveThemeFontWeight, resolveThemeTranslationFontStack } from '../../utils/fontStacks';
@@ -18,6 +18,7 @@ import { colorWithAlpha } from './colorMix';
 import { usePlayerSubtitleBottomPx, usePlayerSubtitleYieldsToDock } from '../../hooks/usePlayerBottomBarBottomPx';
 import { usePlayerCapsuleHeight } from '../floating-player/PlayerBottomBarLayoutContext';
 import { resolveSubtitleSafeEdges, PLAYER_SAFE_TOP_PX } from '../../utils/playerSafeAreas';
+import SubtitleSpectrumBars from './spectrum/SubtitleSpectrumBars';
 
 // Some songs' lyric data carries pure marker/separator lines ("//", "●●●", dashes, stray slashes from
 // instrumental breaks or credits formatting). Those are timing placeholders, never display text: a
@@ -150,6 +151,8 @@ const VisualizerSubtitleOverlay: React.FC<VisualizerSubtitleOverlayProps> = ({
         hideTranslationSubtitle,
         subtitleOverlayLayout,
     });
+    // The strip measures the text block so it can sit just above the first line.
+    const contentRef = useRef<HTMLDivElement | null>(null);
     const resolvedOpacity = subtitleOverlayOpacity ?? opacity;
     const scaleFontSize = (fontSize: string, factor = 1) => fontSize.replace(/(-?\d*\.?\d+)(rem|vw|px)/g, (_match, value, unit) => `${(Number(value) * subtitleFontScale * factor).toFixed(3)}${unit}`);
     const contentClassName = subtitleOverlayBackground
@@ -186,8 +189,16 @@ const VisualizerSubtitleOverlay: React.FC<VisualizerSubtitleOverlayProps> = ({
                     data-player-subtitle-overlay={subtitleTopPx === null ? 'preview' : 'player'}
                     className={`absolute left-0 right-0 text-center space-y-2 px-4 z-20 pointer-events-none${subtitleTopPx === null ? '' : ' flex flex-col justify-end'}`}
                 >
+                    {/* The strip is window-anchored (or above the text block for 'center'); it portals
+                        itself to <body> and draws nothing when off. */}
+                    <SubtitleSpectrumBars
+                        theme={subtitleTheme ?? theme}
+                        anchorRef={contentRef}
+                        enabled={onPlayerPage}
+                        opacity={yieldsToDock ? 0 : resolvedOpacity}
+                    />
                     {rows.length > 0 ? (
-                        <div className={contentClassName}>
+                        <div ref={contentRef} className={contentClassName}>
                             {subtitleOverlayBackground && (
                                 <div
                                     aria-hidden="true"
@@ -230,7 +241,7 @@ const VisualizerSubtitleOverlay: React.FC<VisualizerSubtitleOverlayProps> = ({
                             </motion.div>
                         </div>
                     ) : activeLine && upcomingLines.length > 0 ? (
-                        <div className={`${contentClassName} space-y-2`}>
+                        <div ref={contentRef} className={`${contentClassName} space-y-2`}>
                             {subtitleOverlayBackground && (
                                 <div
                                     aria-hidden="true"

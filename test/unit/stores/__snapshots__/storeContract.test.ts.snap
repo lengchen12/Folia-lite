@@ -204,6 +204,8 @@ exports[`store contract > keeps every localStorage key the stores read or write 
   "subtitle_overlay_background",
   "subtitle_overlay_layout",
   "subtitle_overlay_opacity",
+  "subtitle_spectrum_position",
+  "subtitle_spectrum_style",
   "subtitle_upcoming_lyrics_blur",
   "tempera_tuning",
   "tilt_tuning",

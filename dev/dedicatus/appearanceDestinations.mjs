@@ -93,6 +93,8 @@ export const APPEARANCE_DESTINATIONS = {
     'subtitle_overlay_background': { config: 'subtitleOverlayBackground' },
     'subtitle_overlay_layout': { config: 'subtitleOverlayLayout' },
     'subtitle_overlay_opacity': { config: 'subtitleOverlayOpacity' },
+    'subtitle_spectrum_position': { config: 'subtitleSpectrumPosition' },
+    'subtitle_spectrum_style': { config: 'subtitleSpectrumStyle' },
     'subtitle_upcoming_lyrics_blur': { config: 'subtitleUpcomingLyricsBlur' },
     // src/stores/useVisualizerAssetStore.ts
     // src/stores/useVisualizerSettingsStore.ts

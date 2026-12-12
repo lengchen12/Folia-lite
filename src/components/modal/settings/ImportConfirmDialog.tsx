@@ -57,6 +57,8 @@ const FIELD_LABEL_KEYS: Record<string, string> = {
     subtitleOverlayLayout: 'options.subtitleOverlayRows',
     subtitleOverlayBackground: 'options.subtitleOverlayBackground',
     subtitleOverlayOpacity: 'options.subtitleOverlayOpacity',
+    subtitleSpectrumPosition: 'options.subtitleSpectrumPosition',
+    subtitleSpectrumStyle: 'options.subtitleSpectrumStyle',
     showHarmonySubtitle: 'options.showHarmonySubtitle',
     harmonySubtitleBackground: 'options.harmonySubtitleBackground',
     subtitleFontInheritsLyrics: 'options.subtitleFontInheritsLyrics',

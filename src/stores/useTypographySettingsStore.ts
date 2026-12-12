@@ -11,7 +11,17 @@ import { clearUploadedLyricsFont, uploadAndRegisterLyricsFont } from '../service
 import { type StatusMessage, type StoredCustomLyricsFont, type SubtitleContentMode, type SubtitleOverlayLayout, type Theme } from '../types';
 import { normalizeFontFamilyStack, normalizeFontWeight } from '../utils/fontStacks';
 import { parseSubtitleOverlayLayout, subtitleOverlayLayoutFromContentMode } from '../utils/lyrics/subtitleOverlayLayout';
-import { getStoredBoolean, setStoredBoolean, setStoredString } from './storagePrimitives';
+import {
+    DEFAULT_SUBTITLE_SPECTRUM_POSITION,
+    DEFAULT_SUBTITLE_SPECTRUM_STYLE,
+    parseSubtitleSpectrumPosition,
+    parseSubtitleSpectrumStyle,
+    SUBTITLE_SPECTRUM_POSITION_STORAGE_KEY,
+    SUBTITLE_SPECTRUM_STYLE_STORAGE_KEY,
+    type SubtitleSpectrumPosition,
+    type SubtitleSpectrumStyle,
+} from '../utils/lyrics/subtitleSpectrum';
+import { getStoredBoolean, readStoredString, setStoredBoolean, setStoredString } from './storagePrimitives';
 import { setStatusMessage } from './useStatusMessageStore';
 
 const SUBTITLE_OVERLAY_OPACITY_STORAGE_KEY = 'subtitle_overlay_opacity';
@@ -82,6 +92,24 @@ const readStoredSubtitleOverlayOpacity = () => {
     const saved = localStorage.getItem(SUBTITLE_OVERLAY_OPACITY_STORAGE_KEY);
     const parsed = saved ? parseFloat(saved) : 0.6;
     return Number.isFinite(parsed) ? Math.min(1, Math.max(0.2, parsed)) : 0.6;
+};
+
+const readStoredSubtitleSpectrumPosition = (): SubtitleSpectrumPosition => {
+    if (typeof window === 'undefined') {
+        return DEFAULT_SUBTITLE_SPECTRUM_POSITION;
+    }
+    // 'off' is a legal stored value, not an absent one: never derive it from 副字幕内容 the way the
+    // overlay layout still does for pre-layout installs. Defaulting to 'off' is what a fresh install gets.
+    return parseSubtitleSpectrumPosition(readStoredString(SUBTITLE_SPECTRUM_POSITION_STORAGE_KEY))
+        ?? DEFAULT_SUBTITLE_SPECTRUM_POSITION;
+};
+
+const readStoredSubtitleSpectrumStyle = (): SubtitleSpectrumStyle => {
+    if (typeof window === 'undefined') {
+        return DEFAULT_SUBTITLE_SPECTRUM_STYLE;
+    }
+    return parseSubtitleSpectrumStyle(readStoredString(SUBTITLE_SPECTRUM_STYLE_STORAGE_KEY))
+        ?? DEFAULT_SUBTITLE_SPECTRUM_STYLE;
 };
 
 const readStoredLyricsFontStyle = (): Theme['fontStyle'] => {
@@ -215,6 +243,8 @@ export type TypographySettingsState = {
     subtitleOverlayLayout: SubtitleOverlayLayout;
     subtitleOverlayOpacity: number;
     subtitleOverlayBackground: boolean;
+    subtitleSpectrumPosition: SubtitleSpectrumPosition;
+    subtitleSpectrumStyle: SubtitleSpectrumStyle;
     subtitleUpcomingLyricsBlur: boolean;
     showHarmonySubtitle: boolean;
     harmonySubtitleBackground: boolean;
@@ -236,6 +266,8 @@ export type TypographySettingsState = {
     handleSetSubtitleOverlayLayout: (layout: SubtitleOverlayLayout) => void;
     handleSetSubtitleOverlayOpacity: (opacity: number) => void;
     handleToggleSubtitleOverlayBackground: (enabled: boolean) => void;
+    handleSetSubtitleSpectrumPosition: (position: SubtitleSpectrumPosition) => void;
+    handleSetSubtitleSpectrumStyle: (style: SubtitleSpectrumStyle) => void;
     handleToggleSubtitleUpcomingLyricsBlur: (enabled: boolean) => void;
     handleToggleShowHarmonySubtitle: (enabled: boolean) => void;
     handleToggleHarmonySubtitleBackground: (enabled: boolean) => void;
@@ -260,6 +292,8 @@ export const useTypographySettingsStore = create<TypographySettingsState>((set, 
     subtitleOverlayLayout: readStoredSubtitleOverlayLayout(),
     subtitleOverlayOpacity: readStoredSubtitleOverlayOpacity(),
     subtitleOverlayBackground: getStoredBoolean(SUBTITLE_OVERLAY_BACKGROUND_STORAGE_KEY, true),
+    subtitleSpectrumPosition: readStoredSubtitleSpectrumPosition(),
+    subtitleSpectrumStyle: readStoredSubtitleSpectrumStyle(),
     subtitleUpcomingLyricsBlur: getStoredBoolean(SUBTITLE_UPCOMING_LYRICS_BLUR_STORAGE_KEY, true),
     showHarmonySubtitle: getStoredBoolean(SHOW_HARMONY_SUBTITLE_STORAGE_KEY, true),
     harmonySubtitleBackground: getStoredBoolean(HARMONY_SUBTITLE_BACKGROUND_STORAGE_KEY, true),
@@ -331,6 +365,22 @@ export const useTypographySettingsStore = create<TypographySettingsState>((set, 
     handleToggleSubtitleOverlayBackground: (enabled) => {
         setStoredBoolean(SUBTITLE_OVERLAY_BACKGROUND_STORAGE_KEY, enabled);
         set({ subtitleOverlayBackground: enabled });
+    },
+    handleSetSubtitleSpectrumPosition: (position) => {
+        const next = parseSubtitleSpectrumPosition(position);
+        if (!next) {
+            return;
+        }
+        setStoredString(SUBTITLE_SPECTRUM_POSITION_STORAGE_KEY, next);
+        set({ subtitleSpectrumPosition: next });
+    },
+    handleSetSubtitleSpectrumStyle: (style) => {
+        const next = parseSubtitleSpectrumStyle(style);
+        if (!next) {
+            return;
+        }
+        setStoredString(SUBTITLE_SPECTRUM_STYLE_STORAGE_KEY, next);
+        set({ subtitleSpectrumStyle: next });
     },
     handleToggleSubtitleUpcomingLyricsBlur: (enabled) => {
         setStoredBoolean(SUBTITLE_UPCOMING_LYRICS_BLUR_STORAGE_KEY, enabled);
@@ -474,6 +524,8 @@ export const selectTypographySettingsSnapshot = (state: TypographySettingsState)
     subtitleOverlayLayout: state.subtitleOverlayLayout,
     subtitleOverlayOpacity: state.subtitleOverlayOpacity,
     subtitleOverlayBackground: state.subtitleOverlayBackground,
+    subtitleSpectrumPosition: state.subtitleSpectrumPosition,
+    subtitleSpectrumStyle: state.subtitleSpectrumStyle,
     subtitleUpcomingLyricsBlur: state.subtitleUpcomingLyricsBlur,
     showHarmonySubtitle: state.showHarmonySubtitle,
     harmonySubtitleBackground: state.harmonySubtitleBackground,
@@ -494,6 +546,8 @@ export const selectTypographySettingsSnapshot = (state: TypographySettingsState)
     handleSetSubtitleOverlayLayout: state.handleSetSubtitleOverlayLayout,
     handleSetSubtitleOverlayOpacity: state.handleSetSubtitleOverlayOpacity,
     handleToggleSubtitleOverlayBackground: state.handleToggleSubtitleOverlayBackground,
+    handleSetSubtitleSpectrumPosition: state.handleSetSubtitleSpectrumPosition,
+    handleSetSubtitleSpectrumStyle: state.handleSetSubtitleSpectrumStyle,
     handleToggleSubtitleUpcomingLyricsBlur: state.handleToggleSubtitleUpcomingLyricsBlur,
     handleToggleShowHarmonySubtitle: state.handleToggleShowHarmonySubtitle,
     handleToggleHarmonySubtitleBackground: state.handleToggleHarmonySubtitleBackground,

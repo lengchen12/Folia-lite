@@ -2,6 +2,7 @@
 import { describe, expect, it, vi } from 'vitest';
 import { applyImportedConfig, buildCurrentConfig, type ConfigThemeControls } from '@/components/modal/settings/pages/storage/visualConfigTransfer';
 import { useThemeSettingsStore } from '@/stores/useThemeSettingsStore';
+import { useTypographySettingsStore } from '@/stores/useTypographySettingsStore';
 import { useVisualizerSettingsStore } from '@/stores/useVisualizerSettingsStore';
 import type { DualTheme } from '@/types';
 import { ACTIVATE_CUSTOM_THEME_KEY, THEME_DARK_KEY } from '@/utils/appearanceImportPlan';
@@ -103,5 +104,30 @@ describe('buildCurrentConfig', () => {
         const bare = buildCurrentConfig(theme, 'none');
         expect(bare.theme).toBeNull();
         expect([bare.songThemeAutoSwitchEnabled, bare.songThemeAutoGenerateEnabled]).toEqual([true, true]);
+    });
+});
+
+describe('subtitle spectrum', () => {
+    it('exports the two spectrum settings and imports them back', () => {
+        useTypographySettingsStore.getState().handleSetSubtitleSpectrumPosition('top');
+        useTypographySettingsStore.getState().handleSetSubtitleSpectrumStyle('accent');
+
+        const config = buildCurrentConfig(controls(), 'none') as Record<string, unknown>;
+        expect([config.subtitleSpectrumPosition, config.subtitleSpectrumStyle]).toEqual(['top', 'accent']);
+
+        applyImportedConfig({ subtitleSpectrumPosition: 'left', subtitleSpectrumStyle: 'mono' }, ['subtitleSpectrumPosition', 'subtitleSpectrumStyle'], controls());
+        expect(useTypographySettingsStore.getState().subtitleSpectrumPosition).toBe('left');
+        expect(useTypographySettingsStore.getState().subtitleSpectrumStyle).toBe('mono');
+
+        // An older config without the fields leaves both alone.
+        applyImportedConfig({ subtitleOverlayOpacity: 0.6 } as Record<string, unknown>, ['subtitleSpectrumPosition', 'subtitleSpectrumStyle'], controls());
+        expect(useTypographySettingsStore.getState().subtitleSpectrumPosition).toBe('left');
+
+        // A value from a newer build is not a position this build can draw: the import leaves it alone.
+        applyImportedConfig({ subtitleSpectrumPosition: 'diagonal' } as Record<string, unknown>, ['subtitleSpectrumPosition'], controls());
+        expect(useTypographySettingsStore.getState().subtitleSpectrumPosition).toBe('left');
+
+        useTypographySettingsStore.getState().handleSetSubtitleSpectrumPosition('off');
+        useTypographySettingsStore.getState().handleSetSubtitleSpectrumStyle('spectrum');
     });
 });

@@ -11,6 +11,7 @@ import { useVisualizerSettingsStore } from '../../../../../stores/useVisualizerS
 import type { DualTheme, ThemeMode, UrlBackgroundItem } from '../../../../../types';
 import { decompressConfig, readSavedCustomTheme } from '../../../../../utils/appearanceCodec';
 import { parseSubtitleOverlayLayout } from '../../../../../utils/lyrics/subtitleOverlayLayout';
+import { parseSubtitleSpectrumPosition, parseSubtitleSpectrumStyle } from '../../../../../utils/lyrics/subtitleSpectrum';
 import { ACTIVATE_CUSTOM_THEME_KEY, buildImportPlan, THEME_DARK_KEY, THEME_LIGHT_KEY, type ImportPlan } from '../../../../../utils/appearanceImportPlan';
 import { isFontFamilyAvailable } from '../../../../../utils/fontAvailability';
 import { isLibraryWallSeamStyle } from '../../../../../utils/libraryWallSeamStyle';
@@ -163,6 +164,15 @@ export const applyImportedConfig = (config: any, keys: string[], theme: ConfigTh
     }
     if (has('subtitleOverlayOpacity')) {
         storeTypographySettings.handleSetSubtitleOverlayOpacity(config.subtitleOverlayOpacity);
+    }
+    // A config may carry a position from a newer build; the parser keeps the overlay drawable.
+    const subtitleSpectrumPosition = has('subtitleSpectrumPosition') ? parseSubtitleSpectrumPosition((config as { subtitleSpectrumPosition?: unknown }).subtitleSpectrumPosition) : null;
+    if (subtitleSpectrumPosition) {
+        storeTypographySettings.handleSetSubtitleSpectrumPosition(subtitleSpectrumPosition);
+    }
+    const subtitleSpectrumStyle = has('subtitleSpectrumStyle') ? parseSubtitleSpectrumStyle((config as { subtitleSpectrumStyle?: unknown }).subtitleSpectrumStyle) : null;
+    if (subtitleSpectrumStyle) {
+        storeTypographySettings.handleSetSubtitleSpectrumStyle(subtitleSpectrumStyle);
     }
     if (has('showHarmonySubtitle')) {
         storeTypographySettings.handleToggleShowHarmonySubtitle(Boolean(config.showHarmonySubtitle));
