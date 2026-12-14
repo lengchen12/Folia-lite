@@ -124,7 +124,16 @@ export default {
     "noPlaylists": "Tidak ada playlist yang bisa ditambahi",
     "actionFailed": "Tidak berhasil",
     "actionStale": "Item itu sudah berpindah; coba lagi",
-    "actionUnsupported": "Koleksi ini tidak mendukung itu"
+    "actionUnsupported": "Koleksi ini tidak mendukung itu",
+    "removeMode": "Hapus massal",
+    "removeModeExit": "Keluar dari hapus massal",
+    "removeSelected": "Hapus {{count}}",
+    "removeNothing": "Tidak ada yang bisa dihapus",
+    "removeDone": "{{count}} lagu dihapus dari playlist ini",
+    "removeUndo": "Urungkan",
+    "removeUndone": "Penghapusan diurungkan",
+    "removeUndoFailed": "Gagal mengurungkan penghapusan",
+    "removeFailed": "Gagal menghapus lagu-lagu itu"
   },
   "notifications": {
     "coverColorAdded": "Warna sampul ditambahkan",

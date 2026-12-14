@@ -1,5 +1,5 @@
 import React, { useCallback, useMemo } from 'react';
-import { ChevronLeft, FoldHorizontal, House, ListFilter, ListPlus, Maximize2, Play } from 'lucide-react';
+import { CheckSquare, ChevronLeft, FoldHorizontal, House, ListFilter, ListPlus, Maximize2, Play, Trash2 } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 import type { BravaisLayer } from './bravaisLayer';
 import type { BravaisHomeShortcut } from './bravaisHomeModels';
@@ -158,6 +158,33 @@ const FullSeam: React.FC<{ layer: BravaisLayer; depth: number; actions: BravaisS
                 )}
                 {/* fb10：收藏星标是这一排动作的最后一个（图标按钮，靠右），不再在描述下面单独占一行。 */}
                 {collection?.subscribe && <BravaisSeamStar subscribe={collection.subscribe} />}
+                {/* B13：歌单的批量移除。同一颗按钮进出模式；进入后旁边再多一颗「移除所选 N」。 */}
+                {collection?.remove && (
+                    <>
+                        {collection.remove.active && (
+                            <button
+                                type="button"
+                                className="bravais-chrome-button is-danger is-primary"
+                                data-bravais-seam-action="playlist-remove-apply"
+                                data-bravais-playlist-remove-count={collection.remove.selectedCount}
+                                disabled={collection.remove.selectedCount === 0}
+                                onClick={collection.remove.onRemove}
+                            >
+                                <Trash2 aria-hidden />{collection.remove.removeLabel}
+                            </button>
+                        )}
+                        <button
+                            type="button"
+                            className={`bravais-chrome-button${collection.remove.active ? ' is-danger' : ''}`}
+                            data-bravais-seam-action="playlist-remove"
+                            data-bravais-playlist-remove={collection.remove.active ? 'active' : 'idle'}
+                            aria-pressed={collection.remove.active}
+                            onClick={collection.remove.onToggle}
+                        >
+                            <CheckSquare aria-hidden />{collection.remove.active ? collection.remove.exitLabel : collection.remove.enterLabel}
+                        </button>
+                    </>
+                )}
             </div>
             <BravaisSeamCollectionMenu collection={collection} onOpenList={actions.openList} fold={fold} />
         </div>

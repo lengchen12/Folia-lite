@@ -124,7 +124,16 @@ export default {
     "noPlaylists": "没有可以加入的歌单",
     "actionFailed": "没有成功",
     "actionStale": "这一项已经不在原处，请再试一次",
-    "actionUnsupported": "这个集合不支持这个操作"
+    "actionUnsupported": "这个集合不支持这个操作",
+    "removeMode": "批量移除",
+    "removeModeExit": "退出批量移除",
+    "removeSelected": "移除所选 {{count}}",
+    "removeNothing": "没有可移除的歌曲",
+    "removeDone": "已从这个歌单移除 {{count}} 首",
+    "removeUndo": "撤销",
+    "removeUndone": "已撤销这次移除",
+    "removeUndoFailed": "撤销失败",
+    "removeFailed": "移除失败"
   },
   "notifications": {
     "coverColorAdded": "添加封面色彩",

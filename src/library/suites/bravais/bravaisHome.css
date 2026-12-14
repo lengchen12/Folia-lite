@@ -684,6 +684,13 @@
 
 .bravais-tile-check svg { width: 15px; height: 15px; stroke-width: 3; }
 
+/* B13 歌单移除模式：没选中的给空心勾选框（实心白点留给选中态），不抢封面本身的颜色。 */
+.bravais-tile-check.is-empty {
+    color: transparent;
+    background: rgb(0 0 0 / 40%);
+    box-shadow: inset 0 0 0 1.5px rgb(255 255 255 / 85%);
+}
+
 /* 灰度 + 半透明（GridMap 批量模式的未选中、隐藏编辑模式的已隐藏），原地变色不重排。 */
 .lattice-poster.bravais-tile-face.is-dimmed:not(.is-expanded) {
     filter: grayscale(1);

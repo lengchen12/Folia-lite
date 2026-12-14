@@ -1,20 +1,23 @@
 import React, { useEffect, useLayoutEffect, useRef, useState } from 'react';
-import { AlertCircle, CheckCircle2, Sparkles } from 'lucide-react';
+import { useTranslation } from 'react-i18next';
+import { AlertCircle, CheckCircle2, Sparkles, X } from 'lucide-react';
 import { motion, useIsPresent } from 'framer-motion';
 import { useReducedMotionFor } from '../../../hooks/useReducedMotionFor';
 import { usePlayerOverlayObstacle } from '../../../hooks/usePlayerOverlayLayout';
-import { holdStatusMessage } from '../../../stores/useStatusMessageStore';
+import { holdStatusMessage, setStatusMessage } from '../../../stores/useStatusMessageStore';
 import type { AppStatusToast } from './buildAppDialogsModel';
 import { LoadingBars } from '../../shared/LoadingBars';
 import { useGlassSurface } from '../../glass/useGlassSurface';
 import './statusToast.css';
 
 // src/components/app/dialogs/StatusToast.tsx
-// The app's toast, one line: the platform's mark (or the type's icon), what happened, what to do, the
-// platform's code, the buttons. While the pointer or the focus rests on it, a second line opens with the
-// platform's whole words and the time left, and its display time stands still (runStatusMessageTime). In
-// a count down the action button fills over the whole time; when it is full the action happens on its own.
-// Each keyed toast retains its own player-overlay obstacle until AnimatePresence finishes its exit.
+// The app's toast, one line inside a themed card: a rounded mark holding the type's icon (or the
+// platform's mark), what happened, what to do, the platform's code, the buttons, and — unless the
+// message stays until something else replaces it — a close button. While the pointer or the focus
+// rests on it, a second line opens with the platform's whole words and the time left, and its display
+// time stands still (runStatusMessageTime). In a count down the action button fills over the whole
+// time; when it is full the action happens on its own. Each keyed toast retains its own
+// player-overlay obstacle until AnimatePresence finishes its exit.
 
 // How long the pointer rests before the second line opens, and is away before it closes.
 const OPEN_AFTER_MS = 120;
@@ -22,7 +25,10 @@ const CLOSE_AFTER_MS = 300;
 const EASE_OUT = [0.2, 0.8, 0.2, 1] as const;
 const EASE_IN = [0.4, 0, 1, 1] as const;
 
+type ToastTone = 'error' | 'success' | 'info';
+
 export const StatusToast: React.FC<{ toast: AppStatusToast }> = ({ toast }) => {
+    const { t } = useTranslation();
     const calm = useReducedMotionFor('uiMicroMotion');
     const isPresent = useIsPresent();
     const { ref: toastLayoutRef, invalidate: invalidateLayout } = usePlayerOverlayObstacle('status-toast', 'notification');
@@ -60,6 +66,15 @@ export const StatusToast: React.FC<{ toast: AppStatusToast }> = ({ toast }) => {
 
     const cancel = toast.onCancel && toast.cancelLabel ? toast.onCancel : undefined;
     const action = toast.onAction && toast.actionLabel ? toast.onAction : undefined;
+    // A loader ends on its own and a message that stays waits for the next one; those two do not need a way out.
+    const closeable = !toast.persistent && toast.activity !== 'loading';
+    // 图标砖的色调跟着这一条的结果走；加载中与普通提示用主题色。
+    const tone: ToastTone = toast.activity === 'error' || toast.type === 'error'
+        ? 'error'
+        : toast.activity === 'success' || toast.type === 'success'
+            ? 'success'
+            : 'info';
+    const close = () => setStatusMessage(null);
 
     return (
         <motion.div
@@ -68,6 +83,7 @@ export const StatusToast: React.FC<{ toast: AppStatusToast }> = ({ toast }) => {
                 glassRef.current = element;
             }}
             data-glass={glass.on ? 'on' : 'off'}
+            data-tone={tone}
             style={glass.on ? glass.style : undefined}
             onUpdate={invalidateLayout}
             initial={calm ? { opacity: 0 } : { opacity: 0, y: -18 }}
@@ -84,13 +100,15 @@ export const StatusToast: React.FC<{ toast: AppStatusToast }> = ({ toast }) => {
             }}
         >
             <div className="status-toast-line">
-                {/* A message about one online platform leads with that platform's mark; every other message with its type's icon. */}
-                {toast.activity ? <LoadingBars size={24} status={toast.activity} className={toast.activity === 'error' ? (isDaylight ? 'text-red-500' : 'text-red-400') : toast.activity === 'success' ? (isDaylight ? 'text-green-600' : 'text-green-400') : ''} />
-                    : toast.type === 'error'
-                        ? <AlertCircle size={18} className={`shrink-0 ${isDaylight ? 'text-red-500' : 'text-red-400'}`} />
-                        : toast.type === 'success'
-                            ? <CheckCircle2 size={18} className={`shrink-0 ${isDaylight ? 'text-green-600' : 'text-green-400'}`} />
-                            : <Sparkles size={18} className={`shrink-0 ${isDaylight ? 'text-blue-600' : 'text-blue-400'}`} />}
+                {/* The mark is a rounded square in the tone's tint; the icon inside carries the tone's colour. */}
+                <span className="status-toast-mark" aria-hidden>
+                    {toast.activity ? <LoadingBars size={22} status={toast.activity} />
+                        : toast.type === 'error'
+                            ? <AlertCircle size={18} className="status-toast-icon" />
+                            : toast.type === 'success'
+                                ? <CheckCircle2 size={18} className="status-toast-icon" />
+                                : <Sparkles size={18} className="status-toast-icon" />}
+                </span>
                 <span className="status-toast-title">{toast.text}</span>
                 {toast.note && (
                     <>
@@ -118,11 +136,16 @@ export const StatusToast: React.FC<{ toast: AppStatusToast }> = ({ toast }) => {
                             </button>
                         ) : (
                             <button type="button" onClick={action} className="status-toast-button is-primary">
-                                {toast.actionIcon && <toast.actionIcon size={14} className={isDaylight ? 'text-amber-300' : 'text-amber-500'} />}
+                                {toast.actionIcon && <toast.actionIcon size={14} className="status-toast-action-icon" />}
                                 {toast.actionLabel}
                             </button>
                         ))}
                     </span>
+                )}
+                {closeable && (
+                    <button type="button" onClick={close} className="status-toast-close" aria-label={t('common.close')} title={t('common.close')}>
+                        <X size={13} />
+                    </button>
                 )}
             </div>
             {opens && (

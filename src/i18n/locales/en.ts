@@ -124,7 +124,16 @@ export default {
     "noPlaylists": "No playlists you can add to",
     "actionFailed": "That didn't work",
     "actionStale": "That item has moved; try again",
-    "actionUnsupported": "This collection does not support that"
+    "actionUnsupported": "This collection does not support that",
+    "removeMode": "Batch remove",
+    "removeModeExit": "Exit batch remove",
+    "removeSelected": "Remove {{count}}",
+    "removeNothing": "Nothing to remove",
+    "removeDone": "Removed {{count}} from this playlist",
+    "removeUndo": "Undo",
+    "removeUndone": "Removal undone",
+    "removeUndoFailed": "Couldn't undo the removal",
+    "removeFailed": "Couldn't remove those songs"
   },
   "notifications": {
     "coverColorAdded": "Cover color added",

@@ -17,7 +17,9 @@ import { useLocalTrackSortStore } from '../../core/directory/useLocalTrackSortSt
 import { useGridSurfaceRegistration } from '../../../hooks/useGridSurfaceRegistration';
 import type { CollectionArtistResolver } from '../../core/shared/collectionArtistLinks';
 import { useNavigationPageKey } from '../../../components/app/playing-song-locator/useNavigationPageKey';
-import type { BravaisItem, BravaisLayer, BravaisLayerLocate, BravaisSeamModel } from './bravaisLayer';
+import type { BravaisItem, BravaisLayer, BravaisLayerLocate, BravaisPlaylistRemove, BravaisSeamModel } from './bravaisLayer';
+import { usePlaylistRemoveMode } from './usePlaylistRemoveMode';
+import { getPlaybackSongKey } from '../../../utils/appPlaybackGuards';
 import type { BravaisSeamAlbumArtist, BravaisSeamArtistSongs } from './bravaisSeamModels';
 import { pickFallbackCover } from './fallbackCoverPool';
 import { useFallbackCovers } from './fallbackCoverStore';
@@ -187,6 +189,55 @@ const BravaisCollection: React.FC<LibraryCollectionSurfaceProps> = ({
         [orderedItems, queuedPlaybackKeys],
     );
 
+    // B13 歌单的批量移除：条目 key → songId（只有歌曲条目有；认法与播放键同一条）。
+    const songIdOfKey = useCallback((itemKey: string) => {
+        const track = trackByKey.get(itemKey);
+        if (!track) return null;
+        const playbackKey = getPlaybackSongKey(track);
+        const separator = playbackKey.indexOf(':');
+        return separator >= 0 ? playbackKey.slice(separator + 1) : null;
+    }, [trackByKey]);
+    const removeMode = usePlaylistRemoveMode({
+        sessionKey,
+        playlistId: playlistId ?? null,
+        isActive,
+        songIdOf: songIdOfKey,
+    });
+    const {
+        active: removeActive,
+        selected: removeSelected,
+        selectedCount: removeSelectedCount,
+        selectable: removeSelectable,
+        toggle: removeToggle,
+        toggleMode: removeToggleMode,
+        remove: removeRun,
+        available: removeAvailable,
+    } = removeMode;
+    // 层里的条目带上勾选态：选中 = 实心勾，没选中 = 空心勾选框 + 灰显（与首页批量模式同一套视觉）。
+    const layerItems = useMemo<readonly BravaisItem[]>(() => {
+        if (!removeActive) return orderedItems;
+        return orderedItems.map(item => (
+            item.kind === 'track' && removeSelectable(item.key)
+                ? { ...item, removable: true, selected: removeSelected.has(item.key), dimmed: !removeSelected.has(item.key) }
+                : item
+        ));
+    }, [orderedItems, removeActive, removeSelectable, removeSelected]);
+    const layerRemove = useMemo<BravaisPlaylistRemove | undefined>(() => (
+        playlistId && removeAvailable
+            ? { active: removeActive, selected: removeSelected, selectable: removeSelectable, toggle: removeToggle }
+            : undefined
+    ), [playlistId, removeActive, removeAvailable, removeSelectable, removeSelected, removeToggle]);
+    const seamRemove = useMemo(() => (
+        playlistId && removeAvailable
+            ? {
+                active: removeActive,
+                selectedCount: removeSelectedCount,
+                onToggle: removeToggleMode,
+                onRemove: () => { void removeRun(); },
+            }
+            : undefined
+    ), [playlistId, removeActive, removeAvailable, removeRun, removeSelectedCount, removeToggleMode]);
+
     // 表单态与结果提示。
     const displayTitle = mutationSnapshot.renamedTo ?? collection.name;
     const notice = useBravaisMutationNotice();
@@ -233,6 +284,7 @@ const BravaisCollection: React.FC<LibraryCollectionSurfaceProps> = ({
         unresolvedEntries: unresolvedRows,
         forms,
         notice,
+        remove: seamRemove,
     });
 
     // 回调身份稳定：执行时读最新的映射、动作与导航（层描述因此只在数据变化时换身份）。
@@ -376,12 +428,13 @@ const BravaisCollection: React.FC<LibraryCollectionSurfaceProps> = ({
         sessionKey,
         surface: 'collection',
         mode: view.isFilterActive ? 'finite' : 'infinite',
-        items: orderedItems,
+        items: layerItems,
         seam,
         isInteractive: isActive,
         focusedEntryKey: focus.initialKey,
         nowPlayingKey,
         queuedKeys,
+        remove: layerRemove,
         onPlayItem: callbacks.onPlayItem,
         onEnqueueItem: callbacks.onEnqueueItem,
         canSaveItemToPlaylist: callbacks.canSaveItemToPlaylist,
@@ -397,7 +450,7 @@ const BravaisCollection: React.FC<LibraryCollectionSurfaceProps> = ({
         wall,
         entries,
         locate,
-    }), [callbacks, entries, focus.initialKey, isActive, orderedItems, locate, popTo, nowPlayingKey, queuedKeys, seam, sessionKey, view.isFilterActive, wall]);
+    }), [callbacks, entries, focus.initialKey, isActive, layerItems, layerRemove, locate, popTo, nowPlayingKey, queuedKeys, seam, sessionKey, view.isFilterActive, wall]);
     useBravaisLayerRegistration('top', layer, isPresent);
 
     // 不可见的锚点：铺满但不接指针，画面全在 stage 里。Ponder 的页面标记（bravais-wall）要有尺寸才参与解析。

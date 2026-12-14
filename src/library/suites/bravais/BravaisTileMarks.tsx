@@ -63,6 +63,10 @@ const BravaisTileMarks: React.FC<BravaisTileMarksProps> = ({ item, onToggleHidde
                     <Check />
                 </span>
             )}
+            {/* B13 歌单移除模式：没选中的给一个空心勾选框（选中时上面那颗实心勾顶替它）。 */}
+            {item.removable && !item.selected && (
+                <span className="bravais-tile-check is-empty" data-bravais-tile-check-empty aria-hidden />
+            )}
         </>
     );
 };

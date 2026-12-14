@@ -7,6 +7,7 @@ import {
     ArrowUpNarrowWide,
     CalendarClock,
     CalendarDays,
+    Check,
     DiscAlbum,
     House,
     LayoutGrid,
@@ -19,7 +20,7 @@ import {
 } from 'lucide-react';
 import { List, useListRef, type RowComponentProps } from 'react-window';
 import { useTranslation } from 'react-i18next';
-import type { BravaisItem, BravaisLayer } from './bravaisLayer';
+import type { BravaisItem, BravaisLayer, BravaisPlaylistRemove } from './bravaisLayer';
 import type { BravaisListReorder } from './bravaisSeamModels';
 import { BRAVAIS_ARTIST_VIEW_LABEL } from './bravaisArtistView';
 import { BravaisSeamStatusLine } from './BravaisSeamCollection';
@@ -77,6 +78,8 @@ type RowProps = {
     likedSongIds: ReadonlySet<string>;
     /** 「添加到歌单」那一颗：能不能做、做（layer 的 canSaveItemToPlaylist / onSaveItemToPlaylist）。 */
     saveToPlaylist?: { can: (key: string) => boolean; run: (key: string) => void };
+    /** B13 歌单移除模式：行点击改成切换勾选，不定位也不播放。 */
+    remove?: BravaisPlaylistRemove;
 };
 
 /** 本地歌的 songId 就在播放键里（`local:<songId>`）：列表行只拿得到 playbackKey，没有歌曲对象。 */
@@ -86,7 +89,7 @@ const localSongIdOf = (playbackKey: string | undefined): string | null => {
     return kind === 'local' && mediaId ? mediaId : null;
 };
 
-const ListRow = ({ index, style, items, highlightKey, nowPlayingKey, actions, reorder, saveToPlaylist }: RowComponentProps<RowProps>): React.ReactElement | null => {
+const ListRow = ({ index, style, items, highlightKey, nowPlayingKey, actions, reorder, saveToPlaylist, remove }: RowComponentProps<RowProps>): React.ReactElement | null => {
     const { t } = useTranslation();
     const songRatings = useLocalRatings();
     const item = items[index];
@@ -104,6 +107,9 @@ const ListRow = ({ index, style, items, highlightKey, nowPlayingKey, actions, re
         item.key === highlightKey ? 'is-linked' : '',
         item.key === nowPlayingKey ? 'is-current' : '',
         item.unavailable ? 'is-unavailable' : '',
+        item.dimmed ? 'is-dimmed' : '',
+        item.selected ? 'is-selected' : '',
+        remove?.active ? 'is-remove-mode' : '',
     ].filter(Boolean).join(' ');
     return (
         <div
@@ -115,10 +121,21 @@ const ListRow = ({ index, style, items, highlightKey, nowPlayingKey, actions, re
             onMouseEnter={() => setBravaisLinkedKey(item.key)}
             onMouseLeave={() => setBravaisLinkedKey(null)}
             tabIndex={0}
-            onClick={() => actions.locate(item.key)}
-            onDoubleClick={() => (item.kind === 'track' || !actions.open
-                ? actions.play(item.key)
-                : actions.open(item.key))}
+            onClick={() => {
+                // B13 歌单移除模式：点一行只切换勾选，不定位、不播放。
+                if (remove?.active) {
+                    if (remove.selectable(item.key)) remove.toggle(item.key);
+                    return;
+                }
+                actions.locate(item.key);
+            }}
+            onDoubleClick={() => (
+                remove?.active
+                    ? undefined
+                    : (item.kind === 'track' || !actions.open
+                        ? actions.play(item.key)
+                        : actions.open(item.key))
+            )}
             onKeyDown={event => {
                 if (!reorder || !event.altKey) return;
                 if (event.key === 'ArrowUp' && canMoveUp) {
@@ -217,6 +234,16 @@ const ListRow = ({ index, style, items, highlightKey, nowPlayingKey, actions, re
                     </button>
                 </span>
             ) : null}
+            {/* B13 歌单移除模式：右上角那颗勾选框（与墙上的 .bravais-tile-check 同一套视觉）。 */}
+            {remove?.active && item.kind === 'track' ? (
+                <span
+                    className={item.selected ? 'bravais-list-check' : 'bravais-list-check is-empty'}
+                    data-bravais-list-check={item.selected ? 'on' : 'off'}
+                    aria-hidden
+                >
+                    {item.selected ? <Check /> : null}
+                </span>
+            ) : null}
         </div>
     );
 };
@@ -265,7 +292,8 @@ const BravaisListPanel: React.FC<{
         saveToPlaylist: layer.canSaveItemToPlaylist && layer.onSaveItemToPlaylist
             ? { can: layer.canSaveItemToPlaylist, run: layer.onSaveItemToPlaylist }
             : undefined,
-    }), [actions, entries?.reorder, highlightKey, items, layer.canSaveItemToPlaylist, layer.nowPlayingKey, layer.onSaveItemToPlaylist, likedSongIds]);
+        remove: layer.remove,
+    }), [actions, entries?.reorder, highlightKey, items, layer.canSaveItemToPlaylist, layer.nowPlayingKey, layer.onSaveItemToPlaylist, layer.remove, likedSongIds]);
     const sort = entries?.sort;
 
     // 第一组：排序字段循环切换（名称 → 修改日期 → 专辑号 → 名称…）。原来是个 <select>，占了三行之一。

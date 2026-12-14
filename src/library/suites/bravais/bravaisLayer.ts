@@ -57,6 +57,8 @@ export type BravaisItem = {
     selected?: boolean;
     /** B9 首页：灰度 + 半透明（批量模式里没选中的、管理隐藏视图里已隐藏的）。 */
     dimmed?: boolean;
+    /** B13 歌单移除模式：这张卡参与勾选（没选中时也画一个空勾选框）。 */
+    removable?: boolean;
     /** B9 首页：点了直接播放、不进新层（私人 FM）：stage 不记起点。 */
     direct?: boolean;
     /**
@@ -109,6 +111,7 @@ export const sameBravaisItem = (a: BravaisItem | null | undefined, b: BravaisIte
         && Boolean(a.hidden) === Boolean(b.hidden)
         && Boolean(a.selected) === Boolean(b.selected)
         && Boolean(a.dimmed) === Boolean(b.dimmed)
+        && Boolean(a.removable) === Boolean(b.removable)
         && Boolean(a.direct) === Boolean(b.direct)
         && a.special === b.special
     );
@@ -169,6 +172,18 @@ export type BravaisSeamModel = {
     album?: BravaisSeamAlbum;
     /** B8：播放 / 加入当前范围的按钮文案（歌手页是「播放热门」「加入热门歌曲」）；不给就是「播放全部」「加入队列」。 */
     scopeLabels?: { play: string; enqueue: string };
+};
+
+/**
+ * 歌单的批量移除模式（只有歌单集合给；首页目录树那份批量模式是 BravaisHomeBatch，两者不共用）。
+ * 选中集存的是墙上的条目 key；执行时由集合页换成 songId。
+ */
+export type BravaisPlaylistRemove = {
+    active: boolean;
+    selected: ReadonlySet<string>;
+    /** 条目能不能被选中（歌曲卡片才给勾）。 */
+    selectable: (key: string) => boolean;
+    toggle: (key: string) => void;
 };
 
 /**
@@ -238,6 +253,8 @@ export type BravaisLayer = {
     wall?: BravaisLayerWall;
     /** B7：列表面板与条目动作（聚焦卡「⋯」、Esc 阶梯的过滤词一级）。 */
     entries?: BravaisLayerEntries;
+    /** B13：歌单的批量移除模式（页头的按钮、卡片勾选、列表行点击都看它）。 */
+    remove?: BravaisPlaylistRemove;
     /** 集合页参与「定位正在播放」；首页、歌手页没有（与网格相同）。 */
     locate?: BravaisLayerLocate;
     /** B9：首页的目录树面板、批量模式、眼睛按钮与 F6 切页签（见 bravaisHomeModels）。 */

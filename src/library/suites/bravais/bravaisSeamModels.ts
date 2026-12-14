@@ -170,6 +170,25 @@ export type BravaisSeamCollection = {
     /** 打开列表面板（只有支持面板的层有）。 */
     listLabel?: string;
     form?: BravaisSeamForm | null;
+    /**
+     * 歌单的批量移除（B13）：页头那颗「批量移除」与「移除所选 N」。只有本地歌单给（评分货架与外部歌单的
+     * 「移除」语义不同，那份差异在 core/collection/playlistRemoval，缝这里只管按钮与文案）。
+     */
+    remove?: BravaisSeamRemove;
+};
+
+/** 歌单批量移除在缝里的按钮：进入 / 退出是同一颗，执行是另一颗（进入后才画）。 */
+export type BravaisSeamRemove = {
+    active: boolean;
+    selectedCount: number;
+    /** 未进入模式时那颗按钮的文案（「批量移除」）。 */
+    enterLabel: string;
+    /** 进入模式后同一颗按钮的文案（「退出批量移除」）。 */
+    exitLabel: string;
+    /** 「移除所选 N」（进入模式才画；0 首时禁用）。 */
+    removeLabel: string;
+    onToggle: () => void;
+    onRemove: () => void;
 };
 
 /** 墙的内容规则。 */

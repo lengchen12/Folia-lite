@@ -62,6 +62,13 @@ export type BravaisCollectionSeamInput = {
     unresolvedEntries: readonly LocalPlaylistUnresolvedEntry[];
     forms: Forms;
     notice: Notice;
+    /** B13 歌单的批量移除：选中数与两个动作（文案在这里补，缝只拿成品）。 */
+    remove?: {
+        active: boolean;
+        selectedCount: number;
+        onToggle: () => void;
+        onRemove: () => void;
+    };
 };
 
 const isLocalSong = (track: SongResult | undefined) => Boolean((track as UnifiedSong | undefined)?.localRef?.songId);
@@ -328,9 +335,19 @@ export const useBravaisCollectionSeam = (input: BravaisCollectionSeamInput) => {
         moreLabel: t('libraryBravaisCollection.more'),
         listLabel: t('libraryBravaisCollection.list'),
         form,
+        // B13：歌单的批量移除。文案按选中数现算（「移除所选 3」），0 首时那颗是禁用的。
+        remove: input.remove ? {
+            active: input.remove.active,
+            selectedCount: input.remove.selectedCount,
+            enterLabel: t('libraryBravaisCollection.removeMode'),
+            exitLabel: t('libraryBravaisCollection.removeModeExit'),
+            removeLabel: t('libraryBravaisCollection.removeSelected', { count: input.remove.selectedCount }),
+            onToggle: input.remove.onToggle,
+            onRemove: input.remove.onRemove,
+        } : undefined,
     // status / syncLine 是每次渲染新算的小对象：按它们的文案比较，免得层描述白换身份。
     // eslint-disable-next-line react-hooks/exhaustive-deps -- 只比 status/syncLine 的文案字段，对象本身每次渲染都是新的
-    }), [daily, description, form, input.coverUrl, isHistoryBoard, isLocalFolder, isRootLevel, menu, notice.notice, reload, status?.tone, status?.text, subscribe, syncLine?.state, syncLine?.label, t]);
+    }), [daily, description, form, input.coverUrl, input.remove, isHistoryBoard, isLocalFolder, isRootLevel, menu, notice.notice, reload, status?.tone, status?.text, subscribe, syncLine?.state, syncLine?.label, t]);
 
     // 墙的内容规则：补页期间的循环周期（新页只翻新 slot）、有限拼贴的规划条目数、过滤身份、首屏呼吸。
     const periodCount = resolveWallPeriodCount({ itemCount: input.itemCount, totalCount, sync });

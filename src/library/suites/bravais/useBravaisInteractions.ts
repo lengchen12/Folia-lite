@@ -120,6 +120,12 @@ export const useBravaisInteractions = ({
                 return;
             }
             focusSlot(slot);
+            // B13 歌单移除模式：点卡片只切换勾选（与首页批量模式同一条提前 return，绝不播放 / 进层）。
+            const removal = layer.remove;
+            if (removal?.active) {
+                if (removal.selectable(item.key)) removal.toggle(item.key);
+                return;
+            }
             // B9 批量模式：点卡片只切换选中，绝不进入文件夹（GridMap onSelect 里批量模式的提前 return）。
             const batch = layer.home?.batch;
             if (batch) {
@@ -144,6 +150,8 @@ export const useBravaisInteractions = ({
             const item = itemAt(slotKey);
             const layer = displayRef.current?.layer;
             if (!item || !layer) return;
+            // B13 移除模式里播放键不响（点卡片只勾选）。
+            if (layer.remove?.active) return;
             const toggle = playbackRef.current.toggle;
             if (toggle && layer.nowPlayingKey === item.key) {
                 toggle();
@@ -157,7 +165,7 @@ export const useBravaisInteractions = ({
         playFromWall: slotKey => {
             const item = itemAt(slotKey);
             const layer = displayRef.current?.layer;
-            if (!item || !layer || item.kind !== 'track' || layer.home?.batch) return;
+            if (!item || !layer || item.kind !== 'track' || layer.home?.batch || layer.remove?.active) return;
             const toggle = playbackRef.current.toggle;
             if (toggle && layer.nowPlayingKey === item.key) {
                 if (selectDisplayPlayerState(usePlaybackStore.getState()) !== PlayerState.PLAYING) toggle();
