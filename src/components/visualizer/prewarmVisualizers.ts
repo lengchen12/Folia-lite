@@ -20,8 +20,12 @@ const run = (entry: VisualizerRegistryEntry) => {
     }
 };
 
+/** 启动预热总开关（「动画与性能」→ 性能组，默认开）：关掉后两个入口都不做事，首次切过去现编。 */
+const startupPrewarmEnabled = () => useVisualizerSettingsStore.getState().visualizerStartupPrewarm;
+
 /** 保存的那个样式：主窗口启动时调一次（bootstrap.tsx）。 */
 export const prewarmSavedVisualizer = (): void => {
+    if (!startupPrewarmEnabled()) return;
     const { visualizerMode } = useVisualizerSettingsStore.getState();
     const entry = getVisualizerRegistryEntry(visualizerMode);
     // 存着的模式没注册时注册表退回默认样式：那不是保存的样式，不替它准备
@@ -34,8 +38,10 @@ let idleScheduled = false;
 /** 其他声明了 `prewarmWhenIdle` 的样式：首屏挂好时调（bootstrap.tsx），过一会儿等页面空闲再准备；再调（StrictMode 下 effect 跑两遍）不再排。 */
 export const prewarmVisualizersWhenIdle = (): void => {
     if (idleScheduled) return;
+    if (!startupPrewarmEnabled()) return;
     idleScheduled = true;
     setTimeout(() => {
+        if (!startupPrewarmEnabled()) return;
         const start = () => {
             const saved = useVisualizerSettingsStore.getState().visualizerMode;
             // 保存的样式启动时已经准备过

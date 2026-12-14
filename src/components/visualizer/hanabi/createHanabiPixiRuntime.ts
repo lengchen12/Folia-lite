@@ -13,6 +13,7 @@ import {
 } from '../../../services/beatFx/beatFxLive';
 import { resolveLucideIconNames } from '../../../services/lucideIconResolver';
 import { resolveLyricPixelRatio } from '../../../utils/lyricRenderQuality';
+import { readCanvasPixelCap } from '../renderQuality/useCanvasPixelCap';
 import { beatImpact, downbeatImpact } from '../../../stores/motionSignals';
 import { frameBudgetFps, getVisualizerFrameBudget, subscribeVisualizerFrameRate } from '../frameBudget';
 import { loadPixi } from '../pixi/loadPixi';
@@ -80,7 +81,7 @@ const NIGHT_BACKGROUND = '#0b0d24';
 
 /** 实际的渲染倍率：花火自己的像素密度（resolveHanabiBaseResolution）乘上用户选的分辨率倍数（>1 时封顶 3，见 utils/lyricRenderQuality.ts）。 */
 const resolveRenderResolution = (devicePixelRatio: number, scale: LyricRenderScale) => (
-    resolveLyricPixelRatio(resolveHanabiBaseResolution(devicePixelRatio), scale)
+    resolveLyricPixelRatio(resolveHanabiBaseResolution(devicePixelRatio), scale, readCanvasPixelCap())
 );
 
 export class HanabiPixiRuntime {

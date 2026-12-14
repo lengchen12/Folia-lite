@@ -3,6 +3,7 @@ import { drawFumeBackground } from './FumeBackground';
 import { isGlowBlurQuantized } from '../../../utils/glowBlurQuantize';
 import { createVisualizerFrameGate } from '../frameBudget';
 import { resolveLyricPixelRatio } from '../../../utils/lyricRenderQuality';
+import { useCanvasPixelCap } from '../renderQuality/useCanvasPixelCap';
 import type { LyricRenderScale } from '../../../types';
 import type { StaticBlockSnapshot } from './fumeTypes';
 import { resolveFumeBackgroundView, stepFumeCamera, syncFumeCameraToArticle } from './fumeCameraStep';
@@ -36,6 +37,8 @@ export const useFumeCanvasStage = (
     paused: boolean,
     renderScale: LyricRenderScale = 1,
 ) => {
+    // 像素上限（docs/plans/idle-memory.md §2.2）：挡住设备像素比，改挡位时 effect 重跑、画布按新上限重设。
+    const canvasPixelCap = useCanvasPixelCap();
     const staticBlockSnapshotCacheRef = useRef<Map<string, { snapshot: StaticBlockSnapshot; lastUsed: number }>>(new Map());
     const liveRasterRef = useRef<FumeLiveRaster | null>(null);
     // 帧预算闸门（frameBudget.ts）：这个舞台的逐帧绘制循环用；full 档恒放行，effect cleanup 里 dispose。
@@ -83,8 +86,8 @@ export const useFumeCanvasStage = (
         const width = Math.max(Math.floor(viewport.width), 1);
         const height = Math.max(Math.floor(viewport.height), 1);
         // 舞台画布的像素密度与文字快照的光栅密度，都按样式原来的算法乘上分辨率倍数。
-        const resolveStagePixelRatio = () => resolveLyricPixelRatio(window.devicePixelRatio || 1, renderScale);
-        const resolveSnapshotScale = () => resolveLyricPixelRatio(clamp(window.devicePixelRatio || 1, 1, 2), renderScale);
+        const resolveStagePixelRatio = () => resolveLyricPixelRatio(window.devicePixelRatio || 1, renderScale, canvasPixelCap);
+        const resolveSnapshotScale = () => resolveLyricPixelRatio(clamp(window.devicePixelRatio || 1, 1, 2), renderScale, canvasPixelCap);
         const dpr = resolveStagePixelRatio();
 
         if (canvas.width !== Math.floor(width * dpr) || canvas.height !== Math.floor(height * dpr)) {
@@ -306,7 +309,7 @@ export const useFumeCanvasStage = (
             frameGateRef.current = null;
             lastFrameAt = null;
         };
-    }, [article, canvasRef, driver, paused, renderScale, scene, theme]);
+    }, [canvasPixelCap, article, canvasRef, driver, paused, renderScale, scene, theme]);
 };
 
 /** Releases snapshots idle for longer than SNAPSHOT_IDLE_MS (all of them for `now` = Infinity). */

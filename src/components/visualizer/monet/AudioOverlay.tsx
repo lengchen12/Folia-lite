@@ -1,6 +1,7 @@
 import React, { useEffect, useRef } from 'react';
 import type { AudioBands, LyricRenderScale, MonetAudioStyle, Theme } from '../../../types';
 import { resolveLyricPixelRatio } from '../../../utils/lyricRenderQuality';
+import { useCanvasPixelCap } from '../renderQuality/useCanvasPixelCap';
 import { colorWithAlpha } from '../colorMix';
 
 // src/components/visualizer/monet/AudioOverlay.tsx
@@ -166,6 +167,8 @@ const AudioOverlay: React.FC<AudioOverlayProps> = ({
     renderScale = 1,
 }) => {
     const canvasRef = useRef<HTMLCanvasElement | null>(null);
+    // 像素上限（docs/plans/idle-memory.md §2.2）：改挡位让下面的 effect 重跑，画布按新上限重设。
+    const canvasPixelCap = useCanvasPixelCap();
 
     useEffect(() => {
         const canvas = canvasRef.current;
@@ -184,7 +187,7 @@ const AudioOverlay: React.FC<AudioOverlayProps> = ({
 
         const resizeCanvas = () => {
             const rect = canvas.getBoundingClientRect();
-            const dpr = resolveLyricPixelRatio(window.devicePixelRatio || 1, renderScale);
+            const dpr = resolveLyricPixelRatio(window.devicePixelRatio || 1, renderScale, canvasPixelCap);
             const nextWidth = Math.max(1, Math.floor(rect.width * dpr));
             const nextHeight = Math.max(1, Math.floor(rect.height * dpr));
             canvasWidth = rect.width;
@@ -337,7 +340,7 @@ const AudioOverlay: React.FC<AudioOverlayProps> = ({
             window.cancelAnimationFrame(frameId);
             window.removeEventListener('resize', handleResize);
         };
-    }, [audioBands, audioPower, isPreviewMode, mode, renderScale, staticMode, theme]);
+    }, [audioBands, audioPower, canvasPixelCap, isPreviewMode, mode, renderScale, staticMode, theme]);
 
     return <canvas ref={canvasRef} className="h-full w-full" />;
 };

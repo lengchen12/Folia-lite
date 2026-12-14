@@ -18,7 +18,7 @@ import {
 } from '../types';
 import { normalizeRandomVisualizerModes } from './randomVisualizerModes';
 import { normalizeLumiereTuning } from './lumiereTuning';
-import { normalizeLyricRenderQuality } from './lyricRenderQuality';
+import { normalizeCanvasDprCap, normalizeLyricRenderQuality } from './lyricRenderQuality';
 
 /** 配置的一层字段，按名字读写；新加的字段用它，不再往 any 上加。 */
 type ConfigFields = Record<string, unknown>;
@@ -586,6 +586,9 @@ export const compressConfig = (config: any): string => {
     if (config.visualizerOpacity !== undefined) minified.vo = config.visualizerOpacity;
     // 新字段按类型写（config、minified 是 any，老字段的写法是旧账）
     if ((config as ConfigFields).lyricRenderQuality !== undefined) (minified as ConfigFields).lrq = (config as ConfigFields).lyricRenderQuality;
+    if ((config as ConfigFields).canvasDprCap !== undefined) (minified as ConfigFields).cdc = (config as ConfigFields).canvasDprCap;
+    if ((config as ConfigFields).subtitleSpectrumPosition !== undefined) (minified as ConfigFields).ssp = (config as ConfigFields).subtitleSpectrumPosition;
+    if ((config as ConfigFields).subtitleSpectrumStyle !== undefined) (minified as ConfigFields).sss = (config as ConfigFields).subtitleSpectrumStyle;
     if (config.hidePlayerTranslationSubtitle !== undefined) minified.hpts = config.hidePlayerTranslationSubtitle;
     if (config.showSubtitleTranslation !== undefined) minified.sst = config.showSubtitleTranslation;
     if (config.subtitleContentMode !== undefined) minified.scm = config.subtitleContentMode;
@@ -730,6 +733,9 @@ export const decompressConfig = (str: string): any => {
         if (parsed.vo !== undefined) decompressed.visualizerOpacity = parsed.vo;
         const lrq: unknown = (parsed as { lrq?: unknown }).lrq;
         if (lrq !== undefined) (decompressed as Record<string, unknown>).lyricRenderQuality = normalizeLyricRenderQuality(lrq);
+        if (parsed.cdc !== undefined) (decompressed as Record<string, unknown>).canvasDprCap = normalizeCanvasDprCap(parsed.cdc);
+        if (parsed.ssp !== undefined) (decompressed as Record<string, unknown>).subtitleSpectrumPosition = parsed.ssp;
+        if (parsed.sss !== undefined) (decompressed as Record<string, unknown>).subtitleSpectrumStyle = parsed.sss;
         if (parsed.hpts !== undefined) decompressed.hidePlayerTranslationSubtitle = parsed.hpts;
         if (parsed.sst !== undefined) decompressed.showSubtitleTranslation = parsed.sst;
         if (parsed.scm !== undefined) decompressed.subtitleContentMode = parsed.scm;
@@ -796,7 +802,7 @@ export const decompressConfig = (str: string): any => {
         const validKeys = [
             'theme', 'visualizerMode', 'randomVisualizerModePerSong', 'randomVisualizerModes', 'visualizerBackgroundMode', 'backgroundOpacity',
             'useCoverColorBg', 'disableVisualizerGeometricBackground', 'disableVisualizerVignette', 'staticMode',
-            'visualizerOpacity', 'lyricRenderQuality', 'hidePlayerTranslationSubtitle', 'showSubtitleTranslation', 'subtitleContentMode',
+            'visualizerOpacity', 'lyricRenderQuality', 'canvasDprCap', 'hidePlayerTranslationSubtitle', 'showSubtitleTranslation', 'subtitleContentMode',
             'subtitleOverlayLayout', 'subtitleOverlayBackground', 'subtitleUpcomingLyricsBlur', 'subtitleOverlayOpacity',
             'showHarmonySubtitle', 'harmonySubtitleBackground',
             'lyricsFontStyle', 'lyricsFontScale', 'lyricsFontWeight', 'lyricsFontFallbackFamilies',

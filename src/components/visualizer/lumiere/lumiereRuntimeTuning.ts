@@ -1,6 +1,7 @@
 // Copyright (c) 2026 chthollyphile
 import type { LumiereRenderQuality, LumiereTuning, LyricRenderScale } from '../../../types';
 import { resolveLyricPixelRatio } from '../../../utils/lyricRenderQuality';
+import { readCanvasPixelCap } from '../renderQuality/useCanvasPixelCap';
 import { snapResolutionToTexturePool } from '../pixi/pixiTextureBudget';
 import type { LumiereProgramOptions } from './lumiereProgram';
 import type { LumiereSceneTuning } from './types';
@@ -53,7 +54,7 @@ export const resolveLumiereRenderResolution = (devicePixelRatio: number | undefi
  * 倍数为 1 时与没有这个设置时完全一样。
  */
 export const resolveLumiereScaledRenderResolution = (devicePixelRatio: number | undefined, scale: LyricRenderScale) => (
-    resolveLyricPixelRatio(resolveLumiereRenderResolution(devicePixelRatio), scale)
+    resolveLyricPixelRatio(resolveLumiereRenderResolution(devicePixelRatio), scale, readCanvasPixelCap())
 );
 
 /**

@@ -31,6 +31,7 @@ type LowEndSnapshot = {
     backgroundThrottling: boolean;
     frameRate: VisualizerFrameRate;
     renderQuality: LyricRenderQuality;
+    startupPrewarm: boolean;
     reducedMotionSurfaces: Record<MotionSurfaceId, boolean>;
 };
 
@@ -41,6 +42,7 @@ const readSnapshot = (): LowEndSnapshot => ({
     backgroundThrottling: useDesktopSettingsStore.getState().backgroundThrottling,
     frameRate: useVisualizerSettingsStore.getState().visualizerFrameRate,
     renderQuality: useVisualizerSettingsStore.getState().lyricRenderQuality,
+    startupPrewarm: useVisualizerSettingsStore.getState().visualizerStartupPrewarm,
     reducedMotionSurfaces: { ...useMotionSettingsStore.getState().reducedMotionSurfaces },
 });
 
@@ -54,6 +56,7 @@ const restoreSnapshot = (snapshot: LowEndSnapshot) => {
     const visualizer = useVisualizerSettingsStore.getState();
     visualizer.handleSetVisualizerFrameRate(snapshot.frameRate);
     visualizer.handleSetLyricRenderQuality(snapshot.renderQuality);
+    visualizer.handleToggleVisualizerStartupPrewarm(snapshot.startupPrewarm);
 
     const motion = useMotionSettingsStore.getState();
     for (const surface of MOTION_SURFACE_IDS) {
@@ -73,6 +76,8 @@ const applyLowEnd = () => {
     const visualizer = useVisualizerSettingsStore.getState();
     visualizer.handleSetVisualizerFrameRate(LOW_END_FRAME_RATE);
     visualizer.handleSetLyricRenderQuality(LOW_END_RENDER_QUALITY);
+    // 启动预热只让启动更慢、显存多占一点；救急档里一并关掉（docs/plans/idle-memory.md §2.1）。
+    visualizer.handleToggleVisualizerStartupPrewarm(false);
 
     const motion = useMotionSettingsStore.getState();
     for (const surface of MOTION_SURFACE_IDS) {

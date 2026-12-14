@@ -50,6 +50,7 @@ const FIELD_LABEL_KEYS: Record<string, string> = {
     visualizerMode: 'options.visualizerMode',
     visualizerOpacity: 'options.visualizerOpacity',
     lyricRenderQuality: 'options.importFieldLyricRenderQuality',
+    canvasDprCap: 'options.importFieldCanvasDprCap',
     smartBeat: 'options.smartBeat',
     hidePlayerTranslationSubtitle: 'options.hidePlayerTranslationSubtitle',
     showSubtitleTranslation: 'options.showSubtitleTranslation',

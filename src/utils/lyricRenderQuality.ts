@@ -1,4 +1,4 @@
-import type { LyricAntialias, LyricRenderOverride, LyricRenderQuality, LyricRenderScale } from '../types';
+import type { CanvasDprCap, LyricAntialias, LyricRenderOverride, LyricRenderQuality, LyricRenderScale } from '../types';
 
 // src/utils/lyricRenderQuality.ts
 // 歌词画布的分辨率与抗锯齿（#929）：「动画与性能」里一个全局挡位，用 canvas / WebGL 画的歌词样式各自有一份覆盖，
@@ -46,14 +46,56 @@ export const resolveLyricRenderQuality = (global: LyricRenderQuality, override?:
 });
 
 /**
- * 渲染倍率：样式自己的默认像素密度（base，各样式原来怎么算还怎么算）乘上分辨率倍数，最多 MAX_LYRIC_PIXEL_RATIO；
- * 默认密度本来就超过上限时不再往上加，但缩小照样生效。
+ * 渲染倍率：样式自己的默认像素密度（base，各样式原来怎么算还怎么算）先与像素密度上限 cap 取小，
+ * 再乘上分辨率倍数，最多 MAX_LYRIC_PIXEL_RATIO；默认密度本来就超过上限时不再往上加，但缩小照样生效。
+ * cap 与 scale 是两个正交的旋钮：cap 管「屏上一个 CSS 像素最多投几个设备像素」，scale 管相对倍率。
+ * 只在放大（scale > 1）时封 cap：缩小时 2× 屏的 0.5× 恰好是 1:1，再封下去只会更模糊、省的显存也有限。
  */
-export const resolveLyricPixelRatio = (base: number, scale: LyricRenderScale, max = MAX_LYRIC_PIXEL_RATIO) => {
+export const resolveLyricPixelRatio = (base: number, scale: LyricRenderScale, cap = Number.POSITIVE_INFINITY) => {
     const safeBase = Number.isFinite(base) && base > 0 ? base : 1;
-    const ratio = safeBase * scale;
-    return scale > 1 ? Math.max(safeBase, Math.min(ratio, max)) : ratio;
+    const safeCap = Number.isFinite(cap) && cap > 0 ? cap : Number.POSITIVE_INFINITY;
+    if (scale <= 1) return safeBase * scale;
+    const cappedBase = Math.min(safeBase, safeCap);
+    const ratio = cappedBase * scale;
+    return Math.max(cappedBase, Math.min(ratio, MAX_LYRIC_PIXEL_RATIO));
 };
+
+export const CANVAS_DPR_CAP_STORAGE_KEY = 'canvas_dpr_cap';
+
+export const CANVAS_DPR_CAPS = ['auto', 1, 1.25, 1.5, 2] as const satisfies readonly CanvasDprCap[];
+
+/** 默认「自动」：只有设备像素比超过 AUTO_CANVAS_DPR_CAP 的屏幕才封顶，100% / 125% 屏的观感不变。 */
+export const DEFAULT_CANVAS_DPR_CAP: CanvasDprCap = 'auto';
+
+/** 「自动」封到多少：设备像素比 1.5 以上才起作用（perf-budget.md §五：DPR 1.5 比 1 空闲多 38%）。 */
+export const AUTO_CANVAS_DPR_CAP = 1.5;
+
+export const isCanvasDprCap = (value: unknown): value is CanvasDprCap => (CANVAS_DPR_CAPS as readonly unknown[]).includes(value);
+
+/** 存着的（或配置码带来的）像素上限读成合法值，不认识的回「自动」。数字串（localStorage 就是这么存的）也认。 */
+export const normalizeCanvasDprCap = (raw: unknown): CanvasDprCap => {
+    if (isCanvasDprCap(raw)) return raw;
+    if (typeof raw === 'string' && raw !== 'auto') {
+        const parsed = Number(raw);
+        if (isCanvasDprCap(parsed)) return parsed;
+    }
+    return DEFAULT_CANVAS_DPR_CAP;
+};
+
+/**
+ * 这一台机器、这一档设置实际生效的像素密度上限（给 resolveLyricPixelRatio 当 cap 用）。
+ * 「自动」在低密度屏返回 Infinity（不封），高密度屏返回 AUTO_CANVAS_DPR_CAP；显式档直接返回那个数。
+ */
+export const resolveCanvasPixelCap = (cap: CanvasDprCap, devicePixelRatio?: number): number => {
+    if (cap !== 'auto') return cap;
+    const dpr = Number.isFinite(devicePixelRatio) && (devicePixelRatio as number) > 0
+        ? devicePixelRatio as number
+        : (typeof window !== 'undefined' && Number.isFinite(window.devicePixelRatio) ? window.devicePixelRatio : 1);
+    return dpr > AUTO_CANVAS_DPR_CAP ? AUTO_CANVAS_DPR_CAP : Number.POSITIVE_INFINITY;
+};
+
+/** 设置行与配置码回显用的短标签（「自动」「1.5×」）。 */
+export const formatCanvasDprCap = (cap: CanvasDprCap, autoLabel = 'Auto') => (cap === 'auto' ? autoLabel : `${cap}×`);
 
 /** 抗锯齿开不开：auto 用样式自己的默认。 */
 export const resolveLyricAntialias = (antialias: LyricAntialias, styleDefault: boolean) => (

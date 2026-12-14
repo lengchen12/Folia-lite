@@ -43,6 +43,8 @@ export function buildVisualSettingsConfig(): Record<string, unknown> {
         visualizerOpacity: storeVisualizer.visualizerOpacity,
         // 歌词画布的分辨率与抗锯齿（用户 2026-11-08 定，共享外观时一起带走）。
         lyricRenderQuality: storeVisualizer.lyricRenderQuality,
+        // 像素密度上限（docs/plans/idle-memory.md §2.2）：影响观感，跟着配置码走。
+        canvasDprCap: storeVisualizer.canvasDprCap,
         hidePlayerTranslationSubtitle: storeTypographySettings.hidePlayerTranslationSubtitle,
         showSubtitleTranslation: storeTypographySettings.showSubtitleTranslation,
         subtitleContentMode: storeTypographySettings.subtitleContentMode,

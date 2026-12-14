@@ -18,13 +18,13 @@
 import { create } from 'zustand';
 import { getVisualizerModeLabel } from '../components/visualizer/registry';
 import type { StoredTuning, VisualizerTuningSettings } from '../components/visualizer/tuningDefinition';
-import { type LyricRenderQuality, type SmartBeatSettings, type VisualizerBackgroundMode, type VisualizerFrameRate, type VisualizerMode } from '../types';
+import { type CanvasDprCap, type LyricRenderQuality, type SmartBeatSettings, type VisualizerBackgroundMode, type VisualizerFrameRate, type VisualizerMode } from '../types';
 import { VISUALIZER_FRAME_RATE_STORAGE_KEY, setGlobalVisualizerFrameRate } from '../utils/frameRateLimiter';
-import { LYRIC_RENDER_QUALITY_STORAGE_KEY, normalizeLyricRenderQuality } from '../utils/lyricRenderQuality';
+import { CANVAS_DPR_CAP_STORAGE_KEY, LYRIC_RENDER_QUALITY_STORAGE_KEY, normalizeCanvasDprCap, normalizeLyricRenderQuality } from '../utils/lyricRenderQuality';
 import { GLOW_BLUR_QUANTIZE_STORAGE_KEY, readStoredGlowBlurQuantize, setGlowBlurQuantized } from '../utils/glowBlurQuantize';
 import i18n from '../i18n/config';
 import { setStatusMessage } from './useStatusMessageStore';
-import { SMART_BEAT_STORAGE_KEY, type SmartBeatPatch, VISUALIZER_OPACITY_STORAGE_KEY, readStoredBackgroundOpacity, readStoredLyricRenderQuality, readStoredSmartBeatSettings, resolveSmartBeatSettings, readStoredTuning, readStoredVisualizerBackgroundMode, readStoredVisualizerFrameRate, readStoredVisualizerMode, readStoredVisualizerOpacity, toStoredSmartBeat, writeStoredTuning } from './visualizerSettingsPersistence';
+import { SMART_BEAT_STORAGE_KEY, type SmartBeatPatch, VISUALIZER_OPACITY_STORAGE_KEY, readStoredBackgroundOpacity, readStoredCanvasDprCap, readStoredLyricRenderQuality, readStoredSmartBeatSettings, resolveSmartBeatSettings, readStoredTuning, readStoredVisualizerBackgroundMode, readStoredVisualizerFrameRate, readStoredVisualizerMode, readStoredVisualizerOpacity, toStoredSmartBeat, writeStoredTuning } from './visualizerSettingsPersistence';
 import { getStoredBoolean, setStoredBoolean, setStoredString } from './storagePrimitives';
 import { RANDOM_BACKGROUND_MODES_STORAGE_KEY, RANDOM_VISUALIZER_MODES_STORAGE_KEY, readStoredRandomBackgroundModes, readStoredRandomVisualizerModes } from './visualizerSettingsPersistence';
 import { normalizeRandomVisualizerModes, type RandomVisualizerMode } from '../utils/randomVisualizerModes';
@@ -42,6 +42,10 @@ type OwnSettingsState = {
     visualizerFrameRate: VisualizerFrameRate;
     /** 歌词画布的全局分辨率与抗锯齿挡位；样式自己的覆盖在各自的 tuning 里（utils/lyricRenderQuality.ts）。 */
     lyricRenderQuality: LyricRenderQuality;
+    /** 歌词画布的像素密度上限：样式自己的 base 乘倍数之前先与它取小（utils/lyricRenderQuality.ts）。 */
+    canvasDprCap: CanvasDprCap;
+    /** 启动时预热慢样式（雾笺编着色器）：关掉后第一次切过去现编，约 1 秒。 */
+    visualizerStartupPrewarm: boolean;
     visualizerMode: VisualizerMode;
     randomVisualizerModePerSong: boolean;
     randomVisualizerModes: RandomVisualizerMode[];
@@ -60,6 +64,8 @@ type OwnSettingsState = {
     handleResetVisualizerBackgroundMode: () => void;
     handleSetVisualizerFrameRate: (frameRate: VisualizerFrameRate) => void;
     handleSetLyricRenderQuality: (patch: Partial<LyricRenderQuality>) => void;
+    handleSetCanvasDprCap: (cap: CanvasDprCap) => void;
+    handleToggleVisualizerStartupPrewarm: (enable: boolean) => void;
     handleSetVisualizerMode: (mode: VisualizerMode, options?: SetVisualizerModeOptions) => void;
     handleToggleRandomVisualizerModePerSong: (enable: boolean, options?: { notify?: boolean }) => void;
     handleSetRandomVisualizerModes: (modes: readonly VisualizerMode[]) => void;
@@ -127,6 +133,8 @@ export const useVisualizerSettingsStore = create<VisualizerSettingsState>((set, 
     visualizerBackgroundMode: readStoredVisualizerBackgroundMode(),
     visualizerFrameRate: readStoredVisualizerFrameRate(),
     lyricRenderQuality: readStoredLyricRenderQuality(),
+    canvasDprCap: readStoredCanvasDprCap(),
+    visualizerStartupPrewarm: getStoredBoolean('visualizer_startup_prewarm', true),
     visualizerMode: readStoredVisualizerMode(),
     randomVisualizerModePerSong: getStoredBoolean('random_visualizer_mode_per_song', false),
     randomVisualizerModes: readStoredRandomVisualizerModes(),
@@ -193,6 +201,16 @@ export const useVisualizerSettingsStore = create<VisualizerSettingsState>((set, 
         if (next.scale === current.scale && next.antialias === current.antialias) return;
         setStoredString(LYRIC_RENDER_QUALITY_STORAGE_KEY, JSON.stringify(next));
         set({ lyricRenderQuality: next });
+    },
+    handleSetCanvasDprCap: (cap) => {
+        const next = normalizeCanvasDprCap(cap);
+        if (next === get().canvasDprCap) return;
+        setStoredString(CANVAS_DPR_CAP_STORAGE_KEY, String(next));
+        set({ canvasDprCap: next });
+    },
+    handleToggleVisualizerStartupPrewarm: (enable) => {
+        setStoredBoolean('visualizer_startup_prewarm', enable);
+        set({ visualizerStartupPrewarm: enable });
     },
     handleSetVisualizerMode: (mode, options) => {
         if (typeof window !== 'undefined') {
@@ -261,6 +279,8 @@ export const useVisualizerSettingsStore = create<VisualizerSettingsState>((set, 
 export const selectVisualizerSettingsSnapshot = (state: VisualizerSettingsState) => ({
     ...Object.fromEntries(declaredFieldNames.map(name => [name, (state as unknown as Fields)[name]])) as unknown as VisualizerTuningSettings,
     backgroundOpacity: state.backgroundOpacity,
+    canvasDprCap: state.canvasDprCap,
+    visualizerStartupPrewarm: state.visualizerStartupPrewarm,
     disableVisualizerGeometricBackground: state.disableVisualizerGeometricBackground,
     disableVisualizerVignette: state.disableVisualizerVignette,
     handleResetVisualizerBackgroundMode: state.handleResetVisualizerBackgroundMode,

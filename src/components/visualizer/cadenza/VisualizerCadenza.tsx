@@ -10,6 +10,7 @@ import { prepareActiveAndUpcoming, useVisualizerRuntime } from '../runtime';
 import { type VisualizerSharedProps } from '../definition';
 import VisualizerShell from '../VisualizerShell';
 import { useLyricRenderQuality } from '../renderQuality/useLyricRenderQuality';
+import { useCanvasPixelCap } from '../renderQuality/useCanvasPixelCap';
 import VisualizerSubtitleOverlay from '../VisualizerSubtitleOverlay';
 import { resolveSubtitleFontSizes } from '../subtitleFontSizes';
 import type { AnimatedPlacementState, OverlayWordNodes, PreparedState, PreparedStateCacheContext, WordPlacement } from './cadenzaTypes';
@@ -81,6 +82,12 @@ const VisualizerCadenza: React.FC<VisualizerProps> = (props) => {
     useEffect(() => {
         renderScaleRef.current = isPreviewMode ? 1 : renderQuality.scale;
     }, [isPreviewMode, renderQuality.scale]);
+    // 像素上限同理经 ref 进绘制循环：改挡位时下一帧就把画布按新上限重设。
+    const canvasPixelCap = useCanvasPixelCap();
+    const canvasPixelCapRef = useRef(canvasPixelCap);
+    useEffect(() => {
+        canvasPixelCapRef.current = canvasPixelCap;
+    }, [canvasPixelCap]);
     const [viewport, setViewport] = useState({ width: 0, height: 0 });
     const containerRef = useRef<HTMLDivElement>(null);
     const lineLayerRef = useRef<HTMLDivElement>(null);
@@ -268,7 +275,7 @@ const VisualizerCadenza: React.FC<VisualizerProps> = (props) => {
             lastFrameTimeRef.current = now;
             const width = Math.max(Math.floor(viewport.width), 1);
             const height = Math.max(Math.floor(viewport.height), 1);
-            const dpr = resolveLyricPixelRatio(window.devicePixelRatio || 1, renderScaleRef.current);
+            const dpr = resolveLyricPixelRatio(window.devicePixelRatio || 1, renderScaleRef.current, canvasPixelCapRef.current);
 
             if (textCanvas.width !== Math.floor(width * dpr) || textCanvas.height !== Math.floor(height * dpr)) {
                 textCanvas.width = Math.floor(width * dpr);

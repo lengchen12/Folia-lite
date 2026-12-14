@@ -74,6 +74,7 @@ const FIELD_GROUPS: Record<string, ImportGroup> = {
     randomVisualizerModes: 'visualizer',
     visualizerOpacity: 'visualizer',
     lyricRenderQuality: 'visualizer',
+    canvasDprCap: 'visualizer',
     hidePlayerTranslationSubtitle: 'visualizer',
     showSubtitleTranslation: 'visualizer',
     subtitleContentMode: 'visualizer',

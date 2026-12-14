@@ -45,8 +45,24 @@ describe('prewarmSavedVisualizer', () => {
         removeVisualizerEntry(ADDED);
         removeVisualizerEntry(OTHER);
         save(savedMode);
+        useVisualizerSettingsStore.setState({ visualizerStartupPrewarm: true });
         vi.restoreAllMocks();
         vi.useRealTimers();
+    });
+
+    it('does nothing while the start-up prewarm switch is off', () => {
+        const prewarm = vi.fn();
+        appendVisualizerEntry(added(ADDED, prewarm));
+        save(ADDED);
+        useVisualizerSettingsStore.setState({ visualizerStartupPrewarm: false });
+
+        prewarmSavedVisualizer();
+        expect(prewarm).not.toHaveBeenCalled();
+
+        // 打开后同一入口立刻恢复工作（设置里是即时生效，不需要重启）。
+        useVisualizerSettingsStore.setState({ visualizerStartupPrewarm: true });
+        prewarmSavedVisualizer();
+        expect(prewarm).toHaveBeenCalledTimes(1);
     });
 
     it('runs the saved style\'s prewarm once', () => {

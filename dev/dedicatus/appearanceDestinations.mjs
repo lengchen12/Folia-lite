@@ -101,6 +101,7 @@ export const APPEARANCE_DESTINATIONS = {
     'background_opacity': { config: 'backgroundOpacity' },
     'disable_visualizer_geometric_background': { config: 'disableVisualizerGeometricBackground' },
     'disable_visualizer_vignette': { config: 'disableVisualizerVignette' },
+    'canvas_dpr_cap': { config: 'canvasDprCap' },
     'lyric_render_quality': { config: 'lyricRenderQuality' },
     'random_visualizer_mode_per_song': { config: 'randomVisualizerModePerSong' },
     'random_visualizer_modes': { config: 'randomVisualizerModes' },
@@ -110,6 +111,7 @@ export const APPEARANCE_DESTINATIONS = {
     'visualizer_mode': { config: 'visualizerMode' },
     'visualizer_opacity': { config: 'visualizerOpacity' },
     'visualizer_smart_beat': { config: 'smartBeat' },
+    'visualizer_startup_prewarm': { config: null, why: '启动预热只影响启动时的准备，OBS 页面看不出差别（docs/plans/idle-memory.md §2.1：用户定不进配置码）' },
     // src/stores/visualizerSettingsPersistence.ts
     random_background_mode_per_song: {
         config: null,

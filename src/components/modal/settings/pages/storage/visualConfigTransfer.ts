@@ -4,7 +4,7 @@ import { isThemeGenerationSource, type ThemeGenerationSource } from '../../../..
 import { useLibraryWallLookStore } from '../../../../../stores/useLibraryWallLookStore';
 import { usePlayerChromeSettingsStore } from '../../../../../stores/usePlayerChromeSettingsStore';
 import { useThemeSettingsStore } from '../../../../../stores/useThemeSettingsStore';
-import { normalizeLyricRenderQuality } from '../../../../../utils/lyricRenderQuality';
+import { normalizeCanvasDprCap, normalizeLyricRenderQuality } from '../../../../../utils/lyricRenderQuality';
 import { useTypographySettingsStore } from '../../../../../stores/useTypographySettingsStore';
 import { useVisualizerAssetStore } from '../../../../../stores/useVisualizerAssetStore';
 import { useVisualizerSettingsStore } from '../../../../../stores/useVisualizerSettingsStore';
@@ -135,6 +135,9 @@ export const applyImportedConfig = (config: any, keys: string[], theme: ConfigTh
     }
     if (has('lyricRenderQuality')) {
         storeVisualizer.handleSetLyricRenderQuality(normalizeLyricRenderQuality((config as { lyricRenderQuality?: unknown }).lyricRenderQuality));
+    }
+    if (has('canvasDprCap')) {
+        storeVisualizer.handleSetCanvasDprCap(normalizeCanvasDprCap((config as { canvasDprCap?: unknown }).canvasDprCap));
     }
     if (has('playerHeaderBlur')) {
         usePlayerChromeSettingsStore.getState().handleTogglePlayerHeaderBlur(Boolean(config.playerHeaderBlur));

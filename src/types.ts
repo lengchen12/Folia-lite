@@ -178,6 +178,12 @@ export interface LyricRenderOverride {
   scale: 'global' | LyricRenderScale;
   antialias: 'global' | 'on' | 'off';
 }
+/**
+ * 歌词画布的像素密度上限（utils/lyricRenderQuality.ts）：样式自己的 base 在乘分辨率倍数之前先与它取小，
+ * 所以它管的是「屏幕上每个 CSS 像素最多投多少设备像素」，和倍数那个旋钮正交。
+ * 'auto' 是「设备像素比 ≤ 1.5 不封、> 1.5 封到 1.5」：100% / 125% 屏无感，200% 屏才受益。
+ */
+export type CanvasDprCap = 'auto' | 1 | 1.25 | 1.5 | 2;
 
 export type HomeViewTab = 'local';
 

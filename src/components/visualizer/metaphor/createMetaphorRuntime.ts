@@ -3,6 +3,7 @@ import type { MotionValue } from 'framer-motion';
 import type { Line, LyricRenderScale, Theme } from '../../../types';
 import { resolveThemeFontStack, resolveThemeFontWeight } from '../../../utils/fontStacks';
 import { resolveLyricPixelRatio } from '../../../utils/lyricRenderQuality';
+import { readCanvasPixelCap } from '../renderQuality/useCanvasPixelCap';
 import { BEAT_EFFECT_IDS } from '../../../services/beatFx/beatEffects';
 import { getBeatEffectStrength, getBeatFxEvents, getBeatFxTrackScale, isBeatFxReady } from '../../../services/beatFx/beatFxLive';
 import type { BeatFxEvent } from '../../../services/beatFx/clock';
@@ -465,7 +466,7 @@ export class MetaphorRuntime {
         // 量排版尺寸，不量 getBoundingClientRect：样式小图把大舞台缩小了画，量到的会是缩小后的尺寸
         const { clientWidth: width, clientHeight: height } = this.options.host;
         if (width < 1 || height < 1) return;
-        const pixelRatio = resolveLyricPixelRatio(Math.min(2, window.devicePixelRatio || 1), this.renderScale);
+        const pixelRatio = resolveLyricPixelRatio(Math.min(2, window.devicePixelRatio || 1), this.renderScale, readCanvasPixelCap());
         if (width === this.width && height === this.height && pixelRatio === this.pixelRatio) return;
         this.width = width;
         this.height = height;

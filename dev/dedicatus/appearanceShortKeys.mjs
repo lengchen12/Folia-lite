@@ -223,6 +223,7 @@ export const APPEARANCE_SHORT_KEYS = [
     'config.libraryWallSeamBlur=lwsb',
     'config.libraryWallSeamOpacity=lwso',
     'config.libraryWallSeamStyle=lwss',
+    'config.canvasDprCap=cdc',
     'config.libraryWallStackEdges=lwse',
     'config.lumiereTuning=lmt',
     'config.lyricRenderQuality=lrq',

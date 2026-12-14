@@ -9,8 +9,8 @@ import { useThemeSettingsStore } from '../../../../stores/useThemeSettingsStore'
 import { useVisualizerSettingsStore } from '../../../../stores/useVisualizerSettingsStore';
 import type { LyricAntialias } from '../../../../types';
 import { VISUALIZER_FRAME_RATE_OPTIONS } from '../../../../utils/frameRateLimiter';
-import { LYRIC_RENDER_SCALES } from '../../../../utils/lyricRenderQuality';
-import { lyricAntialiasChoices, lyricRenderScaleChoices } from '../../../visualizer/renderQuality/LyricRenderQualityRows';
+import { CANVAS_DPR_CAPS, LYRIC_RENDER_SCALES, resolveCanvasPixelCap } from '../../../../utils/lyricRenderQuality';
+import { canvasDprCapChoices, lyricAntialiasChoices, lyricRenderScaleChoices } from '../../../visualizer/renderQuality/LyricRenderQualityRows';
 import { useVisualizerFrameBudget, useVisualizerFrameBudgetFps } from '../../../visualizer/frameBudget';
 import { Group, Link, Reveal, Row, Segmented, Toggle, Value, option, useSettingsKitTheme, type SettingsGroupDef, type SettingsOptionDef } from '../kit';
 import { GpuPreferenceRow } from './graphics/GpuPreferenceRow';
@@ -51,6 +51,8 @@ const O = {
     frameRateValue: option(PERFORMANCE, 'visualizerFrameRateValue', 'options.visualizerFrameRateValue'),
     frameBudget: option(PERFORMANCE, 'visualizerFrameBudget', 'options.visualizerFrameBudget'),
     lyricRenderScale: option(RENDER, 'lyricRenderScale', 'options.lyricRenderScale'),
+    canvasDprCap: option(RENDER, 'canvasDprCap', 'options.canvasDprCap'),
+    startupPrewarm: option(PERFORMANCE, 'visualizerStartupPrewarm', 'options.visualizerStartupPrewarm'),
     lyricAntialias: option(RENDER, 'lyricAntialias', 'options.lyricAntialias'),
     backgroundThrottling: option(PERFORMANCE, 'backgroundThrottling', 'options.backgroundThrottling', { electronOnly: true }),
     glowFix: option(RENDER, 'glowBlurQuantize', 'options.glowBlurQuantize', { available: () => IS_LINUX }),
@@ -103,6 +105,10 @@ const GraphicsPage: React.FC = () => {
         setGlowFix: state.handleToggleGlowBlurQuantize,
         renderQuality: state.lyricRenderQuality,
         setRenderQuality: state.handleSetLyricRenderQuality,
+        canvasDprCap: state.canvasDprCap,
+        setCanvasDprCap: state.handleSetCanvasDprCap,
+        startupPrewarm: state.visualizerStartupPrewarm,
+        setStartupPrewarm: state.handleToggleVisualizerStartupPrewarm,
     })));
     const motion = useMotionSettingsStore(useShallow(state => ({
         surfaces: state.reducedMotionSurfaces,
@@ -121,11 +127,21 @@ const GraphicsPage: React.FC = () => {
     const frameBudgetText = frameBudgetRate === 0
         ? t('options.visualizerFrameBudgetUnlimited', { tier: frameBudgetTier })
         : t('options.visualizerFrameBudgetValue', { tier: frameBudgetTier, fps: frameBudgetRate });
+    // 像素密度上限：副行写清「本机缩放 → 这一档实际生效的上限」，让「自动」与具体倍数的区别看得见。
+    const deviceScale = typeof window !== 'undefined' && Number.isFinite(window.devicePixelRatio) ? window.devicePixelRatio : 1;
+    const effectivePixelCap = resolveCanvasPixelCap(visualizer.canvasDprCap, deviceScale);
+    const canvasCapValueText = t('options.canvasDprCapValue', {
+        device: `${Math.round(deviceScale * 100)}%`,
+        value: Number.isFinite(effectivePixelCap) ? `${effectivePixelCap}×` : t('options.canvasDprCapUncapped'),
+    });
 
     return (
         <>
             <Group def={PERFORMANCE}>
                 <LowEndPresetRow option={O.lowEndPreset} />
+                <Row option={O.startupPrewarm} hint={t('options.visualizerStartupPrewarmDesc')}>
+                    <Toggle checked={visualizer.startupPrewarm} onChange={visualizer.setStartupPrewarm} />
+                </Row>
                 <Row option={O.staticMode} hint={t('options.enableStaticModeDesc')}>
                     <Toggle checked={theme.staticMode} onChange={theme.setStaticMode} />
                 </Row>
@@ -173,6 +189,16 @@ const GraphicsPage: React.FC = () => {
                         onChange={(value) => {
                             const scale = LYRIC_RENDER_SCALES.find(candidate => String(candidate) === value);
                             if (scale) visualizer.setRenderQuality({ scale });
+                        }}
+                    />
+                </Row>
+                <Row option={O.canvasDprCap} hint={t('options.canvasDprCapDesc')} note={canvasCapValueText}>
+                    <Segmented<string>
+                        value={String(visualizer.canvasDprCap)}
+                        options={canvasDprCapChoices(t)}
+                        onChange={(value) => {
+                            const cap = CANVAS_DPR_CAPS.find(candidate => String(candidate) === value);
+                            if (cap) visualizer.setCanvasDprCap(cap);
                         }}
                     />
                 </Row>

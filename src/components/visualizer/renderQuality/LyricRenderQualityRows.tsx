@@ -3,7 +3,8 @@ import { useTranslation } from 'react-i18next';
 import type { TFunction } from 'i18next';
 import { useVisualizerSettingsStore } from '../../../stores/useVisualizerSettingsStore';
 import type { LyricAntialias, LyricRenderOverride, LyricRenderScale } from '../../../types';
-import { formatLyricRenderScale, LYRIC_ANTIALIAS_OVERRIDES, LYRIC_RENDER_SCALES } from '../../../utils/lyricRenderQuality';
+import { formatCanvasDprCap, formatLyricRenderScale, LYRIC_ANTIALIAS_OVERRIDES, LYRIC_RENDER_SCALES } from '../../../utils/lyricRenderQuality';
+import { CANVAS_DPR_CAPS } from '../../../utils/lyricRenderQuality';
 import { Row, Segmented, Select } from '../../modal/settings/kit';
 
 // src/components/visualizer/renderQuality/LyricRenderQualityRows.tsx
@@ -21,6 +22,12 @@ export const lyricRenderScaleChoices = () => LYRIC_RENDER_SCALES.map(scale => ({
 
 /** 全局挡位抗锯齿的选项。 */
 export const lyricAntialiasChoices = (t: TFunction) => (['auto', 'on', 'off'] as const).map(mode => ({ value: mode, label: t(LYRIC_ANTIALIAS_LABEL_KEYS[mode]) }));
+
+/** 像素密度上限的选项：「自动」+ 四个具体倍数（utils/lyricRenderQuality.ts）。 */
+export const canvasDprCapChoices = (t: TFunction) => CANVAS_DPR_CAPS.map(cap => ({
+    value: String(cap),
+    label: cap === 'auto' ? t('options.canvasDprCapAuto') : formatCanvasDprCap(cap),
+}));
 
 type LyricRenderQualityRowsProps = {
     value: LyricRenderOverride;

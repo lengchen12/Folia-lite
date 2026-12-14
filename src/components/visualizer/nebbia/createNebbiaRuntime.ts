@@ -1,6 +1,7 @@
 import type { LyricRenderScale, Theme } from '../../../types';
 import { createVisualizerFrameGate } from '../frameBudget';
 import { resolveLyricPixelRatio } from '../../../utils/lyricRenderQuality';
+import { readCanvasPixelCap } from '../renderQuality/useCanvasPixelCap';
 import { loadLucideIcons, resolveLucideIconNames } from '../../../services/lucideIconResolver';
 import { resolveThemeFontStack, resolveThemeFontWeight } from '../../../utils/fontStacks';
 import { buildNebbiaLines, NEBBIA_DEFAULT_DOODLES, collectEmojiIcons } from './nebbiaChars';
@@ -249,7 +250,7 @@ export class NebbiaRuntime {
         const sized = width !== this.W || height !== this.H;
         this.W = width;
         this.H = height;
-        const dpr = resolveLyricPixelRatio(Math.min(2, window.devicePixelRatio || 1), this.renderScale);
+        const dpr = resolveLyricPixelRatio(Math.min(2, window.devicePixelRatio || 1), this.renderScale, readCanvasPixelCap());
         this.gl.resize(this.W, this.H, dpr);
         this.mask.resize(this.W, this.H);
         this.snow?.resize(this.W, this.H);
