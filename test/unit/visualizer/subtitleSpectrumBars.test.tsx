@@ -105,8 +105,27 @@ describe('SubtitleSpectrumBars', () => {
         // 1024 * 0.55 = 563.2 -> 563 wide, centered; the strip sits 12 px above the text top.
         expect(canvas?.style.width).toBe('563px');
         expect(canvas?.style.left).toBe('231px');
-        expect(canvas?.style.top).toBe(`${500 - 12 - 96}px`);
-        expect(canvas?.style.height).toBe('96px');
+        // 563 px over 63 bars -> 6.7 px bars -> a 2.8 px dot, so the canvas keeps 9 px of headroom
+        // above the 96 px bar band: that band is where a kicked dot flies, never off the edge.
+        expect(canvas?.style.height).toBe(`${96 + 9}px`);
+        expect(canvas?.style.top).toBe(`${500 - 12 - 105}px`);
+    });
+
+    it('gives the peak dots a headroom band above the bars, growing upwards', () => {
+        const anchor = document.createElement('div');
+        vi.spyOn(anchor, 'getBoundingClientRect').mockReturnValue({
+            top: 500, left: 100, right: 700, bottom: 560, width: 600, height: 60, x: 100, y: 500, toJSON: () => ({}),
+        } as DOMRect);
+        const anchorRef: React.RefObject<HTMLElement | null> = { current: anchor };
+
+        const canvas = renderAt('center', { anchorRef });
+        const height = Number.parseFloat(canvas?.style.height ?? '0');
+        const top = Number.parseFloat(canvas?.style.top ?? '0');
+
+        // The bars keep their 96 px band at the bottom; the extra height is above them, so the
+        // strip's baseline stays exactly 12 px above the subtitle block.
+        expect(height - 96).toBeGreaterThan(0);
+        expect(top + height).toBe(500 - 12);
     });
 
     it('stays invisible until the text block has been measured', () => {

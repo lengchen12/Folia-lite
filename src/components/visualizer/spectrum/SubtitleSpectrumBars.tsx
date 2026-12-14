@@ -51,7 +51,10 @@ const MAX_PIXEL_RATIO = 2;
 /** Gravity for the peak dots, in px/s² (negative = falling back towards the bar tip). */
 const PEAK_GRAVITY = -900;
 const PEAK_MAX_RISE_SPEED = 1600;
-const PEAK_RADIUS_PX = 1.7;
+/** The dot is sized from the bar it rides: a dot as wide as its bar reads as the bar's tip. */
+const PEAK_RADIUS_RATIO = 0.42;
+const PEAK_RADIUS_MIN_PX = 2.4;
+const PEAK_RADIUS_MAX_PX = 4.2;
 /** Per-frame attack/release of the bar envelope, expressed at 60 fps and scaled by dt. */
 const ATTACK_RATE = 0.55;
 const RELEASE_RATE = 0.20;
@@ -73,9 +76,29 @@ interface Geometry {
     count: number;
     span: number;
     length: number;
+    /** Room reserved above the bars for a dot that flies past the tallest bar. */
+    headroom: number;
+    /** Radius of the peak dot, in px; 0 when this placement has no dots. */
+    peakRadius: number;
 }
 
 const clamp = (value: number, min: number, max: number) => Math.max(min, Math.min(max, value));
+
+/** One bar's width, from the strip's span and the bar count the geometry chose. */
+const barUnit = (span: number, count: number) => span / (count + (count - 1) * BAR_GAP_RATIO);
+
+/** The centre strip's bar density: the one the first version had. */
+const centerCount = (width: number) => clamp(Math.round(width / CENTER_PITCH_PX), 24, 72);
+
+/** Radius of a centre-strip dot: a shade under half a bar, so neighbouring dots never touch. */
+const centerPeakRadius = (width: number) => clamp(
+    barUnit(width, centerCount(width)) * PEAK_RADIUS_RATIO,
+    PEAK_RADIUS_MIN_PX,
+    PEAK_RADIUS_MAX_PX,
+);
+
+/** Reserved above the bars so a kicked dot, halo included, is never cut by the canvas edge. */
+const peakHeadroom = (peakRadius: number) => Math.ceil(peakRadius * 1.6 + 4);
 
 /**
  * Where the strip's canvas sits, in viewport px. 'center' needs the subtitle text block's top edge;
@@ -92,11 +115,13 @@ const resolveBox = (
         const rect = anchor.getBoundingClientRect();
         if (rect.width < 24) return null;
         const width = Math.round(clamp(viewportWidth * CENTER_WIDTH_VIEWPORT_RATIO, CENTER_WIDTH_MIN_PX, CENTER_WIDTH_MAX_PX));
+        // The canvas reaches a little higher than the bars: that band is where a kicked dot flies.
+        const height = CENTER_LENGTH_PX + peakHeadroom(centerPeakRadius(width));
         return {
             left: Math.round((viewportWidth - width) / 2),
-            top: Math.round(rect.top - CENTER_GAP_PX - CENTER_LENGTH_PX),
+            top: Math.round(rect.top - CENTER_GAP_PX - height),
             width,
-            height: CENTER_LENGTH_PX,
+            height,
         };
     }
     if (position === 'top') return { left: 0, top: 0, width: viewportWidth, height: EDGE_LENGTH_PX };
@@ -111,11 +136,16 @@ const sameBox = (a: StripBox | null, b: StripBox | null): boolean => (
 /** Bars, their growth direction and the box sizes the drawing pass needs, all in CSS px. */
 const resolveGeometry = (position: Exclude<SubtitleSpectrumPosition, 'off'>, box: StripBox): Geometry => {
     if (position === 'center') {
+        const peakRadius = centerPeakRadius(box.width);
+        const headroom = peakHeadroom(peakRadius);
         return {
             grow: 'up',
-            count: clamp(Math.round(box.width / CENTER_PITCH_PX), 24, 72),
+            count: centerCount(box.width),
             span: box.width,
-            length: box.height,
+            // The dots own the top band; the bars keep exactly the depth they had before.
+            length: box.height - headroom,
+            headroom,
+            peakRadius,
         };
     }
     if (position === 'top') {
@@ -124,6 +154,8 @@ const resolveGeometry = (position: Exclude<SubtitleSpectrumPosition, 'off'>, box
             count: clamp(Math.round(box.width / EDGE_PITCH_PX), EDGE_BAR_MIN, EDGE_BAR_MAX),
             span: box.width,
             length: box.height,
+            headroom: 0,
+            peakRadius: 0,
         };
     }
     return {
@@ -131,6 +163,8 @@ const resolveGeometry = (position: Exclude<SubtitleSpectrumPosition, 'off'>, box
         count: clamp(Math.round(box.height / EDGE_PITCH_PX), EDGE_BAR_MIN, EDGE_BAR_MAX),
         span: box.height,
         length: box.width,
+        headroom: 0,
+        peakRadius: 0,
     };
 };
 
@@ -180,8 +214,8 @@ const resolveAccentColor = (theme: Theme): string => {
 };
 
 /** The soft halo behind a peak dot: one sprite per colour, pre-rendered once per strip. */
-const buildPeakGlow = (color: string, pixelRatio: number): HTMLCanvasElement => {
-    const radius = PEAK_RADIUS_PX + 5;
+const buildPeakGlow = (color: string, pixelRatio: number, peakRadius: number): HTMLCanvasElement => {
+    const radius = peakRadius + 5;
     const size = Math.ceil(radius * 2 * pixelRatio);
     const sprite = document.createElement('canvas');
     sprite.width = size;
@@ -317,9 +351,10 @@ const SubtitleSpectrumBars: React.FC<SubtitleSpectrumBarsProps> = ({
 
         /** The rainbow runs along the bar-growth axis: quiet bars are blue, loud bars end in red. */
         const buildValueGradient = (next: Geometry): CanvasGradient => {
-            const { grow, length } = next;
+            const { grow, length, headroom } = next;
+            // 'up': quiet end at the baseline, loud end at the top of the bar band (not the canvas top).
             const gradient = grow === 'up'
-                ? context.createLinearGradient(0, length, 0, 0)
+                ? context.createLinearGradient(0, length + headroom, 0, headroom)
                 : grow === 'down'
                     ? context.createLinearGradient(0, 0, 0, length)
                     : grow === 'right'
@@ -341,7 +376,8 @@ const SubtitleSpectrumBars: React.FC<SubtitleSpectrumBarsProps> = ({
 
             const attack = 1 - Math.pow(1 - ATTACK_RATE, deltaSeconds * FRAME_REFERENCE_HZ);
             const release = 1 - Math.pow(1 - RELEASE_RATE, deltaSeconds * FRAME_REFERENCE_HZ);
-            const { grow, length, span, count } = geometry;
+            const { grow, length, span, count, headroom, peakRadius } = geometry;
+            const baseline = length + headroom;
             const verticalStack = grow === 'up' || grow === 'down';
             const unit = span / (count + (count - 1) * BAR_GAP_RATIO);
             const gap = unit * BAR_GAP_RATIO;
@@ -376,7 +412,7 @@ const SubtitleSpectrumBars: React.FC<SubtitleSpectrumBarsProps> = ({
                 context.fillStyle = fill;
                 context.beginPath();
                 if (grow === 'up') {
-                    context.roundRect(cross, length - barLength, unit, barLength, radius);
+                    context.roundRect(cross, baseline - barLength, unit, barLength, radius);
                 } else if (grow === 'down') {
                     context.roundRect(cross, 0, unit, barLength, radius);
                 } else if (grow === 'right') {
@@ -401,6 +437,12 @@ const SubtitleSpectrumBars: React.FC<SubtitleSpectrumBarsProps> = ({
                         peakVelocity[index] = 0;
                     }
                 }
+                // The dot may fly above the bars, never above the canvas edge.
+                const ceiling = length + headroom - peakRadius - 1;
+                if (peaks[index] > ceiling) {
+                    peaks[index] = ceiling;
+                    peakVelocity[index] = Math.min(peakVelocity[index], 0);
+                }
                 lastLengths[index] = barLength;
 
                 if (peaks[index] > 1.5) {
@@ -412,23 +454,23 @@ const SubtitleSpectrumBars: React.FC<SubtitleSpectrumBarsProps> = ({
                     const color = dotColor(Math.round(fraction * 24) / 24);
                     let glow = glows.get(color);
                     if (!glow) {
-                        glow = buildPeakGlow(color, pixelRatio);
+                        glow = buildPeakGlow(color, pixelRatio, peakRadius);
                         glows.set(color, glow);
                     }
                     const centerX = cross + unit / 2;
-                    const centerY = length - peaks[index];
+                    const centerY = baseline - peaks[index];
                     // A dot that was just kicked glows wider and brighter, then settles back - the
                     // "dynamic light effect" the flat sprite lacked.
                     const kick = clamp(Math.abs(peakVelocity[index]) / 1100, 0, 1);
                     const glowScale = 1 + kick * 0.85;
-                    const glowSize = (PEAK_RADIUS_PX + 5) * 2 * glowScale;
+                    const glowSize = (peakRadius + 5) * 2 * glowScale;
                     context.globalAlpha = 0.55 + kick * 0.45;
                     context.drawImage(glow, centerX - glowSize / 2, centerY - glowSize / 2, glowSize, glowSize);
                     context.globalAlpha = 1;
                     // Crisp core on top of the halo: without it the dot reads as a smudge.
                     context.fillStyle = color;
                     context.beginPath();
-                    context.arc(centerX, centerY, PEAK_RADIUS_PX * 0.72, 0, Math.PI * 2);
+                    context.arc(centerX, centerY, peakRadius * 0.8, 0, Math.PI * 2);
                     context.fill();
                 }
             }
