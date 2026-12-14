@@ -1,5 +1,12 @@
 # 路线图
 
+> 2026-12-14 下午（一百一十二次重排，`dev` = 本轮，发版到 `main`）：**0.8.2-2.0 发布：审计 0.8.2-1.1 以来的 25 个提交、把发版流程固化成 skill。**
+>
+> 用户四问（忽略机制要不要继续 / 有没有阻碍发版的问题 / 流程能不能固化 / 直接清垃圾出包）：①`.foliaignore` 迁 data、元数据与译文的手动忽略三项暂不做；②综合审计未发现阻碍构建发版的问题，修了 6 处 lint、2 处字面量键、删掉只服务上游 Linux 版的集成测试与 AUR 打包；③发版流程写进 `D:\DSH-Data\skills\folia-release\SKILL.md`（门禁 → 两段式版本号 → 说明 → 清理 → zip+7z → 校验 → main 快照 → tag）；④清理 `.tmp`、旧包与构建产物后出包。
+>
+> 本版内容：字幕频谱条、窗口位置独立开关与冷启动加载态、静息内存（预热可关、画布像素比封顶）、上游第 13 批（视频导出 48k 重采样、nomand 字符画、tune）、歌单批量移除与 9 秒撤销、忽略规则页、探索墙重拼与海报玻璃胶囊、toast 改版。门禁：`tsc` 0；全量 951 文件 / 11,827 过 / 22 跳过；`dedicatus` 新问题 0；`--lint` 新问题 0；`check-offline` 出网 0。发版说明见 [`plans/release-notes-0.8.2-2.0.md`](plans/release-notes-0.8.2-2.0.md)。
+
+
 > 2026-12-09 傍晚（一百一十次重排，`dev` = 本轮）：**日志不再只进不出：轮转有上限、报错留得久、渲染层的未捕获异常第一次能被找到。**
 >
 > 用户三问（关键错误是否存不下来 / 是否一直刷 / 有没有滚动出清）的结论落到代码：①主进程已经落盘（console 四档 + `uncaughtException`/`unhandledRejection`/`render-process-gone`/`child-process-gone` 进 `crash-*.log`，保留 20 份）；**真正的缺口是渲染进程**——生产版没有 DevTools，console 只在内存里留 1000 行，报错随窗口一起消失。新通道 `report-renderer-error`（preload → 主进程，firstParty）只收 `error`/`unhandledrejection`，主进程按「同一条文案每分钟一次、全局每分钟 50 条」限流后写 `folia.log` 与 `app-errors.log`。②冗余确认：`folia.log` 的 warn 里 99.4%（43,622/43,875）是 HiFi 的 `under-run while PAUSED`——暂停期 under-run 按毫秒级到来、旧逻辑每 5 条记一次；改为时间限流（窗口内首条 + 每 30 秒一条），并随 `resetUnderrunWindow` 复位。开发版的 `[Glass] surface … fallback` 只在 DEV 构建、且渲染层 console 不落盘，属 DevTools 噪音而非日志污染。③轮转：`folia.log` 按 8 MB 轮转，但旧文件以前一个都不删（实测 `data/logs` 53.6 MB，其中 `memory/*.jsonl` 20.21 MB 是调试模块按 7 天清理的采样、`folia-*.log` 16 MB 无人回收）。`electron/logFile.cjs` 现在正常日志只留最近 5 个轮转文件，`error` 另写 `app-errors.log`（2 MB 一轮、留 30 个），安装时先剪一次旧文件。另一处漏账：「日志」一栏与清理按钮只量 `app.getPath('logs')`，而 `crash-*.log` 写在 exe 旁边（便携版 `<exe>/logs`），现在计入占用并一起清除。
