@@ -1378,6 +1378,9 @@ async function hydrateImportedSongsInBackground(rootFolderName: string, songs: L
     let savedCount = 0;
     let nextIndex = 0;
     let flushInFlight: Promise<void> | null = null;
+    // 进度本身走 notifyLocalMusicScanProgress；日志只在每过 25% 时写一行，
+    // 否则 1600 首的导入会往会话日志里灌 60 多行同样的进度。
+    let loggedProgressStep = 0;
 
     notifyLocalMusicScanProgress({
         active: true,
@@ -1412,8 +1415,13 @@ async function hydrateImportedSongsInBackground(rootFolderName: string, songs: L
                 totalSongs: songs.length,
                 completedSongs: savedCount
             });
-            console.log(`[LocalMusic][Import] Background metadata hydration saved ${savedCount}/${songs.length} songs for "${rootFolderName}".`);
+            const progressStep = songs.length > 0 ? Math.floor((savedCount / songs.length) * 4) : 4;
+            if (progressStep > loggedProgressStep) {
+                loggedProgressStep = progressStep;
+                console.log(`[LocalMusic][Import] Background metadata hydration ${Math.min(progressStep * 25, 100)}% (${savedCount}/${songs.length}) for "${rootFolderName}".`);
+            }
         })();
+
         flushInFlight = currentFlush;
         try {
             await currentFlush;

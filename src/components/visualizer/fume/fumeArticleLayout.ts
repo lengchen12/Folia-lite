@@ -582,42 +582,55 @@ export function* buildArticleLayout(
     const totalMs = nowMs() - totalStart;
 
     if (import.meta.env.DEV) {
-        console.info('[VisualizerFume] layout timing', {
-            totalMs: roundMs(totalMs),
-            measureMs: roundMs(measureTiming.prepareLayoutMs + measureTiming.placementMs),
-            renderMs: roundMs(renderMs),
-            attempts: measureAttemptCount,
-            measuredLines: measureTiming.lines,
-            renderedLines: renderTiming.lines,
-            inputLines: lines.length,
-            blocks: article?.blocks.length ?? 0,
-            heroBlocks: article?.blocks.filter(block => block.variant === 'hero').length ?? 0,
-            viewport: `${Math.round(viewport.width)}x${Math.round(viewport.height)}`,
-            paperWidth: Math.round(paperWidth),
-            targetHeight: Math.round(targetHeight),
-            bestHeight: Math.round(bestHeight),
-            finalHeight: Math.round(article?.height ?? 0),
-            heightDelta: Math.round((article?.height ?? 0) - targetHeight),
-            bestColumns: bestOptions?.columns ?? null,
-            bestDensityScale: bestOptions ? Number(bestOptions.densityScale.toFixed(4)) : null,
-            measureBreakdown: {
-                prepareLayoutMs: roundMs(measureTiming.prepareLayoutMs),
-                placementMs: roundMs(measureTiming.placementMs),
-                renderDetailsMs: roundMs(measureTiming.renderDetailsMs),
-            },
-            renderBreakdown: {
-                prepareLayoutMs: roundMs(renderTiming.prepareLayoutMs),
-                placementMs: roundMs(renderTiming.placementMs),
-                renderDetailsMs: roundMs(renderTiming.renderDetailsMs),
-            },
-            measureByColumns: Array.from(measureColumnTimings.entries()).map(([columns, timing]) => ({
-                columns,
-                lines: timing.lines,
-                prepareLayoutMs: roundMs(timing.prepareLayoutMs),
-                placementMs: roundMs(timing.placementMs),
-            })),
-        });
+        // 一行摘要常驻（排版耗时是要能对比的数字）；逐列明细只在调排版时开：
+        // 控制台执行 `window.__fumeLayoutDebug = true` 再过一首歌即可。
+        console.info(
+            `[VisualizerFume] layout ${Math.round(totalMs)}ms `
+            + `(measure ${Math.round(measureTiming.prepareLayoutMs + measureTiming.placementMs)}ms, `
+            + `render ${Math.round(renderMs)}ms), ${measureAttemptCount} attempt(s), `
+            + `${lines.length} lines in / ${measureTiming.lines} measured / ${renderTiming.lines} rendered, `
+            + `${bestOptions?.columns ?? 0} col @ ${Math.round(paperWidth)}px, `
+            + `height ${Math.round(article?.height ?? 0)} vs ${Math.round(targetHeight)} target`,
+        );
+        if (typeof window !== 'undefined' && (window as unknown as { __fumeLayoutDebug?: boolean }).__fumeLayoutDebug) {
+            console.info('[VisualizerFume] layout timing', {
+                totalMs: roundMs(totalMs),
+                measureMs: roundMs(measureTiming.prepareLayoutMs + measureTiming.placementMs),
+                renderMs: roundMs(renderMs),
+                attempts: measureAttemptCount,
+                measuredLines: measureTiming.lines,
+                renderedLines: renderTiming.lines,
+                inputLines: lines.length,
+                blocks: article?.blocks.length ?? 0,
+                heroBlocks: article?.blocks.filter(block => block.variant === 'hero').length ?? 0,
+                viewport: `${Math.round(viewport.width)}x${Math.round(viewport.height)}`,
+                paperWidth: Math.round(paperWidth),
+                targetHeight: Math.round(targetHeight),
+                bestHeight: Math.round(bestHeight),
+                finalHeight: Math.round(article?.height ?? 0),
+                heightDelta: Math.round((article?.height ?? 0) - targetHeight),
+                bestColumns: bestOptions?.columns ?? null,
+                bestDensityScale: bestOptions ? Number(bestOptions.densityScale.toFixed(4)) : null,
+                measureBreakdown: {
+                    prepareLayoutMs: roundMs(measureTiming.prepareLayoutMs),
+                    placementMs: roundMs(measureTiming.placementMs),
+                    renderDetailsMs: roundMs(measureTiming.renderDetailsMs),
+                },
+                renderBreakdown: {
+                    prepareLayoutMs: roundMs(renderTiming.prepareLayoutMs),
+                    placementMs: roundMs(renderTiming.placementMs),
+                    renderDetailsMs: roundMs(renderTiming.renderDetailsMs),
+                },
+                measureByColumns: Array.from(measureColumnTimings.entries()).map(([columns, timing]) => ({
+                    columns,
+                    lines: timing.lines,
+                    prepareLayoutMs: roundMs(timing.prepareLayoutMs),
+                    placementMs: roundMs(timing.placementMs),
+                })),
+            });
+        }
     }
+
 
     return article;
 }

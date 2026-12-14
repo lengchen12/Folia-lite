@@ -142,6 +142,9 @@ const ENGINE_PLAYBACK_EVENTS = ['play', 'playing', 'pause', 'ended'] as const;
 
 const currentPlatform = (): string | null => (typeof window !== 'undefined' ? window.electron?.platform ?? null : null);
 
+// 这条说明的是「为什么系统媒体控制不可用」，一次会话说一次就够。
+let mediaSessionUnavailableReported = false;
+
 // 挂在 App 里一次，挨着 useMediaSessionBridge。
 export function useHifiMediaSessionKeepAlive() {
     const route = usePlaybackStore(state => state.playbackRoute);
@@ -167,6 +170,9 @@ export function useHifiMediaSessionKeepAlive() {
 
     useEffect(() => {
         if (route !== 'hifi' || !exclusiveOutput || mainProcessMediaControls) return;
+        // 一次会话记一次就够：换歌、换输出都会再进这个 effect，重复的同一句只是噪音。
+        if (mediaSessionUnavailableReported) return;
+        mediaSessionUnavailableReported = true;
         console.info('[HiFi] no media session keep-alive on an exclusive output: system media controls are unavailable', {
             platform: currentPlatform(),
             audioDevice,

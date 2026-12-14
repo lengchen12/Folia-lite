@@ -4,6 +4,10 @@ import { detectChorusLines } from '../chorusDetector';
 
 const CHORUS_EFFECTS: Array<'bars' | 'circles' | 'beams'> = ['bars', 'circles', 'beams'];
 
+// 同一份歌词会被多处重复应用，按「找到的歌词行」去重，只记一次；
+// 没找到时什么都不记——那是最常见的正常情况，逐次打印只会淹掉日志。
+let lastReportedChorusKey = '';
+
 export const applyDetectedChorusEffects = (
     lyrics: LyricData,
     mainLrc: string,
@@ -12,6 +16,11 @@ export const applyDetectedChorusEffects = (
     const chorusLines = detectChorusLines(mainLrc);
     if (chorusLines.size === 0) {
         return lyrics;
+    }
+    const reportKey = Array.from(chorusLines).join('\u0001');
+    if (reportKey !== lastReportedChorusKey) {
+        lastReportedChorusKey = reportKey;
+        console.log(`[ChorusDetector] marked ${chorusLines.size} repeated line(s) as chorus`);
     }
 
     const effectMap = new Map<string, 'bars' | 'circles' | 'beams'>();

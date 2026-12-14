@@ -46,6 +46,5 @@ export const detectChorusLines = (lrcString: string): Set<string> => {
             chorusLines.add(text);
         }
     });
-    console.log("[ChorusDetector] Chorus lines detected:", chorusLines);
     return chorusLines;
 };
