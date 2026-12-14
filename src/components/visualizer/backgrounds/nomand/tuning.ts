@@ -35,6 +35,7 @@ const resolveNomandBackgroundEffect = (value: unknown): NomandBackgroundEffect =
         || value === 'paper-texture'
         || value === 'halftone-dots'
         || value === 'lens-distortion'
+        || value === 'ascii'
         || value === 'dithering'
         ? value
         : DEFAULT_NOMAND_BACKGROUND_TUNING.effect
@@ -115,6 +116,25 @@ export const resolveStoredNomandBackgroundTuning = (
         parsed.lensDistortionDispersion,
         DEFAULT_NOMAND_BACKGROUND_TUNING.lensDistortionDispersion,
     ),
+    // 半档：字形尺寸只有 1 / 1.5 / 2 ... 4 这些值可选。
+    asciiScale: Math.round(2 * clampNomandEffectValue(
+        parsed.asciiScale,
+        DEFAULT_NOMAND_BACKGROUND_TUNING.asciiScale,
+        1,
+        4,
+    )) / 2,
+    asciiMotion: clampNomandEffectValue(
+        parsed.asciiMotion,
+        DEFAULT_NOMAND_BACKGROUND_TUNING.asciiMotion,
+        0,
+        1.5,
+    ),
+    asciiOriginalColors: typeof parsed.asciiOriginalColors === 'boolean'
+        ? parsed.asciiOriginalColors
+        : DEFAULT_NOMAND_BACKGROUND_TUNING.asciiOriginalColors,
+    asciiInverted: typeof parsed.asciiInverted === 'boolean'
+        ? parsed.asciiInverted
+        : DEFAULT_NOMAND_BACKGROUND_TUNING.asciiInverted,
     overlayEnabled: typeof parsed.overlayEnabled === 'boolean'
         ? parsed.overlayEnabled
         : DEFAULT_NOMAND_BACKGROUND_TUNING.overlayEnabled,

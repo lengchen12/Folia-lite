@@ -57,6 +57,7 @@ const ALLOW = [
     ['src/components/obs/ObsBrowserSourceApp.tsx', 'new EventSource(', '连本机回环的 OBS 源', 1],
     ['src/components/visualizer/nebbia/nebbiaStrokes.ts', 'fetch(', '读同源静态资源 nebbia-strokes.json', 1],
     ['src/components/visualizer/tempera/VisualizerTempera.tsx', 'fetch(', '只取 OBS 内联注入的 blob/data 资产', 1],
+    ['src/components/visualizer/tune/runtime.ts', 'fetch(', '读同源静态资源：tune 自带的位图字体 fusion-pixel-10px.fpx（?url 打包，不出网）', 1],
     ['src/hooks/useLocalCoverPreloader.ts', 'fetch(', '只预取 folia-cover:// 封面（先过 isLocalCoverAssetUrl）', 1],
     ['src/hooks/useMediaSessionBridge.ts', 'fetch(', '把 folia-cover:// 封面读成 blob 交给系统媒体面板', 1],
     ['src/services/aiText.ts', 'fetch(', 'AI 主题与分词：只在 Web 部署（无主进程）走这里，桌面端经 IPC 交主进程（C-15）', 3],

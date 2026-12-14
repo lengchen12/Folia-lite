@@ -1024,7 +1024,7 @@ export type MonetBackgroundLayout = 'full-overlay' | 'half-pane-gradient';
 export type MonetBackgroundWashColorMode = 'theme' | 'custom';
 export type NomandBackgroundSource = 'cover-derived' | 'uploaded-global';
 export type NomandBackgroundDitheringType = '2x2' | '4x4' | '8x8';
-export type NomandBackgroundEffect = 'dithering' | 'fluted-glass' | 'paper-texture' | 'halftone-dots' | 'lens-distortion';
+export type NomandBackgroundEffect = 'dithering' | 'fluted-glass' | 'paper-texture' | 'halftone-dots' | 'lens-distortion' | 'ascii';
 export type LatentBackgroundDisplayMode = 'dithering' | 'mesh' | 'both';
 export type LatentBackgroundColorSource = 'cover-theme' | 'cover-only';
 export type MonetAudioStyle = 'bar' | 'line';
@@ -1083,6 +1083,14 @@ export interface NomandBackgroundTuning {
   lensDistortionSpread: number;
   lensDistortionBulge: number;
   lensDistortionDispersion: number;
+  /** ASCII 字效：每个字形像素占几个 CSS 像素（一个字形 5×7），半档为准，绘制时取整到设备像素。 */
+  asciiScale: number;
+  /** ASCII 字效：笔画摆动幅度；0 表示完全静止。 */
+  asciiMotion: number;
+  /** ASCII 字效：用图片本身的颜色，而不是主题色。 */
+  asciiOriginalColors: boolean;
+  /** ASCII 字效：反色（用主题色时按日间/夜间再折算一次）。 */
+  asciiInverted: boolean;
   overlayEnabled: boolean;
   overlayOpacity: number;
 }
@@ -1171,6 +1179,10 @@ export const DEFAULT_NOMAND_BACKGROUND_TUNING: NomandBackgroundTuning = {
   lensDistortionSpread: 0.45,
   lensDistortionBulge: 0.3,
   lensDistortionDispersion: 0.65,
+  asciiScale: 2.5,
+  asciiMotion: 0.1,
+  asciiOriginalColors: true,
+  asciiInverted: false,
   overlayEnabled: true,
   overlayOpacity: 0.35,
 };

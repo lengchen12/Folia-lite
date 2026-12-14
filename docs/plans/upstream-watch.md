@@ -1,6 +1,17 @@
 # 上游动向记录
 
-分叉点固定为 `a7e6208`（2026-11-11）。本文件只回答一个问题：上游之后的提交，哪些值得拿回来。对齐以本地镜像 `D:\Code Env\Dev\folia-major` 的 `main` 为准：用户从 GitHub 拉取后，本仓只 `git fetch upstream`，不直接连 GitHub。2026-12-07 的最新参考是 `4bae38ec9`（本地镜像 `main`）。执行细节（分支、worktree、回退、合并窗口）见 upstream-sync.md（已删除）。
+分叉点固定为 `a7e6208`（2026-11-11）。本文件只回答一个问题：上游之后的提交，哪些值得拿回来。对齐以本地镜像 `D:\Code Env\Dev\folia-major` 的 `main` 为准：用户从 GitHub 拉取后，本仓只 `git fetch upstream`，不直接连 GitHub。2026-12-14 的最新参考是 `a6f58ae29`（本地镜像 `main`，`v0.8.3`）。执行细节（分支、worktree、回退、合并窗口）见 upstream-sync.md（已删除）。
+
+## 2026-12-14 复核（第十三批）：`4bae38ec9..a6f58ae29`（main，419 个提交，`v0.8.3`）
+
+`4bae38ec9..a6f58ae29` 共 419 个提交：380 个非 merge、101 个 merge 节点（其中 37 个是空提交），两者按 `--no-merges` / `--merges` 分别计数。这个区间已经把上游拉进「商用多平台」阶段（QQ 音乐、汽水音乐 B 站 MV、免费电台、在线 STAR 模型），**本仓没有在线层，绝大多数落在这上面**。
+
+- **取（2026-12-14 已做）**：分支 `feat/visual-upstream-20261214` 的 11 个提交合入 `dev`，69 文件 +6618/−143。
+  - 调谐 `tune`：整套新可视化样式（`src/components/visualizer/tune/`，含像素字体 `fusion-pixel-10px.fpx` 与 4 套 OFL 许可）、注册表条目、文案、存储键 `tune_tuning`、单测。
+  - Nomand 字符画：字形表与图片分析（`backgrounds/nomand/ascii/`）、独立画布渲染层、六种背景效果与命令面板入口、背景设置页。
+  - 视频导出：Windows AAC 采样率预判 + 重采样重录（`services/videoExportRecording.ts`）、停止与播完不再判整首作废、录制错误留日志（`cba7d64ec` `1c2626ef8` 及其上游族）。
+- **讨论后另行排期（计划书 `docs/plans/upstream-batch13-plan.md`）**：toast 视觉改版（只取样子，位置不变）、歌单批量移除（只做歌单；星级歌单的「移除」= 清零评分；隐藏/删除链路不动）、忽略规则 UI（挂进现有 `StoragePage`）。播放页编辑与还原、本地曲库设置页、Bravais 书背三项**不取**。
+- **不取**：在线音源/电台/私人 FM/Apple Music/QQ（19 条）、免费电台（11 条）、存储键与 IPC 登记表合并（50 条，登记表本身不同）、测试/CI/文档/打包（26 条）、导航与设置/命令面板/i18n（7 条）、版本号与 HTML/CSS（3 条）、在线曲库与在线搜索扩展——本仓没有 `src/stores/useUserStore.ts`、`src/services/online*`、`src/components/onlineMusic/` 这些目录。
 
 ## 2026-12-07 复核（第十一批）：`d88a6f056..4bae38ec9`（main，21 个提交）
 

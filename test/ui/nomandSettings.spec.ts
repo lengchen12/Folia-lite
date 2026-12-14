@@ -76,6 +76,15 @@ test('switches Nomand Paper effects and exposes matching tuning controls', async
     await expect(slider(studio, 'Color Dispersion')).toBeVisible();
     await expect(slider(studio, 'Dot Size')).toHaveCount(0);
 
+    await choice(studio, 'ASCII').click();
+    await expect(slider(studio, 'Glyph Size')).toBeVisible();
+    await expect(slider(studio, 'Sway')).toBeVisible();
+    // The picture's own colours are on by default, which leaves nothing to invert.
+    await expect(studio.getByText('Invert Image Luminance', { exact: true })).toHaveCount(0);
+    await studio.getByRole('switch', { name: 'Keep Original Image Colors', exact: true }).click();
+    await expect(studio.getByText('Invert Image Luminance', { exact: true })).toBeVisible();
+    await expect(slider(studio, 'Color Spread')).toHaveCount(0);
+
     await choice(studio, 'Dithering').click();
     await expect(studio.getByRole('button', { name: '2x2', exact: true })).toBeVisible();
     await expect(slider(studio, 'Grid Size')).toBeVisible();

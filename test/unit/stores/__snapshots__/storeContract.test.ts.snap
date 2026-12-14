@@ -212,6 +212,7 @@ exports[`store contract > keeps every localStorage key the stores read or write 
   "tilt_tuning",
   "today_review_enabled",
   "transparent_player_background",
+  "tune_tuning",
   "url_background_list",
   "url_background_selected_id",
   "use_cover_color_bg",

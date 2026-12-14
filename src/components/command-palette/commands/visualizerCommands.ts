@@ -4,6 +4,7 @@ import { Camera, LayoutGrid, Wallpaper } from 'lucide-react';
 import type { CommandPaletteCommand } from '../types';
 import { createToggleCommand } from '../commandFactories';
 import { lyricSegmentationCommand } from './lyricSegmentationCommand';
+import { NOMAND_EFFECT_COMMANDS } from './nomandEffectCommands';
 import { isMachiCameraBarOpen, toggleMachiCameraBar } from '../../visualizer/machi/cameraBar';
 
 // src/components/command-palette/commands/visualizerCommands.ts
@@ -186,6 +187,8 @@ export const visualizerCommands: CommandPaletteCommand[] = [
             return true;
         },
     },
+    // 漫游的六种效果各一条命令，紧跟在漫游的切换命令之后（本仓没有注册表生成的那条，所以直接并进来）。
+    ...NOMAND_EFFECT_COMMANDS,
     // No per-background pick commands either (`background-picker` covers them); Latent's three
     // display variants stay, because they switch a sub-setting rather than pick a background.
     ...LATENT_VARIANT_COMMANDS,
