@@ -1,10 +1,32 @@
 // src/utils/foliaIgnore.ts
 // Parses root-level .foliaignore rules and matches import-relative file-system paths.
 
+/**
+ * One rule of a .foliaignore file as the settings page shows it: what it matches, and whether it
+ * puts a path back, names a directory only, carries a wildcard, or is pinned to its own directory.
+ */
+export interface FoliaIgnoreRuleDescription {
+    /** The line as written in the file, trimmed of its line ending and outer blanks. */
+    text: string;
+    /** 1-based line in the file, so a rule can be taken out of the same text. */
+    line: number;
+    /** What the rule matches: without the leading `!`, a trailing `/` or a leading `/`. */
+    pattern: string;
+    /** Whether the rule names a directory only (`build/`). */
+    directoryOnly: boolean;
+    /** Whether the rule starts with `!` and puts a path back (a 取反 rule). */
+    negated: boolean;
+    /** Whether the pattern carries a wildcard: `*`, `?` or `[...]`. */
+    glob: boolean;
+    /** Whether the rule is pinned to the directory of the ignore file (a leading `/` or a `/` inside). */
+    anchored: boolean;
+}
+
 interface FoliaIgnoreRule {
     negated: boolean;
     directoryOnly: boolean;
     matcher: RegExp;
+    description: FoliaIgnoreRuleDescription;
 }
 
 export interface FoliaIgnoreMatcher {
@@ -62,8 +84,9 @@ const compileGlobBody = (glob: string): string => {
     return result;
 };
 
-const parseRule = (sourceLine: string): FoliaIgnoreRule | null => {
-    let line = sourceLine.replace(/\r$/, '').trim();
+const parseRule = (sourceLine: string, fileLine: number): FoliaIgnoreRule | null => {
+    const trimmedSource = sourceLine.replace(/\r$/, '').trim();
+    let line = trimmedSource;
     if (!line || line.startsWith('#')) return null;
     const escapedLeadingMarker = line.startsWith('\\#') || line.startsWith('\\!');
     if (escapedLeadingMarker) line = line.slice(1);
@@ -84,18 +107,38 @@ const parseRule = (sourceLine: string): FoliaIgnoreRule | null => {
     const matcher = anchored || patternHasSlash
         ? new RegExp(`^${body}$`)
         : new RegExp(`(?:^|/)${body}$`);
-    return { negated, directoryOnly, matcher };
+    return {
+        negated,
+        directoryOnly,
+        matcher,
+        description: {
+            text: trimmedSource,
+            line: fileLine,
+            pattern: normalizedPattern,
+            directoryOnly,
+            negated,
+            glob: normalizedPattern.includes('*') || normalizedPattern.includes('?') || normalizedPattern.includes('['),
+            anchored: anchored || patternHasSlash,
+        },
+    };
 };
+
+const parseIgnoreRules = (contents: string): FoliaIgnoreRule[] => contents
+    .replace(/^\uFEFF/, '')
+    .split('\n')
+    .map((sourceLine, index) => parseRule(sourceLine, index + 1))
+    .filter((rule): rule is FoliaIgnoreRule => Boolean(rule));
+
+/** The rules of a .foliaignore text, in file order, as the settings page lists them. */
+export const describeFoliaIgnoreRules = (contents: string): FoliaIgnoreRuleDescription[] => (
+    parseIgnoreRules(contents).map(rule => rule.description)
+);
 
 export const createFoliaIgnoreMatcher = (
     contents: string,
     baseDirectory = '',
 ): FoliaIgnoreMatcher => {
-    const rules = contents
-        .replace(/^\uFEFF/, '')
-        .split('\n')
-        .map(parseRule)
-        .filter((rule): rule is FoliaIgnoreRule => Boolean(rule));
+    const rules = parseIgnoreRules(contents);
 
     const normalizedBaseDirectory = normalizePath(baseDirectory);
     const getDecision = (relativePath: string, isDirectory: boolean): boolean | null => {

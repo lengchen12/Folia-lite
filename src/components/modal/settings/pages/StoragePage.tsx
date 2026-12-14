@@ -27,6 +27,7 @@ import { openSongMatch } from '../../../../stores/useSongMatchPanelStore';
 import { setStatusMessage } from '../../../../stores/useStatusMessageStore';
 import { useSettingsPage } from './settingsPageContext';
 import FolderWatchGroup from './storage/FolderWatchGroup';
+import IgnoreRulesGroup from './storage/IgnoreRulesGroup';
 import { CACHE_ROWS, CACHES, MAINTENANCE, O, USER_DATA } from './storage/options';
 
 // src/components/modal/settings/pages/StoragePage.tsx
@@ -459,6 +460,8 @@ const StoragePage: React.FC = () => {
             </Group>
 
             <FolderWatchGroup />
+
+            <IgnoreRulesGroup />
 
             <ConfirmDialog
                 isOpen={pending !== null}

@@ -26,6 +26,12 @@ export const WATCH: SettingsGroupDef = {
     titleKey: 'options.localLibraryWatch',
     available: isLocalLibraryAutoScanSupported,
 };
+// 忽略规则：曲库根目录下 .foliaignore 的编辑器。只有桌面端能写盘。
+export const IGNORE_RULES: SettingsGroupDef = {
+    id: 'ignoreRules',
+    titleKey: 'options.ignoreRules',
+    electronOnly: true,
+};
 export const BACKUP: SettingsGroupDef = {
     id: 'importExportTitle',
     titleKey: 'options.importExportTitle',
@@ -67,6 +73,7 @@ export const O = {
     rebuildLyrics: option(MAINTENANCE, 'rebuildLyrics', 'options.rebuildLyrics'),
     matchOldSongs: option(MAINTENANCE, 'matchOldSongs', 'options.matchOldSongs'),
     restoreHiddenSongs: option(MAINTENANCE, 'restoreHiddenSongs', 'options.restoreHiddenSongs'),
+    ignoreRules: option(IGNORE_RULES, 'ignoreRules', 'options.ignoreRules'),
     backupExport: option(BACKUP, 'backupExport', 'options.backupExport'),
     backupImport: option(BACKUP, 'backupImport', 'options.backupImport'),
     backupImportResult: option(BACKUP, 'backupImportResult', 'options.backupImportResult'),

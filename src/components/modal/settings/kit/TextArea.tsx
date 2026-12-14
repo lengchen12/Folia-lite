@@ -13,9 +13,11 @@ type TextAreaProps = {
     onCommit?: () => void;
     placeholder?: string;
     disabled?: boolean;
+    /** Lines shown before it scrolls; four unless the content deserves more (a whole file, say). */
+    rows?: number;
 };
 
-export const TextArea: React.FC<TextAreaProps> = ({ value, onChange, onCommit, placeholder, disabled }) => {
+export const TextArea: React.FC<TextAreaProps> = ({ value, onChange, onCommit, placeholder, disabled, rows = 4 }) => {
     const commit = useFieldCommit(value, onCommit);
 
     return (
@@ -24,7 +26,7 @@ export const TextArea: React.FC<TextAreaProps> = ({ value, onChange, onCommit, p
             value={value}
             placeholder={placeholder}
             disabled={disabled}
-            rows={4}
+            rows={rows}
             spellCheck={false}
             onChange={(event) => {
                 commit.typed();
