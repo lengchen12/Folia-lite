@@ -1,6 +1,6 @@
 import { createRequire } from 'node:module';
 import { describe, expect, it, vi } from 'vitest';
-import { DEEPSEEK_DEFAULT_MODEL } from '../../../shared/ai/deepseek.mjs';
+import { DEEPSEEK_DEFAULT_MODEL, deepseekAdapter } from '../../../shared/ai/deepseek.mjs';
 import { AI_PROVIDER_PRESETS, inferAiProviderFromUrl, modelAlwaysThinks, resolveAiConnection, retiredModelHint } from '../../../shared/ai/providerRegistry.mjs';
 import { answered, exhaustedReply, firstBody, rejectedWith, requestsFor, simulate, type AiTask } from './adapterHarness';
 
@@ -132,5 +132,12 @@ describe('model hints', () => {
             expect(retiredModelHint('deepseek', model)).toBeNull();
             expect(modelAlwaysThinks('deepseek', model)).toBe(false);
         }
+    });
+});
+
+describe('streamed usage', () => {
+    it('asks for the usage chunk, so a streamed answer still reaches the token ledger', () => {
+        expect(deepseekAdapter.stream).toBe(true);
+        expect(deepseekAdapter.streamExtras).toEqual({ stream_options: { include_usage: true } });
     });
 });

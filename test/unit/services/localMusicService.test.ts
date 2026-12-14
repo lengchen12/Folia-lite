@@ -46,6 +46,7 @@ import { setLocalFolderIgnored } from '@/services/localLibraryFolderIgnore';
 import type { LocalLibrarySnapshot, LocalSong } from '@/types';
 import { audio, block, flac, jpeg, picture } from '../utils/flacMetadataFixtures';
 import { DEFAULT_LOCAL_LYRIC_FORMAT_ORDER } from '@/utils/lyrics/localLyricFormatOrder';
+import { LyricParserFactory } from '@/utils/lyrics/LyricParserFactory';
 
 // test/unit/services/localMusicService.test.ts
 // Covers local folder import root reuse and subfolder resync routing.
@@ -545,6 +546,63 @@ describe('localMusicService', () => {
                 localLyricsContent: fiaContent,
             }),
         ]);
+    });
+
+    it('reads the next sidecar when the highest-priority one has no timed lines', async () => {
+        const selectedHandle = new FakeDirectoryHandle('Music', [
+            new FakeDirectoryHandle('Disc 1', [
+                new FakeFileHandle('Track 01.mp3'),
+                new FakeFileHandle('Track 01.lrc', { content: 'no timing in this file', type: 'text/plain' }),
+                new FakeFileHandle('Track 01.yrc', { content: '[1000,500](1000,500,0)Hi', type: 'text/plain' }),
+            ], 'library-root:disc-1'),
+        ], 'library-root');
+        vi.mocked((window as any).showDirectoryPicker).mockResolvedValue(selectedHandle as unknown as FileSystemDirectoryHandle);
+
+        const parseSpy = vi.spyOn(LyricParserFactory, 'parse').mockImplementation(async (source) => (
+            source.type === 'local' && source.lrcContent.includes('(')
+                ? { lines: [{ startTime: 1, endTime: 1.5, fullText: 'Hi', words: [] }] } as never
+                : { lines: [] } as never
+        ));
+        try {
+            await importFolder();
+
+            expect(saveLocalSongs).toHaveBeenCalledWith([
+                expect.objectContaining<Partial<LocalSong>>({
+                    filePath: 'Music/Disc 1/Track 01.mp3',
+                    hasLocalLyrics: true,
+                    localLyricsContent: '[1000,500](1000,500,0)Hi',
+                    localLyricsFormat: 'yrc',
+                }),
+            ]);
+        } finally {
+            parseSpy.mockRestore();
+        }
+    });
+
+    it('keeps the highest-priority sidecar as plain text when none has timed lines', async () => {
+        const selectedHandle = new FakeDirectoryHandle('Music', [
+            new FakeDirectoryHandle('Disc 1', [
+                new FakeFileHandle('Track 01.mp3'),
+                new FakeFileHandle('Track 01.lrc', { content: 'first plain text', type: 'text/plain' }),
+                new FakeFileHandle('Track 01.yrc', { content: 'second plain text', type: 'text/plain' }),
+            ], 'library-root:disc-1'),
+        ], 'library-root');
+        vi.mocked((window as any).showDirectoryPicker).mockResolvedValue(selectedHandle as unknown as FileSystemDirectoryHandle);
+
+        const parseSpy = vi.spyOn(LyricParserFactory, 'parse').mockResolvedValue({ lines: [] } as never);
+        try {
+            await importFolder();
+
+            expect(saveLocalSongs).toHaveBeenCalledWith([
+                expect.objectContaining<Partial<LocalSong>>({
+                    filePath: 'Music/Disc 1/Track 01.mp3',
+                    hasLocalLyrics: true,
+                    localLyricsContent: 'first plain text',
+                }),
+            ]);
+        } finally {
+            parseSpy.mockRestore();
+        }
     });
 
     describe('lyric format order', () => {

@@ -29,6 +29,19 @@ export type AiUsageSummary = {
 export const AI_USAGE_PROVIDERS = ['deepseek'] as const;
 export type AiUsageProvider = (typeof AI_USAGE_PROVIDERS)[number];
 
+/**
+ * The daily-limit field counts 100 000 tokens per unit: 10 means 1 000 000, which reads better than
+ * a seven-digit number. Only the field works in units — everything stored and enforced is tokens.
+ */
+export const AI_LIMIT_UNIT_TOKENS = 100_000;
+export const AI_LIMIT_MAX_TOKENS = 1_000_000_000;
+
+/** Tokens → what the field shows (two decimals at most, so an old odd value still displays). */
+export const limitToUnits = (tokens: number): number => Math.round((Math.max(0, tokens) / AI_LIMIT_UNIT_TOKENS) * 100) / 100;
+
+/** What the field shows → tokens, rounded to the nearest 100 000. */
+export const unitsToLimit = (units: number): number => Math.round(Math.max(0, units) * AI_LIMIT_UNIT_TOKENS);
+
 /** Reads the ledger. Returns null when the bridge is missing (a build from before this page). */
 export const readAiUsageSummary = async (): Promise<AiUsageSummary | null> => {
     const bridge = window.electron?.getAiUsageSummary;

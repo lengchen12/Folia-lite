@@ -413,8 +413,18 @@ function readAiDailyTokenLimit() {
   return Number.isFinite(value) && value > 0 ? Math.floor(value) : 0;
 }
 
+let aiUsageMissingWarned = false;
 const aiUsageMeter = {
-  onUsage: (record) => aiUsageLedger.record(record),
+  onUsage: (record) => {
+    const entry = aiUsageLedger.record(record);
+    if (!entry && !aiUsageMissingWarned && record && record.ok !== false && record.task !== 'test') {
+      // An answer with no counts cannot be recorded, so the day's total (and the limit built on it)
+      // would silently drift. Say it once: after that the log stays quiet.
+      aiUsageMissingWarned = true;
+      console.warn('[ai-usage] the provider reported no token counts for an answer; the daily total is missing it');
+    }
+    return entry;
+  },
   ensureWithinDailyLimit() {
     const limit = readAiDailyTokenLimit();
     const state = aiDailyLimitState({ limit, used: aiUsageLedger.todayTokens() });

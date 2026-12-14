@@ -127,7 +127,7 @@
 
 ## 运行与构建
 
-发布产物是 `folia-v<version>-win-x64.zip` ；解压后双击 `Folia.exe`，数据写在同级 `data\`。HiFi 需另装 mpv 0.39+（不随包分发），再在设置里选择或重新检测。
+发布产物是 `folia-v<version>-win-x64.7z`（Windows 11 资源管理器可直接解；旧系统装 7-Zip）；解压后双击 `Folia.exe`，数据写在同级 `data\`。HiFi 需另装 mpv 0.39+（不随包分发），再在设置里选择或重新检测。
 
 ### 开发环境
 

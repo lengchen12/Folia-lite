@@ -14,6 +14,23 @@ const EXPLICIT_FILE_FORMATS: Record<string, ExplicitFileTimedLyricFormat> = {
     krc: 'krc',
 };
 
+// 平台逐字格式经常被改名成 `.lrc`：网易云把 YRC 存成 `[start,dur](start,dur,0)字`，
+// QQ 音乐把 QRC 存成 `[start,dur]字(start,dur)字`，酷狗把 KRC 存成 `[start,dur]字<start,dur,0>`。
+// 只看扩展名会把它们当普通 LRC，逐字标记原样留在正文里——所以按内容再认一次。
+const YRC_LINE_REGEX = /(?:^|\n)\s*\[\d+,\d+\]\(\d+,\d+(?:,\d+)?\)/;
+const KRC_LINE_REGEX = /(?:^|\n)\s*\[\d+,\d+\][^<\n]*<\d+,\d+(?:,\d+)?>/;
+const QRC_LINE_REGEX = /(?:^|\n)\s*\[\d+,\d+\][^(\n]*(?:\(\d+,\d+\)[^(\n]*)+/;
+
+export function detectExplicitTimedLyricFormatFromContent(content?: string): ExplicitFileTimedLyricFormat | undefined {
+    const normalized = content?.replace(/^\uFEFF/, '') || '';
+
+    if (YRC_LINE_REGEX.test(normalized)) return 'yrc';
+    if (KRC_LINE_REGEX.test(normalized)) return 'krc';
+    if (QRC_LINE_REGEX.test(normalized)) return 'qrc';
+
+    return undefined;
+}
+
 export function detectTimedLyricFormat(content?: string): TimedLyricFormat {
     const normalized = content?.replace(/^\uFEFF/, '').trim() || '';
 

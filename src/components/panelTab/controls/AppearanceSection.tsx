@@ -9,6 +9,7 @@ import {
 } from '../../visualizer/backgrounds/registry';
 import { resolveVisualizerBackgroundMode } from '../../../stores/visualizerSettingsPersistence';
 import { useVisualizerModeStepper } from '../../../hooks/useVisualizerModeStepper';
+import { animationIntensityLabelKey } from '../../../utils/animationIntensity';
 import { QuickControlChip, QuickControlToggle } from '../../shared/QuickControlChip';
 import { WholeWord } from 'lucide-react';
 import { openCommandPaletteCommand } from '../../../stores/useAppViewStore';
@@ -229,8 +230,8 @@ const AppearanceSection: React.FC<AppearanceSectionProps> = ({
                         onOpenChange={open => changeOpenPicker(open ? 'style' : null)}
                         aside={(
                             <QuickControlChip
-                                label={t(`animation.${theme.animationIntensity}`)}
-                                title={`${t('ui.animationIntensity')}: ${t(`animation.${theme.animationIntensity}`)}`}
+                                label={t(animationIntensityLabelKey(theme.animationIntensity))}
+                                title={`${t('ui.animationIntensity')}: ${t(animationIntensityLabelKey(theme.animationIntensity))}`}
                                 onClick={cycleAnimationIntensity}
                             />
                         )}

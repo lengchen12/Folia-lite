@@ -42,6 +42,10 @@ export const deepseekAdapter = {
     // Only takes effect with thinking off, which every attempt but the last asks for. [DeepSeek·chat]
     temperature: { min: 0, max: 2 },
     stream: true,
+    // A streamed reply reports no token counts unless the usage chunk is asked for, and without
+    // counts the local ledger would silently record nothing (so a daily limit could never fire).
+    // DeepSeek follows OpenAI's stream_options. [DeepSeek·chat]
+    streamExtras: { stream_options: { include_usage: true } },
     // Up to 393216. [DeepSeek·chat]
     tokenField: 'max_tokens',
     // The theme follows segmentation (thinking as low as it goes, which on an on/off switch is off):

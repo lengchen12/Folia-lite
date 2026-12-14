@@ -467,7 +467,7 @@ async function runOpenAICompatibleCompletion({ ai, adapter, connection, apiKey, 
     attempts: adapter.attempts(task, model),
     log: (line) => console.log(line),
     describeEmpty: (result) => describeEmptyCompletion(result.choice, result.usage, model, result.exhausted),
-    onResult: (result) => usageMeter && usageMeter.onUsage({ task, provider: adapter.id, model, usage: result.usage }),
+    onAttempt: (result) => usageMeter && usageMeter.onUsage({ task, provider: adapter.id, model, usage: result.usage, ok: result.ok }),
     send: async (attempt) => {
       const body = ai.buildCompatibleBody(adapter, {
         task, model, attempt, systemPrompt, sourcePrompt, schema, schemaName,
@@ -621,6 +621,11 @@ function describeEmptyGeminiAnswer(result, model, fallback) {
  * are as in sendGemini.
  */
 async function runGeminiCompletion({ ai, store, task, systemPrompt, sourcePrompt, geminiSchema, answerTokens, customFetch, timeoutMs, log = false, emptyMessage, usageMeter }) {
+  // The daily limit belongs to every ask, whichever protocol answers it: this path is also the
+  // theme generator's, which does not go through runAiJsonCompletion's gate.
+  if (usageMeter && task !== 'test') {
+    usageMeter.ensureWithinDailyLimit();
+  }
   const apiKey = requireGeminiKey(store);
   const adapter = ai.getAiAdapter('gemini');
   const model = resolveGeminiModel(store.get('GEMINI_API_MODEL'), adapter.defaultModel);
@@ -634,8 +639,8 @@ async function runGeminiCompletion({ ai, store, task, systemPrompt, sourcePrompt
     attempts: adapter.attempts(task, model),
     ...(log ? { log: (line) => console.log(line) } : {}),
     describeEmpty: (result) => describeEmptyGeminiAnswer(result, model, emptyMessage),
-    onResult: (result) => usageMeter && usageMeter.onUsage({
-      task, provider: 'gemini', model, usage: result.data && result.data.usageMetadata,
+    onAttempt: (result) => usageMeter && usageMeter.onUsage({
+      task, provider: 'gemini', model, usage: result.data && result.data.usageMetadata, ok: result.ok,
     }),
     send: (attempt) => sendGemini({
       apiKey,

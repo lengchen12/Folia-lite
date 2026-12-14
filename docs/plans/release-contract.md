@@ -89,12 +89,12 @@
 
 ### D5 · 打包产物与升级姿势
 
-- 产物：`release/folia-vX.Y.Z-win-x64.zip`，内部**直接是应用根**（`folia-lite.exe`、`resources/`、`data/`、`README.txt`…），
+- 产物：`release/folia-vX.Y.Z-win-x64.7z`（默认；2026-12-14 起不再默认出 zip，`--zip` 可另出），内部**直接是应用根**（`folia-lite.exe`、`resources/`、`data/`、`README.txt`…），
   不再套一层 `folia-vX/`（套层会让「解压到当前目录」变成 `当前/folia-vX/`，用户随后覆盖的是错的目录）。
 - zip 里 `data/` 只含 `README.txt` 与 `components/models/README.txt`；`session/`、`logs/`、`cache/`、`crash-dumps/`、
   `ai-usage.jsonl`、`config.json` 一律不进包。
 - 打包脚本产出 `SHA256SUMS.txt`；体积账记入 `docs/packaging.md`。
-- 升级说明（随包 `README-upgrade.txt`）：把新 zip **解压到当前应用根** → 提示「是否替换」时选「全部替换」→
+- 升级说明（随包 `README-upgrade.txt`）：把新 7z **解压到当前应用根** → 提示「是否替换」时选「全部替换」→
   先关应用；**不要删 `data`**；想保底就先复制一份 `data` 到旁边。
 
 ## 4. 任务分解

@@ -230,9 +230,13 @@ const LyricsPage: React.FC = () => {
                     <Toggle checked={!subtitles.isOverlayHidden} onChange={next => subtitles.setOverlayHidden(!next)} />
                 </Row>
                 <Reveal when={!subtitles.isOverlayHidden}>
-                    <Row sub option={O.subtitleRows}>
-                        <SubtitleOverlayRowsSetting t={t} layout={subtitles.layout} onChange={subtitles.setLayout} />
-                    </Row>
+                    {/* 行数与每行内容各占一行，和卡片里其他行同一条左边线：这块不再额外缩进一层。 */}
+                    <SubtitleOverlayRowsSetting
+                        t={t}
+                        layout={subtitles.layout}
+                        onChange={subtitles.setLayout}
+                        countOption={O.subtitleRows}
+                    />
                     <Row sub option={O.subtitleOpacity}>
                         <Slider
                             value={subtitles.opacity}

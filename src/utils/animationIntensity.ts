@@ -12,3 +12,12 @@ export const nextAnimationIntensity = (
     const index = ANIMATION_INTENSITIES.indexOf(current);
     return ANIMATION_INTENSITIES[(index + 1) % ANIMATION_INTENSITIES.length];
 };
+
+/** 三档在面板里的名字。放在这里，面板、提示与命令面板读的是同一份，不会有人漏翻一条。 */
+export const animationIntensityLabelKey = (intensity: Theme['animationIntensity']): string => (
+    intensity === 'calm'
+        ? 'ui.animCalm'
+        : intensity === 'chaotic'
+            ? 'ui.animChaotic'
+            : 'ui.animNormal'
+);

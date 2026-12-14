@@ -1,14 +1,18 @@
 # 打包：绿色版（portable）
 
-产物：`release\folia-v<版本>-win-x64.zip`（zip 里就是应用根：`Folia.exe` 与 `resources/` 直接躺在顶层）
+产物：`release\folia-v<版本>-win-x64.7z`（默认；7z 里就是应用根：`Folia.exe` 与 `resources/` 直接躺在顶层）
 + 同名 `.sha256`。解压、双击 `Folia.exe`，数据写在自己旁边。
+
+2026-12-14 起不再默认产出 150+ MB 的 zip：LZMA2 比 deflate 小约 37%，Windows 11 资源管理器能直接解 7z。
+需要 zip 的场合加 `--zip`。
 
 ## 怎么打（2026-12-05 起，一条命令）
 
 ```powershell
-npm run pack:portable           # 构建 + electron-builder + 补 data/ 占位 + 打 zip + 写 sha256
+npm run pack:portable           # 构建 + electron-builder + 补 data/ 占位 + 打 7z + 写 sha256（默认只有 7z）
+npm run pack:portable -- --zip  # 另出一份 zip（默认不出）
 npm run pack:portable:fast      # 复用已构建的 dist 与 win-unpacked 里的应用文件（vite 那步跳过）
-npm run verify:release          # 解 zip 校验形状：exe 在根、data/ 只有两个 README、清单文件不含用户数据
+npm run verify:release          # 解 7z / zip 校验形状：exe 在根、data/ 只有两个 README、清单文件不含用户数据
 npm run verify:release -- --smoke
                                 # 上一行之外，再解压并真启动一次（FOLIA_SMOKE=1，主进程打印 origin、
                                 # 数据根、存储是否可写、曲库条数后退出）
@@ -75,7 +79,7 @@ Folia\                      ← 用户解压到这里
   与发布页的 `.sha256` 比对，再「更多信息 → 仍要运行」；
 - 没有自动更新，升级就是覆盖解压（见上一节）。
 
-发版时把 `README.txt` 与 `release/folia-v0.1.0-win-x64.zip.sha256` 一起贴到发布页，
+发版时把 `README.txt` 与 `release/folia-v<版本>-win-x64.7z.sha256` 一起贴到发布页，
 `release-notes-0.1.0.md` 作为发布页正文的草稿。
 
 ## 数据版本闸门（`electron/dataVersion.cjs`）
@@ -122,10 +126,10 @@ Folia\                      ← 用户解压到这里
 - **不带** `LICENSES.chromium.html`（19.4 MB 的 Chromium 与第三方许可汇编）：2026-12-09 起改为在
   `README-upgrade.txt` 里给链接（Chromium 的 `LICENSE`、Electron 的 MIT `LICENSE`）；Electron 自己的
   `LICENSE.electron` 仍随包。`buildPortable.mjs` 在打包后删掉该文件，`verify:release` 会拦回潮。
-- **7z 备选产物**（2026-12-09）：`node dev/packaging/buildPortable.mjs --sevenzip` 会在 zip 之外再压一份
-  `folia-v<版本>-win-x64.7z`（同一棵树、LZMA2 `-mx=9`，158.6 MB → 99.8 MB）并附 `.sha256`。构建机需要
-  7-Zip 的 `7z` 在 PATH 上（或用 `SEVEN_ZIP` 指向 `7z.exe`）；Windows 11 资源管理器能直接解 7z。给 GitHub
-  上传时优先用它：网页上传 150 MB 以上经常断，99.8 MB 明显稳。
+- **产物格式**（2026-12-09 起有 7z，2026-12-14 起 7z 成为唯一默认）：`npm run pack:portable` 直接出
+  `folia-v<版本>-win-x64.7z`（LZMA2 `-mx=9`，zip 的 158.6 MB → 99.8 MB）并附 `.sha256`；需要 zip 时加 `--zip`。
+  打包与验收都用 `node_modules/electron-winstaller/vendor/7z.exe`，构建机不需要另装 7-Zip；要换实现用
+  `SEVEN_ZIP` 指向 `7z.exe`。Windows 11 资源管理器能直接解 7z；给 GitHub 上传也以 7z 为准，150 MB 以上的 zip 不再产出。
 
 ## 模型与壁纸（M1-02 决定，2026-11-15；2026-11-18 两个都随包；2026-11-27 起改为不随包）
 

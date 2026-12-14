@@ -41,9 +41,11 @@ interface SubtitleOverlayRowsSettingProps {
     t: (key: string) => string;
     layout: SubtitleOverlayLayout;
     onChange?: (layout: SubtitleOverlayLayout) => void;
+    /** 行数那一行的设置项（搜索索引与锚点）；给了就用它的文案，不再另写 label。 */
+    countOption?: React.ComponentProps<typeof Row>['option'];
 }
 
-const SubtitleOverlayRowsSetting: React.FC<SubtitleOverlayRowsSettingProps> = ({ t, layout, onChange }) => {
+const SubtitleOverlayRowsSetting: React.FC<SubtitleOverlayRowsSettingProps> = ({ t, layout, onChange, countOption }) => {
     const rows = getSubtitleOverlayRows(layout);
     const count = getSubtitleOverlayRowCount(layout);
     const disabled = !onChange;
@@ -63,7 +65,7 @@ const SubtitleOverlayRowsSetting: React.FC<SubtitleOverlayRowsSettingProps> = ({
 
     return (
         <>
-            <Row label={t('options.subtitleOverlayRows')} note={t('options.subtitleOverlayRowsDesc')}>
+            <Row sub option={countOption} label={t('options.subtitleOverlayRows')} note={t('options.subtitleOverlayRowsDesc')}>
                 <Segmented<CountValue>
                     value={String(count) as CountValue}
                     options={countOptions}

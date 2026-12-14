@@ -2,18 +2,24 @@
 /**
  * 打一份可发布的 Windows 便携包（契约 I4 / D5，docs/plans/release-contract.md）。
  *
- *   node dev/packaging/buildPortable.mjs                  # 构建 + 组包
+ *   node dev/packaging/buildPortable.mjs                  # 构建 + 组包（默认只出 .7z）
  *   node dev/packaging/buildPortable.mjs --skip-build     # 复用 release/win-unpacked
+ *   node dev/packaging/buildPortable.mjs --zip            # 另出一份 .zip（默认不再出，见下）
  *   node dev/packaging/buildPortable.mjs --out D:\dist    # 换个输出目录
  *
  * 产物：
- *   release/folia-v<版本>-win-x64.zip      解压即用；zip 根就是应用根
+ *   release/folia-v<版本>-win-x64.7z       默认产物：解压即用，7z 根就是应用根
+ *   release/folia-v<版本>-win-x64.7z.sha256
+ *   release/folia-v<版本>-win-x64.zip      （仅在 --zip 时）同树 deflate 版，仅供需要 zip 的场合
  *   release/folia-v<版本>-win-x64.zip.sha256
  *
- * 为什么要自己做 zip，而不让 electron-builder 打 portable：
+ * 2026-12-14 起默认只出 .7z：LZMA2 比 deflate 小约 37%，Windows 11 资源管理器可直接解压，
+ * 150+ MB 的 zip 不再有理由每次发布都产出一份。需要 zip 的场合显式加 --zip。
+ *
+ * 为什么要自己做包结构，而不让 electron-builder 打 portable：
  *   electron-builder 的 zip/portable 目标会把 dist 包进一个以应用名命名的子目录，而且
- *   不会给我们机会在 zip 里放 `data/` 占位。用户直接把它解到应用根上就会多套一层
- *   （release-contract 的 R5）。这里显式规定 zip 内部结构，并保证 `data/` 只带占位文件。
+ *   不会给我们机会在包里放 `data/` 占位。用户直接把它解到应用根上就会多套一层
+ *   （release-contract 的 R5）。这里显式规定包内部结构，并保证 `data/` 只带占位文件。
  */
 
 import { spawnSync } from 'node:child_process';
@@ -33,6 +39,9 @@ const valueOf = (name, fallback) => {
 
 const skipBuild = has('--skip-build');
 const skipRenderer = has('--skip-renderer');
+/** 默认只出 .7z；zip 只在显式 --zip 时产出（2026-12-14 人的决定）。 */
+const wantZip = has('--zip');
+const wantSevenZip = !has('--no-7z');
 const outDir = path.resolve(REPO, valueOf('--out', 'release'));
 const unpacked = path.join(REPO, 'release', 'win-unpacked');
 const pkg = JSON.parse(fs.readFileSync(path.join(REPO, 'package.json'), 'utf8'));
@@ -277,41 +286,52 @@ function main() {
     cleanRuntimeFolders();
     writePlaceholders();
 
+    fs.mkdirSync(outDir, { recursive: true });
+
+    if (wantSevenZip) {
+        writeSevenZip();
+    }
+    if (wantZip) {
+        writeZip(exe);
+    }
+    console.log('[pack] 下一步：node dev/packaging/verifyRelease.mjs');
+}
+
+/**
+ * .7z（LZMA2）：默认产物。用 electron-winstaller 自带的 7z.exe，不要求机器上装 7-Zip；
+ * 需要别的实现时用 SEVEN_ZIP 指路径。
+ */
+function writeSevenZip() {
+    const sevenZipPath = path.join(outDir, `folia-v${pkg.version}-win-x64.7z`);
+    fs.rmSync(sevenZipPath, { force: true });
+    const sevenZipBinary = process.env.SEVEN_ZIP || path.join(REPO, 'node_modules', 'electron-winstaller', 'vendor', '7z.exe');
+    const result = spawnSync(sevenZipBinary, ['a', '-t7z', '-mx=9', '-mmt=on', sevenZipPath, '.'], {
+        cwd: unpacked,
+        encoding: 'utf8',
+    });
+    if (result.error || result.status !== 0) {
+        console.error(result.stdout ?? '');
+        console.error(result.stderr ?? '');
+        fail(`7z 失败（${sevenZipBinary}）：用 SEVEN_ZIP 指定 7z 可执行文件`);
+    }
+    const packed = fs.readFileSync(sevenZipPath);
+    const digest = crypto.createHash('sha256').update(packed).digest('hex');
+    fs.writeFileSync(`${sevenZipPath}.sha256`, `${digest}  ${path.basename(sevenZipPath)}\n`, 'utf8');
+    console.log(`[pack] ${sevenZipPath}  (${(packed.length / 1024 / 1024).toFixed(1)} MB)`);
+}
+
+/** 可选 .zip：同树 deflate。仅在 --zip 时产出。 */
+function writeZip(exe) {
     const files = collectFiles(unpacked);
     const zipped = zipSync(files, { level: 6 });
-    fs.mkdirSync(outDir, { recursive: true });
     const zipPath = path.join(outDir, zipName);
     fs.writeFileSync(zipPath, zipped);
     const digest = crypto.createHash('sha256').update(zipped).digest('hex');
     const sumsPath = `${zipPath}.sha256`;
     fs.writeFileSync(sumsPath, `${digest}  ${zipName}\n`, 'utf8');
-
     const megabytes = (zipped.length / (1024 * 1024)).toFixed(1);
     console.log(`[pack] ${zipPath}  (${megabytes} MB, exe: ${exe})`);
     console.log(`[pack] ${sumsPath}`);
-
-    // Optional second artifact: .7z with LZMA2. Same tree, ~37% smaller than deflate, and Windows 11
-    // extracts it from Explorer without extra tools. GitHub web upload chokes on 160 MB files, 100 MB
-    // usually goes through; the API upload path is still preferred for big files.
-    if (process.argv.includes('--sevenzip')) {
-        const sevenZipPath = path.join(outDir, `folia-v${pkg.version}-win-x64.7z`);
-        fs.rmSync(sevenZipPath, { force: true });
-        const sevenZipBinary = process.env.SEVEN_ZIP || '7z';
-        const result = spawnSync(sevenZipBinary, ['a', '-t7z', '-mx=9', '-mmt=on', sevenZipPath, '.'], {
-            cwd: unpacked,
-            encoding: 'utf8',
-        });
-        if (result.error || result.status !== 0) {
-            console.error(result.stdout ?? '');
-            console.error(result.stderr ?? '');
-            fail(`7z 失败（${sevenZipBinary}）：安装 7-Zip 并把 7z 放进 PATH，或用 SEVEN_ZIP 指定路径`);
-        }
-        const packed = fs.readFileSync(sevenZipPath);
-        const sevenDigest = crypto.createHash('sha256').update(packed).digest('hex');
-        fs.writeFileSync(`${sevenZipPath}.sha256`, `${sevenDigest}  ${path.basename(sevenZipPath)}\n`, 'utf8');
-        console.log(`[pack] ${sevenZipPath}  (${(packed.length / 1024 / 1024).toFixed(1)} MB)`);
-    }
-    console.log('[pack] 下一步：node dev/packaging/verifyRelease.mjs');
 }
 
 main();

@@ -3,8 +3,12 @@ import { RefreshCw } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 import { AI_PROMPT_TASKS, type AiPromptTask } from '../../../../../services/aiPrompts';
 import {
+    AI_LIMIT_MAX_TOKENS,
+    AI_LIMIT_UNIT_TOKENS,
+    limitToUnits,
     readAiUsageSummary,
     saveAiDailyTokenLimit,
+    unitsToLimit,
     type AiUsageSummary,
 } from '../../../../../services/aiUsage';
 import {
@@ -63,7 +67,7 @@ export const AI_USAGE_SETTINGS_OPTIONS: SettingsOptionDef[] = Object.values(O.ta
     O.provider, O.today, O.week, O.month, O.year, O.limit,
 );
 
-const MAX_LIMIT = 1_000_000_000;
+const MAX_LIMIT_UNITS = AI_LIMIT_MAX_TOKENS / AI_LIMIT_UNIT_TOKENS;
 
 const formatTokens = (tokens: number): string => new Intl.NumberFormat().format(Math.max(0, Math.round(tokens)));
 
@@ -80,7 +84,7 @@ const AiUsageSettings: React.FC = () => {
         try {
             const next = await readAiUsageSummary();
             setSummary(next);
-            setLimitDraft(next ? next.limit : null);
+            setLimitDraft(next ? limitToUnits(next.limit) : null);
             setNotice(null);
         } catch {
             setNotice(t('options.aiUsageReadFailed'));
@@ -94,8 +98,9 @@ const AiUsageSettings: React.FC = () => {
     }, [refresh]);
 
     const limit = summary?.limit ?? 0;
+    const limitUnits = limitToUnits(limit);
     const reached = limit > 0 && (summary?.day ?? 0) >= limit;
-    const changed = summary !== null && limitDraft !== null && limitDraft !== limit;
+    const changed = summary !== null && limitDraft !== null && limitDraft !== limitUnits;
 
     const save = useCallback(async () => {
         if (limitDraft === null) {
@@ -103,7 +108,7 @@ const AiUsageSettings: React.FC = () => {
         }
         setSaving(true);
         try {
-            await saveAiDailyTokenLimit(limitDraft);
+            await saveAiDailyTokenLimit(unitsToLimit(limitDraft));
             await refresh();
             setNotice(t('options.aiUsageLimitSaved'));
         } catch {
@@ -148,8 +153,8 @@ const AiUsageSettings: React.FC = () => {
                     value={limitDraft ?? 0}
                     onChange={next => setLimitDraft(next ?? 0)}
                     min={0}
-                    max={MAX_LIMIT}
-                    step={10_000}
+                    max={MAX_LIMIT_UNITS}
+                    step={1}
                 />
                 <Button variant="primary" onClick={() => void save()} disabled={!changed || saving}>
                     {t('options.aiUsageSave')}

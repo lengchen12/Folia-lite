@@ -88,6 +88,36 @@ describe('LocalFileLyricAdapter', () => {
         );
     });
 
+    it('sniffs YRC content saved under a .lrc name instead of parsing it as plain LRC', async () => {
+        await new LocalFileLyricAdapter().parse({
+            type: 'local',
+            lrcContent: '{"t":0,"c":[{"tx":"作词: "}]}\n[17250,4310](17250,90,0)我(17340,540,0)想',
+        });
+
+        expect(parseLyricsAsync).toHaveBeenCalledWith(
+            'yrc',
+            '{"t":0,"c":[{"tx":"作词: "}]}\n[17250,4310](17250,90,0)我(17340,540,0)想',
+            '',
+            {},
+            '',
+        );
+    });
+
+    it('sniffs KRC and QRC content saved under a .lrc name', async () => {
+        await new LocalFileLyricAdapter().parse({
+            type: 'local',
+            lrcContent: '[1000,500]Hello<0,200,0>there<200,300,0>',
+        });
+        expect(vi.mocked(parseLyricsAsync).mock.calls[0][0]).toBe('krc');
+
+        vi.mocked(parseLyricsAsync).mockClear();
+        await new LocalFileLyricAdapter().parse({
+            type: 'local',
+            lrcContent: '[1000,500]Hello(0,200)there(200,300)',
+        });
+        expect(vi.mocked(parseLyricsAsync).mock.calls[0][0]).toBe('qrc');
+    });
+
     it('falls back to plain-text lines when the format read nothing', async () => {
         const lyrics = await new LocalFileLyricAdapter().parse({
             type: 'local',

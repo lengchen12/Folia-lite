@@ -3,7 +3,7 @@ import { LyricAdapter } from '../LyricAdapter';
 import { LyricProcessingOptions, RawLocalFileLyric } from '../types';
 import { parseLyricsAsync } from '../workerClient';
 import { splitCombinedTimeline } from '../timelineSplitter';
-import { detectTimedLyricFormat } from '../formatDetection';
+import { detectExplicitTimedLyricFormatFromContent, detectTimedLyricFormat } from '../formatDetection';
 import { extractAwlrcContainer } from '../awlrcContainer';
 import { parseFoliaLyricDocument } from '../foliaLyricDocument';
 import { withPlainTextFallback } from '../untimedLyricText';
@@ -33,14 +33,21 @@ export class LocalFileLyricAdapter implements LyricAdapter<RawLocalFileLyric> {
         let mainLrc = source.lrcContent;
         let transLrc = source.tLrcContent || '';
         let romanizationLrc = source.rLrcContent || '';
-        let format = source.formatHint || detectTimedLyricFormat(mainLrc);
+        // 扩展名说 `.lrc` 但正文其实是 YRC/QRC/KRC（网易云/QQ/酷狗下载后改名）时，按内容认格式。
+        let format = source.formatHint
+            ?? detectExplicitTimedLyricFormatFromContent(mainLrc)
+            ?? detectTimedLyricFormat(mainLrc);
 
-        if (format !== 'ttml') {
+        // 平台逐字格式的正文与 LRC 的「合并时间轴」不同构，不参与拆分。
+        const explicitWordFormat = format === 'yrc' || format === 'qrc' || format === 'krc';
+        if (format !== 'ttml' && !explicitWordFormat) {
             const { main, trans, romanization } = splitCombinedTimeline(mainLrc);
             mainLrc = main;
             transLrc ||= trans;
             romanizationLrc ||= romanization;
-            format = source.formatHint || detectTimedLyricFormat(mainLrc);
+            format = source.formatHint
+                ?? detectExplicitTimedLyricFormatFromContent(mainLrc)
+                ?? detectTimedLyricFormat(mainLrc);
         }
 
         return withPlainTextFallback(

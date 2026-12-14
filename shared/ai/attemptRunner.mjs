@@ -50,10 +50,13 @@ const MAY_REJECT_PARAMETER = new Set([400, 422]);
  *   send: (attempt: any, index: number) => Promise<AiSendResult>,
  *   cache?: Map<string, number> | null,
  *   log?: (line: string) => void,
- * }} options `cache: null` neither reads nor writes the memory.
+ *   onAttempt?: (result: AiSendResult, attempt: any, index: number) => void,
+ * }} options `cache: null` neither reads nor writes the memory. `onAttempt` sees every request's
+ * outcome, including the ones that were abandoned for the next attempt (each of those was billed by
+ * the provider); `onResult` below only sees the last one.
  * @returns {Promise<{ result: AiSendResult, attempt: any, index: number }>}
  */
-export async function walkAttempts({ adapter, task, url, model, attempts, send, cache = learnedAttempts, log }) {
+export async function walkAttempts({ adapter, task, url, model, attempts, send, cache = learnedAttempts, log, onAttempt }) {
     if (!attempts.length) {
         throw new Error(`No request shape for ${adapter.id} ${task}`);
     }
@@ -66,6 +69,13 @@ export async function walkAttempts({ adapter, task, url, model, attempts, send, 
         const attempt = attempts[index];
         const isLast = index === attempts.length - 1;
         const result = await send(attempt, index);
+        if (onAttempt) {
+            try {
+                onAttempt(result, attempt, index);
+            } catch {
+                // Metering is a side channel: a broken ledger must never turn an answer into a failure.
+            }
+        }
 
         if (!result.ok) {
             // A rejected parameter is information, not a failure: this endpoint does not speak that
@@ -99,7 +109,8 @@ export async function walkAttempts({ adapter, task, url, model, attempts, send, 
  *
  * `onResult` sees the final `AiSendResult` once, before it is turned into text or an error: the
  * only place the provider's `usage` survives on the success path, which is where the desktop
- * writes down what an answer cost. It must not throw.
+ * writes down what an answer cost. It must not throw. When every attempt has to be counted (each
+ * one is a billed request), use `onAttempt` on walkAttempts instead — this one only sees the last.
  *
  * @param {Parameters<typeof walkAttempts>[0] & {
  *   describeEmpty: (result: AiSendResult) => string,

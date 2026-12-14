@@ -19,7 +19,7 @@ import { parseEmbeddedMetadataAsync, type EmbeddedMetadataResult } from '../util
 import { normalizeLyricMatchText } from '../utils/lyrics/matchScore';
 import { createSafeObjectUrl } from '../utils/blobGuards';
 import { repairFlacMetadata } from '../utils/flacMetadataRepair';
-import { resolveExplicitFileTimedLyricFormat, type ExplicitFileTimedLyricFormat } from '../utils/lyrics/formatDetection';
+import { detectExplicitTimedLyricFormatFromContent, resolveExplicitFileTimedLyricFormat, type ExplicitFileTimedLyricFormat } from '../utils/lyrics/formatDetection';
 import { buildImportedMetadataSnapshot } from '../utils/localSongMetadata';
 import { removeCachedCover } from './coverCache';
 import {
@@ -32,6 +32,7 @@ import { createFoliaIgnoreMatcher, isIgnoredByFoliaMatchers, type FoliaIgnoreMat
 import { getLocalLibraryAvailability } from './localLibraryAvailability';
 import { useLyricSettingsStore } from '../stores/useLyricSettingsStore';
 import { getLocalLyricFilePriority, isSameLocalLyricFormatOrder, normalizeLocalLyricFormatOrder, type LocalLyricFileFormat } from '../utils/lyrics/localLyricFormatOrder';
+import { LyricParserFactory } from '../utils/lyrics/LyricParserFactory';
 import { readLyricFile } from '../utils/lyrics/lyricFileDecoding';
 import { isLocalFolderIgnored, normalizeLocalFolderPath, runLocalFolderMutation, setLocalFolderIgnored } from './localLibraryFolderIgnore';
 import { isKnownAudioFile, stripAudioExtension } from './formatSupport';
@@ -88,6 +89,12 @@ interface FileEntryForImport {
 interface LocalLyricFileCandidate {
     file: File;
     format?: ExplicitFileTimedLyricFormat;
+}
+
+// 同一首歌可以同时有 track.lrc / track.yrc / track.fia：按用户定的格式顺序逐个试，
+// 第一个「能解析出带时间轴的行」的才算赢家；全都读不出时间轴时才退回排最前的那个（纯文本兜底）。
+interface ScoredLocalLyricFileCandidate extends LocalLyricFileCandidate {
+    priority: number;
 }
 
 interface SnapshotTraversalResult {
@@ -165,7 +172,7 @@ interface ImportDiffPlan {
     ignoreRuleCount: number;
     totalAudioFiles: number;
     relevantFileCount: number;
-    lrcMap: Map<string, LocalLyricFileCandidate>;
+    lrcMap: Map<string, LocalLyricFileCandidate[]>;
     tlrcMap: Map<string, File>;
     coverMap: Map<string, File>;
     snapshot: LocalLibrarySnapshot;
@@ -452,6 +459,19 @@ function collectLyricBasePathsAffectedByFormatOrder(
             affected.add(key.slice(key.indexOf(':') + 1));
         }
     });
+
+    // 同名候选不止一个时，「顺着顺序第一个能解析的」可能换人，即使优先级最高的那个没变。
+    // 顺序变化时把这些歌也一并重读——只重读歌词，不重扫音频。
+    const lyricCandidateCounts = new Map<string, number>();
+    files.forEach((file) => {
+        if (file.kind !== 'lyric') return;
+        const basePath = getSidecarLyricBasePath(file.relativePath, 'lyric');
+        lyricCandidateCounts.set(basePath, (lyricCandidateCounts.get(basePath) ?? 0) + 1);
+    });
+    lyricCandidateCounts.forEach((count, basePath) => {
+        if (count > 1) affected.add(basePath);
+    });
+
     return affected;
 }
 
@@ -744,7 +764,7 @@ async function collectImportDiffPlan(
             groups.set(key, [value]);
         }
     };
-    const lyricCandidates = new Map<string, { file: File; priority: number; format?: ExplicitFileTimedLyricFormat; }>();
+    const lyricCandidates = new Map<string, ScoredLocalLyricFileCandidate[]>();
     const translationLyricCandidates = new Map<string, { file: File; priority: number; }>();
     const coverCandidates = new Map<string, { file: File; priority: number; }>();
 
@@ -844,9 +864,12 @@ async function collectImportDiffPlan(
                     translationLyricCandidates.set(baseName, { file: traversedFile.file, priority });
                 }
             } else {
-                const existingLyric = lyricCandidates.get(baseName);
-                if (!existingLyric || priority < existingLyric.priority) {
-                    lyricCandidates.set(baseName, { file: traversedFile.file, priority, format });
+                const existingLyrics = lyricCandidates.get(baseName);
+                const candidate = { file: traversedFile.file, priority, format };
+                if (existingLyrics) {
+                    existingLyrics.push(candidate);
+                } else {
+                    lyricCandidates.set(baseName, [candidate]);
                 }
             }
             continue;
@@ -903,16 +926,57 @@ async function collectImportDiffPlan(
         ignoreRuleCount: notes.ignoreRuleCount,
         totalAudioFiles: currentAudioPaths.size,
         relevantFileCount: traversalResult.relevantFileCount,
-        lrcMap: new Map(Array.from(lyricCandidates.entries()).map(([baseName, value]) => [baseName, { file: value.file, format: value.format }])),
+        lrcMap: new Map(Array.from(lyricCandidates.entries()).map(([baseName, values]) => [
+            baseName,
+            values
+                .slice()
+                .sort((left, right) => left.priority - right.priority)
+                .map(({ file, format: valueFormat }) => ({ file, format: valueFormat })),
+        ])),
         tlrcMap: new Map(Array.from(translationLyricCandidates.entries()).map(([baseName, value]) => [baseName, value.file])),
         coverMap: new Map(Array.from(coverCandidates.entries()).map(([folderKey, value]) => [folderKey, value.file])),
         snapshot
     };
 }
 
+// 同名歌词文件可能不止一个（.fia / .lrc / 平台逐字格式…）：按用户定的格式顺序逐个读，
+// 第一个能解析出带时间轴的行就用它；全都读不出时间轴时，退回排最前的那个做纯文本兜底。
+// 只有一个候选时保持老行为——不解析，避免全库扫描为每首歌多跑一次解析器。
+async function pickSidecarLyricFile(
+    candidates: LocalLyricFileCandidate[],
+    fileName: string,
+): Promise<{ content: string; format?: ExplicitFileTimedLyricFormat } | null> {
+    let fallback: { content: string; format?: ExplicitFileTimedLyricFormat } | null = null;
+
+    for (const candidate of candidates) {
+        let content: string;
+        try {
+            content = await readLyricFile(candidate.file);
+        } catch (error) {
+            console.error(`[LocalMusic] Failed to read local lyric for ${fileName}`, error);
+            continue;
+        }
+
+        const format = candidate.format ?? detectExplicitTimedLyricFormatFromContent(content);
+        const read = { content, format };
+        fallback ??= read;
+        if (candidates.length === 1) return read;
+
+        try {
+            const parsed = await LyricParserFactory.parse({ type: 'local', lrcContent: content, formatHint: format });
+            if (parsed && parsed.lines.some(line => line.endTime > line.startTime)) return read;
+            console.warn(`[LocalMusic] Sidecar lyric "${candidate.file.name}" has no timed lines; trying the next file.`);
+        } catch (error) {
+            console.warn(`[LocalMusic] Sidecar lyric "${candidate.file.name}" did not parse; trying the next file.`, error);
+        }
+    }
+
+    return fallback;
+}
+
 async function buildImportedSong(
     entry: FileEntryForImport,
-    lrcMap: Map<string, LocalLyricFileCandidate>,
+    lrcMap: Map<string, LocalLyricFileCandidate[]>,
     tlrcMap: Map<string, File>,
     coverMap: Map<string, File>,
     coverBlobCache: Map<string, Promise<PreparedLocalCoverBlob | undefined>>,
@@ -950,14 +1014,13 @@ async function buildImportedSong(
     const lyricReadStartedAt = performance.now();
     // 外挂文件是独立事实：播放槽位最后归「上传」还是「外挂」都不能决定外挂是否存在。
     // 所以先把盘上的外挂读进镜像，再决定播放槽位（`localLyricsContent`）。
-    const sidecarLyricCandidate = lrcMap.get(baseName);
-    if (sidecarLyricCandidate) {
-        try {
-            localSidecarLyricsContent = await readLyricFile(sidecarLyricCandidate.file);
-            localSidecarLyricsFormat = sidecarLyricCandidate.format;
-        } catch (e) {
-            console.error(`[LocalMusic] Failed to read local lyric for ${file.name}`, e);
-        }
+    const sidecarLyricCandidates = lrcMap.get(baseName);
+    const sidecarLyricPick = sidecarLyricCandidates && sidecarLyricCandidates.length > 0
+        ? await pickSidecarLyricFile(sidecarLyricCandidates, file.name)
+        : null;
+    if (sidecarLyricPick) {
+        localSidecarLyricsContent = sidecarLyricPick.content;
+        localSidecarLyricsFormat = sidecarLyricPick.format;
     }
     // 写库（upload）是用户显式产物：外挂后来改了也只更新镜像，永远不把逐字稿从播放槽位挤掉。
     // 只有这首歌没有 upload 时，外挂才占用播放槽位（和老行为一致）。

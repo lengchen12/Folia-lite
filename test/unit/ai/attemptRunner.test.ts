@@ -175,3 +175,37 @@ describe('budgets', () => {
         expect(budgets).toEqual([8192, 8192, 8192 * 4]);
     });
 });
+
+describe('metering every attempt', () => {
+    it('hands each billed request to onAttempt, including the one that was abandoned', async () => {
+        // Two requests: the first exhausted its reasoning budget (billed, nothing answered), the
+        // second answered. The daily ledger must hear about both.
+        const seen: string[] = [];
+        const { sent } = await walk(
+            [{ ok: true, content: null, exhausted: true }, ok('{"a":1}')],
+            { onAttempt: (result: Reply) => seen.push(result.exhausted ? 'exhausted' : 'answered') },
+        );
+        expect(sent).toEqual(['effort=none', 'thinking=disabled']);
+        expect(seen).toEqual(['exhausted', 'answered']);
+    });
+
+    it('keeps onResult as the last request only', async () => {
+        const final: string[] = [];
+        await runAttempts({
+            adapter, task: 'segmentation', url: 'https://endpoint.test/v1', model: 'm', attempts: ATTEMPTS, cache: null,
+            send: (() => {
+                const replies: Reply[] = [{ ok: true, content: null, exhausted: true }, ok('{"a":1}')];
+                return async () => replies.shift()!;
+            })(),
+            describeEmpty: () => 'empty',
+            onResult: (result: Reply) => final.push(result.exhausted ? 'exhausted' : 'answered'),
+        });
+        expect(final).toEqual(['answered']);
+    });
+
+    it('never turns a throwing meter into a failed answer', async () => {
+        await expect(walk([ok('{}')], {
+            onAttempt: () => { throw new Error('ledger is broken'); },
+        })).resolves.toMatchObject({ outcome: { result: { content: '{}' } } });
+    });
+});

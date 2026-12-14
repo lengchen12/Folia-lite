@@ -150,7 +150,9 @@ async function runAnthropicCompletion({
         log: (line) => console.log(line),
         describeEmpty: (result) => describeEmptyAnswer(result, model),
         // The Messages API reports input/output tokens per answer; the desktop writes them down.
-        onResult: (result) => usageMeter && usageMeter.onUsage({ task, provider: adapter.id, model, usage: result.usage }),
+        // onAttempt, not onResult: a reasoning-exhausted attempt is billed too and would otherwise
+        // be invisible to the daily limit.
+        onAttempt: (result) => usageMeter && usageMeter.onUsage({ task, provider: adapter.id, model, usage: result.usage, ok: result.ok }),
         send: async (attempt) => {
             console.log(`[ai] POST ${redactUrl(url)} model=${model} provider=${adapter.id} reasoning=${attempt.label}`);
             const startedAt = Date.now();
