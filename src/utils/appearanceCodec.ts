@@ -261,7 +261,9 @@ const decompressMonetBackground = (o: any): any => ({
     backgroundStreaksEnabled: o.mbse !== undefined ? o.mbse : DEFAULT_MONET_BACKGROUND_TUNING.backgroundStreaksEnabled,
 });
 
-const compressNomandBackground = (t: any): any => ({
+const compressNomandBackground = (t: any): any => {
+    const codec = t as Record<string, unknown>;
+    return ({
     is: t.imageSource,
     ...(t.effect !== undefined ? { e: t.effect } : {}),
     dt: t.ditheringType,
@@ -283,14 +285,17 @@ const compressNomandBackground = (t: any): any => ({
     ...(t.lensDistortionSpread !== undefined ? { lds: t.lensDistortionSpread } : {}),
     ...(t.lensDistortionBulge !== undefined ? { ldb: t.lensDistortionBulge } : {}),
     ...(t.lensDistortionDispersion !== undefined ? { ldd: t.lensDistortionDispersion } : {}),
-    ...(t.asciiScale !== undefined ? { as: t.asciiScale } : {}),
-    ...(t.asciiMotion !== undefined ? { am: t.asciiMotion } : {}),
-    ...(t.asciiOriginalColors !== undefined ? { aoc: t.asciiOriginalColors } : {}),
-    ...(t.asciiInverted !== undefined ? { ai: t.asciiInverted } : {}),
+    ...(codec.asciiScale !== undefined ? { as: codec.asciiScale } : {}),
+    ...(codec.asciiMotion !== undefined ? { am: codec.asciiMotion } : {}),
+    ...(codec.asciiOriginalColors !== undefined ? { aoc: codec.asciiOriginalColors } : {}),
+    ...(codec.asciiInverted !== undefined ? { ai: codec.asciiInverted } : {}),
     oe: t.overlayEnabled,
     oo: t.overlayOpacity,
-});
-const decompressNomandBackground = (o: any): any => ({
+    });
+};
+const decompressNomandBackground = (o: any): any => {
+    const codec = o as Record<string, unknown>;
+    return ({
     imageSource: o.is || DEFAULT_NOMAND_BACKGROUND_TUNING.imageSource,
     ...(o.e !== undefined ? { effect: o.e } : {}),
     ditheringType: o.dt === '2x2' || o.dt === '4x4' || o.dt === '8x8'
@@ -314,13 +319,14 @@ const decompressNomandBackground = (o: any): any => ({
     ...(o.lds !== undefined ? { lensDistortionSpread: o.lds } : {}),
     ...(o.ldb !== undefined ? { lensDistortionBulge: o.ldb } : {}),
     ...(o.ldd !== undefined ? { lensDistortionDispersion: o.ldd } : {}),
-    ...(o.as !== undefined ? { asciiScale: o.as } : {}),
-    ...(o.am !== undefined ? { asciiMotion: o.am } : {}),
-    ...(o.aoc !== undefined ? { asciiOriginalColors: o.aoc } : {}),
-    ...(o.ai !== undefined ? { asciiInverted: o.ai } : {}),
+    ...(codec.as !== undefined ? { asciiScale: codec.as } : {}),
+    ...(codec.am !== undefined ? { asciiMotion: codec.am } : {}),
+    ...(codec.aoc !== undefined ? { asciiOriginalColors: codec.aoc } : {}),
+    ...(codec.ai !== undefined ? { asciiInverted: codec.ai } : {}),
     overlayEnabled: o.oe !== undefined ? o.oe : DEFAULT_NOMAND_BACKGROUND_TUNING.overlayEnabled,
     overlayOpacity: o.oo !== undefined ? o.oo : DEFAULT_NOMAND_BACKGROUND_TUNING.overlayOpacity,
-});
+    });
+};
 
 const compressLatentBackground = (t: any): any => ({
     dm: t.displayMode,

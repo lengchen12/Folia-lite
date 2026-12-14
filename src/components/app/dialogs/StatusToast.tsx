@@ -143,7 +143,7 @@ export const StatusToast: React.FC<{ toast: AppStatusToast }> = ({ toast }) => {
                     </span>
                 )}
                 {closeable && (
-                    <button type="button" onClick={close} className="status-toast-close" aria-label={t('common.close')} title={t('common.close')}>
+                    <button type="button" onClick={close} className="status-toast-close" aria-label={t('ui.close')} title={t('ui.close')}>
                         <X size={13} />
                     </button>
                 )}

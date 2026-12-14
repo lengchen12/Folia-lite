@@ -61,7 +61,7 @@ export default function BravaisPosterCapsule({ onBack, onGoSection, onGoHome }: 
                         },
                         {
                             id: 'settings',
-                            label: t('settings.title'),
+                            label: t('options.settingsWindowName'),
                             icon: Settings,
                             onSelect: () => openSettings(),
                         },

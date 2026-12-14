@@ -4554,13 +4554,7 @@
     }
   },
   "src/hooks/useElectronVideoExportController.ts": {
-    "@typescript-eslint/no-base-to-string": {
-      "count": 1
-    },
     "@typescript-eslint/no-unused-vars": {
-      "count": 1
-    },
-    "@typescript-eslint/use-unknown-in-catch-callback-variable": {
       "count": 1
     },
     "react-hooks/exhaustive-deps": {
@@ -5999,6 +5993,11 @@
       "count": 1
     }
   },
+  "src/services/videoExportRecording.ts": {
+    "@typescript-eslint/no-base-to-string": {
+      "count": 1
+    }
+  },
   "src/services/videoLayerFile.ts": {
     "@typescript-eslint/no-unnecessary-condition": {
       "count": 1
@@ -6933,11 +6932,6 @@
   "test/unit/electron/koffiBundle.test.ts": {
     "@stylistic/indent": {
       "count": 48
-    }
-  },
-  "test/unit/electron/linuxDesktopIntegration.test.ts": {
-    "@stylistic/indent": {
-      "count": 36
     }
   },
   "test/unit/electron/linuxPasswordStore.test.ts": {

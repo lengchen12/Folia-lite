@@ -48,7 +48,10 @@ export const planRatingRemoval = (
     const targets = dedupe(songIds).filter(songId => ratings.has(songId));
     if (targets.length === 0) return null;
     const ratingBySong: Record<string, SongRating> = {};
-    for (const songId of targets) ratingBySong[songId] = ratings.get(songId)!;
+    for (const songId of targets) {
+        const rating = ratings.get(songId);
+        if (rating !== undefined) ratingBySong[songId] = rating;
+    }
     return { kind: 'rating', playlistId, songIds: targets, ratingBySong };
 };
 

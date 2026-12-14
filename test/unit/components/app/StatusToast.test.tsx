@@ -68,7 +68,7 @@ describe('StatusToast', () => {
         render(toast({}));
         const close = container.querySelector<HTMLButtonElement>('.status-toast-close');
         expect(close).not.toBeNull();
-        act(() => close?.dispatchEvent(new MouseEvent('click', { bubbles: true })));
+        act(() => { close?.dispatchEvent(new MouseEvent('click', { bubbles: true })); });
         expect(useStatusMessageStore.getState().message).toBeNull();
     });
 

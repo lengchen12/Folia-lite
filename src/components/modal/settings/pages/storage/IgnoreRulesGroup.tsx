@@ -173,7 +173,6 @@ export const IgnoreRulesGroup: React.FC = () => {
 
     if (!isElectron) return null;
 
-    const editorOpen = editing !== null && root !== null;
     const canWrite = !reading && !saving && readFailure === null;
 
     return (

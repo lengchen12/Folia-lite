@@ -181,7 +181,7 @@ const isNotFound = (error: unknown): boolean => (error as { name?: unknown } | n
 
 const rootHandleOf = async (deps: IgnoreFilesDeps, rootFolderName: string): Promise<FileSystemDirectoryHandle> => {
     const handles = await deps.getDirHandles();
-    const handle = handles[rootFolderName];
+    const handle = (handles as Record<string, FileSystemDirectoryHandle | undefined>)[rootFolderName];
     if (!handle) throw new IgnoreFileError('missing');
     return handle;
 };

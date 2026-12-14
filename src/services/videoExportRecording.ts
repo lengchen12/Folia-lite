@@ -86,7 +86,7 @@ export const recordVideoExportStream = async (
                     }
                     await options.appendChunk(options.writeSessionId, await chunk.arrayBuffer());
                 })
-                .catch((error) => {
+                .catch((error: unknown) => {
                     writeError ??= error;
                     requestStop();
                 });
@@ -111,7 +111,7 @@ export const recordVideoExportStream = async (
             options.resumePlayback().then(() => true),
             stopped.then(() => false),
         ]);
-        if (resumed === true) {
+        if (resumed) {
             if (
                 options.watchCaptureTrack
                 && !deck.ended

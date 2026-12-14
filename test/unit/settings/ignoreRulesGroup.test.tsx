@@ -3,6 +3,7 @@
 import React, { act } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import type * as IgnoreFilesModule from '../../../src/services/localLibraryIgnoreFiles';
 
 const io = vi.hoisted(() => ({
     listIgnoreRoots: vi.fn(),
@@ -24,7 +25,7 @@ vi.mock('../../../src/components/shared/ConfirmDialog', () => ({
     ),
 }));
 vi.mock('../../../src/services/localLibraryIgnoreFiles', async importOriginal => {
-    const actual = await importOriginal<typeof import('../../../src/services/localLibraryIgnoreFiles')>();
+    const actual = await importOriginal<typeof IgnoreFilesModule>();
     return {
         ...actual,
         listIgnoreRoots: io.listIgnoreRoots,

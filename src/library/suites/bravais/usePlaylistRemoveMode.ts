@@ -11,7 +11,7 @@ import { getLocalPlaylists } from '../../../services/localPlaylistService';
 import { ratingOfPlaylist } from '../../../services/songRating';
 import { setStatusMessage } from '../../../stores/useStatusMessageStore';
 import { resolvePlaylistRemoveKey } from './playlistRemoveKey';
-import type { PlaylistRemovalKind, PlaylistRemovalSnapshot } from '../../core/collection/playlistRemoval';
+import type { PlaylistRemovalKind } from '../../core/collection/playlistRemoval';
 import { applyPlaylistRemoval, undoPlaylistRemoval } from './playlistRemovalRun';
 
 const NO_SELECTION: ReadonlySet<string> = new Set();
