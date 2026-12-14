@@ -309,3 +309,10 @@ git -C ../folia-major diff --stat b0d2d74e..origin/main
 ```
 
 判定口径：只保留「本仓还存在的文件」上的改动；落到已删目录（在线平台、登录、账号、grid/tui、外部播放器、mods）的一律不取。
+
+### 2026-12-14 审计待复核（发布 0.8.2-1.1 之后）
+
+- `.foliaignore` 落在用户曲库根目录：`localLibraryIgnoreFiles.ts` 用 `create: true` 写文件，和 AGENTS 第 5 条「不写用户的文件」正面冲突；设置页在移出数 > 0 时有保存前确认，但这是设计取舍，待人定。
+- 歌单批量移除没有二次确认框，只有 9 秒撤销 toast；单曲一次点击即执行。是否补确认，待人定。
+- ROADMAP 没记这批：视频导出、nomand 字效、调谐、忽略规则、批量移除五批只出现在 docs/plans 与提交里。
+- 已修的小问题：StatusToast 关闭键 `common.close`、海报胶囊 `settings.title` 两个字面量键；6 处 lint（non-null、未用导入、catch 变量、恒真比较、目录句柄判空）；补回 appearanceCodec 漏掉的块体。
