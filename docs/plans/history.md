@@ -153,3 +153,17 @@
 | 旧设计稿（4） | `settings-consolidation`、`history-dashboard`、`stem-mixer-panel`、`system-integration` | 已被实际实现取代：设置页重排成四组（M2-31 系列）、历史数据层以 `play-history` + `history-board` 为现行、分轨调音台现在长在 `audio-workspace` 的 Remix 区、媒体键与影子频谱并入 `hifi-*` 与 `capsule-states` |
 
 同一轮还顺手修了两条早就断掉的链接（`player-capsule-gui`、`upstream-sync` 都已在更早的清理里删掉），以及一处 GBK 乱码的索引行。
+
+## 文档清理（2026-12-12）
+
+按本文件开头的规矩（计划做完就删，结论留在这里），一次删掉 7 篇已完成的计划；`docs/README.md` 的索引同步删除，指回它们的链接降级为纯路径。这次只删「临时任务书与设计稿」，**契约/基线/审计/发布说明一律保留**。
+
+| 文件 | 为什么删 |
+|---|---|
+| `plans/lyrics-rebuild.md` | 已实现并按评审修订（§13），结果在 ROADMAP 2026-12-08 与 `lyricsRebuild.ts` |
+| `plans/lyrics-workspace-split.md` | P0–P4 已落地（ROADMAP 第一百零九次），偏差记在 ROADMAP 与代码 |
+| `plans/song-dockets.md` | 执行任务书已全部实现（档案、匹配面板），见 ROADMAP 2026-12-09 |
+| `plans/library-row-identity.md` | 根因与修复已落地（墓碑携带 addedAt、认领三级），见 ROADMAP 2026-12-09 |
+| `plans/library-song-removal.md` | 已按 §3 实现两层移除，见 `song-removal` 与 ROADMAP |
+| `plans/song-removal.md` | 两层移除已落地（扫描标 missing、移除才真删、不动磁盘），见 ROADMAP 2026-12-10 |
+| `plans/subtitle-spectrum.md` | 已实现（§1–§8 都在代码里），见 ROADMAP 2026-12-11 |

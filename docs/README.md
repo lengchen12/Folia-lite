@@ -17,18 +17,13 @@
 | [plans/tutorials.md](plans/tutorials.md) | 教程：Ponder 交互教程整体移除、设置里的静态文字框架、六类目录与首批 8 篇（M2-12 / M3-10） | 计划 |
 | [plans/perf-budget.md](plans/perf-budget.md) | 性能预算的唯一口径：内存 / CPU / GPU / 磁盘写入的五维驱动、硬上限、验收数字与测量协议（M1-11） | 现行 |
 | [plans/perf-fixes.md](plans/perf-fixes.md) | 第一份基线的四项超预算拆解与修法排序：DOM 泄漏 / GPU private 442 MB 归因 / 换页预算拆口径 / 帧成本表（M1-14） | 现行 |
+| [plans/idle-memory.md](plans/idle-memory.md) | 静息内存三项候选的可行性、证据强度与开关落点：启动预热（待归因）/ 设备像素上限 / 后台节流默认值，含设置页集成清单与验收协议（2026-12-12） | 计划 |
 | [plans/command-palette.md](plans/command-palette.md) | 命令面板 B 档收口：现状盘点、五种割裂的诊断、14 类 surface 的保留/搬走清单、三刀与验收（M2-18） | 计划 |
 | `plans/m3-04-lyrics.md` | M3-04 逐字歌词的调研与可执行规格：读链证据、vocals 可行性、六方案对比、`lyric_words_v1_*` 缓存、S1–S4 切片与人工验收 |
 - [plans/lyrics-forced-alignment.md](plans/lyrics-forced-alignment.md)：歌词强制对齐（M3-26）——模型实际身份、按行给窗口的链路、起点标注与质量检测已落、Qwen3-ForcedAligner 三条接入路线与代价
 - [plans/song-rating.md](plans/song-rating.md) — 评级与五个内置歌单：五颗心、一首歌一档、点击循环与启动归一（2026-12-04）
 - [plans/year-in-review.md](plans/year-in-review.md) — 年度总结：点一次算一次存一份的十页「你的这一年」，数据源盘点、冻结模型、页面清单、文案模板与 LLM 润色、P1–P5 与不做清单（2026-12-05，计划中）
 - [plans/lyrics-workspace.md](plans/lyrics-workspace.md) — 歌词工作台（M3-24）：五分区、草稿机制、审核与 diff、切片与验收
-- [plans/song-removal.md](plans/song-removal.md) — 歌曲的两层移除：A 隐藏（保留歌单/评分/历史，文件回来即复原）与 B 从曲库移除（清行与所有引用，重新导入是全新歌曲），两层都不动磁盘文件（2026-12-10 已实现）
-- [plans/library-song-removal.md](plans/library-song-removal.md) — 两层移除的盘点与设计：文件暂时消失为什么会丢掉歌单成员（扫描的删除分支、读歌单时的修补、墓碑不认领）、现行「从音乐库移除」链路做了什么、状态模型与界面确认（2026-12-10，已按 §3 实现）
-- [plans/lyrics-rebuild.md](plans/lyrics-rebuild.md) — 重构歌词：设置里的新入口、外部候选（内嵌/侧车）对内部槽位的覆盖矩阵、「明显更差」指标、面板四组与写入契约（2026-12-08；2026-12-09 已实现并按评审修订，见 §13）
-- [plans/lyrics-workspace-split.md](plans/lyrics-workspace-split.md) — 歌词工作台拆成「逐字稿」与「翻译」：只读盘点（非显示语言歌曲、自带译文）、翻译流水线、译文来源与出网方案、文案修正、P0–P3 拆分
-- [plans/library-row-identity.md](plans/library-row-identity.md) — 库行身份：`addedAt` 被「删行重建」重置的机制、无 UUID 的现状、墓碑/认领三级修复，以及「匹配旧歌曲」手动入口任务书（2026-12-09）
-- [plans/song-dockets.md](plans/song-dockets.md) — 曲目档案与稳定 UUID：主键属于歌、档案永久保留、匹配事务与设置里的「匹配旧歌曲」面板（执行任务书，2026-12-09）
 - [plans/metadata-workspace.md](plans/metadata-workspace.md) — 元数据工作台（第一版）：总览与缺失筛查、歌词三态、512 封面为什么要显式量、自绘下拉的原因
 - [plans/lyric-timing-fusion.md](plans/lyric-timing-fusion.md) — 逐字时间的三层证据（MFA 字级 / 人声起音 / 节拍网格）：融合规则、Beat This 只做约束不做决定、P0–P4 分期与不做清单
 - [plans/word-onset-refinement.md](plans/word-onset-refinement.md) — 词起点起音细化（实验臂 F）：算法/阈值、只动起点的产品语义、配对读数（行内 −6 ms、行首 +32 ms）与「不默认开启」的结论（2026-12-03）
@@ -109,6 +104,13 @@
 | `local-library-management.md` | 主语是已删除的 Grid3D / 列表页；用户向说明将另起新文 |
 | `lite/README.md` | 早期 M0 阶段的 README，已并入根 `README.md` |
 | `chore/legacy-view-deprecation.md`、`desktop/macos-app-damaged.md`、`library-suites.md` | 描述已删的网格/终端两套库界面、macOS 署名问题、三套 suite 架构 |
+| `plans/lyrics-rebuild.md` | 计划已做完：已实现并按评审修订（§13），结果在 ROADMAP 2026-12-08 与 `lyricsRebuild.ts` |
+| `plans/lyrics-workspace-split.md` | 计划已做完：P0–P4 已落地（ROADMAP 第一百零九次），偏差记在 ROADMAP 与代码 |
+| `plans/song-dockets.md` | 计划已做完：执行任务书已全部实现（档案、匹配面板），见 ROADMAP 2026-12-09 |
+| `plans/library-row-identity.md` | 计划已做完：根因与修复已落地（墓碑携带 addedAt、认领三级），见 ROADMAP 2026-12-09 |
+| `plans/library-song-removal.md` | 计划已做完：已按 §3 实现两层移除，见 `song-removal` 与 ROADMAP |
+| `plans/song-removal.md` | 计划已做完：两层移除已落地（扫描标 missing、移除才真删、不动磁盘），见 ROADMAP 2026-12-10 |
+| `plans/subtitle-spectrum.md` | 计划已做完：已实现（§1–§8 都在代码里），见 ROADMAP 2026-12-11 |
 
 ## 五、维护规则
 

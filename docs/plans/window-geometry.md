@@ -44,6 +44,7 @@ JS 断点与 CSS 媒体查询都读这个属性；`playerBottomBarLayout.ts` 的
 6. 程序化路径归一：`setBounds`/`resizeTo`（壁纸、桌面歌词、OBS、远控、记忆尺寸恢复）不走 `will-resize`，在这些调用点后统一过一遍 `normalizeGeometry()`。
 7. 旧配置迁移：启动恢复尺寸时若违反 1.6 或低于下限，按 1.6 归一后再 setBounds。
 8. 自由布局开关：主进程 config 新增 `FREE_WINDOW_LAYOUT`（boolean，默认 false），建窗时读；渲染层切换 → IPC `window-layout-set` → 主进程写 config 并即时应用（`setMinimumSize(960, 640)`、`setAspectRatio(0)`、停用纠正法）；`window-layout-get` 供设置页回读。
+9. 记住尺寸 / 记住位置是两个开关：`REMEMBER_WINDOW_SIZE`（默认 **开**，沿用上次的宽高与最大化状态）与 `REMEMBER_WINDOW_POSITION`（默认 **关**，落在屏幕中央）。`WINDOW_BOUNDS` 仍然完整保存 x/y/宽高（关掉位置只是恢复时不带 x/y，`BrowserWindow` 自己居中），这样先把位置打开就能回到上次的位置。两个开关任一打开就写 `WINDOW_BOUNDS`；关掉位置的那一刻主进程把窗口挪回当前屏中央（最大化时不动），不用等下次启动。IPC：`window-remember-size-get/set`、`window-remember-position-get/set`。
 
 ## 五、渲染层改动点
 
