@@ -3,6 +3,7 @@ import {
     buildBilingualPairs,
     detectBilingualRepair,
     hasBilingualRepair,
+    originalLineFor,
     planDraftEdits,
 } from '../../../src/services/lyrics/bilingualRepair';
 
@@ -235,5 +236,31 @@ describe('标签行不拆（2026-12-11 第 3 条：人名不该消失）', () =>
     it('still splits a real lyric line', () => {
         const plan = detectBilingualRepair(lines('Every night in my dreams每个夜晚'), 'zh', []);
         expect(plan.inline).toHaveLength(1);
+    });
+});
+
+describe('originalLineFor（还原回来源原文，2026-12-11 第 4 轮）', () => {
+    it('把「中文在前、带分隔符」的那一行原样还回去，而不是拼成「外文+中文」', () => {
+        const source = ['作词：Andy Love', '作曲：Andy Love', 'One more time'];
+        expect(originalLineFor(source, 'Andy Love', '作词')).toBe('作词：Andy Love');
+    });
+
+    it('外文在前的行内双语也认得出整行', () => {
+        expect(originalLineFor(['Every night in my dreams每个夜晚'], 'Every night in my dreams', '每个夜晚'))
+            .toBe('Every night in my dreams每个夜晚');
+    });
+
+    it('两半都能在来源里找到、但多出来的东西不止标点时不抢这一行', () => {
+        const source = ['作词：Andy Love', '作词：Andy Love 作曲：某某某 编曲：某某某'];
+        expect(originalLineFor(source, 'Andy Love', '作词')).toBe('作词：Andy Love');
+    });
+
+    it('来源里没有这一句时返回 null，调用方退回拼接', () => {
+        expect(originalLineFor(['作词：苏朵'], 'Andy Love', '作词')).toBeNull();
+    });
+
+    it('已还原过的行不会再被拆开（buildBilingualPairs 看 restored）', () => {
+        const rows = buildBilingualPairs(lines('作词：Andy Love'), 'zh', ['作词：Andy Love']);
+        expect(rows).toEqual([{ index: 0, text: '作词：Andy Love', translation: '', startMs: 0 }]);
     });
 });

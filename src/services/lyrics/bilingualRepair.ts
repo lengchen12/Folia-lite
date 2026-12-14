@@ -322,6 +322,41 @@ export const planDraftEdits = (plan: BilingualRepairPlan): {
     return { texts, translations, deleted };
 };
 
+/**
+ * 被拆开的那一行在来源正文里的原样。
+ *
+ * 同一行里外文与中文混排的写法不止「外文在前、中文在后」一种：`作词：Andy Love`、
+ * `(副歌) 我爱你 I love you` 都算。识别只负责把这行切成两半（正文 / 译文），还原时要是
+ * 只把两半首尾相接，顺序和分隔符就都没了——`作词：Andy Love` 会被拼成 `Andy Love作词：`。
+ * 所以还原优先回来源正文里找那一行：两半都在、且多出来的字符只有标点空格，就原样还回去。
+ */
+const LOOKUP_NOISE = /[\s:：,，、.;；/|·\-—–_"'“”‘’()（）[\]【】]/g;
+const normalizeForLookup = (value: string): string => value.toLowerCase().replace(LOOKUP_NOISE, '');
+
+export const originalLineFor = (
+    texts: readonly string[],
+    text: string,
+    translation: string,
+): string | null => {
+    const head = normalizeForLookup(text);
+    const tail = normalizeForLookup(translation);
+    if (!head || !tail) return null;
+    const whole = `${head}${tail}`;
+    const reverse = `${tail}${head}`;
+    let loose: string | null = null;
+    for (const candidate of texts) {
+        const line = normalizeForLookup(candidate);
+        if (!line) continue;
+        if (line === whole || line === reverse) return candidate.trim();
+        // 多出来的字符只能是标点/空格（归一化时已经去掉），否则副歌里包含这两个片段的另一句
+        // 长行会先把这一行抢走。
+        if (!loose && line.includes(head) && line.includes(tail) && line.length <= whole.length + 2) {
+            loose = candidate.trim();
+        }
+    }
+    return loose;
+};
+
 /** 第 4 步「校对与保存」直接渲染用的内容：一行原文 + 一行译文。 */
 export type BilingualPairRow = {
     index: number;

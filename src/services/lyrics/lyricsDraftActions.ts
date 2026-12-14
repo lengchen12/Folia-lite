@@ -13,6 +13,7 @@ import {
     buildBilingualPairs,
     detectBilingualRepair,
     hasBilingualRepair,
+    originalLineFor,
     planDraftEdits,
     type BilingualPairRow,
     type BilingualTarget,
@@ -338,6 +339,30 @@ export const recognizeTranslationInDraft = async (
 };
 
 /**
+ * 还原后的整句：优先回来源正文里找原样。
+ *
+ * 同一行里外文与中文混排的写法不止「外文在前」一种（`作词：Andy Love` 就是中文在前、还带分隔符），
+ * 首尾相接会把顺序和标点都写错。来源正文里那一行还在（草稿只是本地副本），所以先按两半去来源里
+ * 认回来；只有来源也对不上时才退回拼接。
+ */
+const mergedLineFor = async (
+    songId: string,
+    source: LyricsTranslateSource,
+    text: string,
+    translation: string,
+): Promise<string> => {
+    const trimmed = text.trim();
+    const translated = translation.trim();
+    if (!translated) return trimmed;
+    if (trimmed.endsWith(translated)) return trimmed;
+    const fia = await loadLyricsFiaForSource(songId, source);
+    const original = fia
+        ? originalLineFor(readDraftLines(fia).map(line => line.text), trimmed, translated)
+        : null;
+    return (original ?? `${trimmed}${translated}`).trim();
+};
+
+/**
  * 第 2 步每一行的「还原」：把被拆开的那一行合回一行整句。
  *
  * 识别是启发式的，总有拆错的时候（中文歌里夹一句英文、或者本来就是一句中英混排的歌词）。
@@ -389,11 +414,18 @@ export const restoreTranslationRow = async (
     // 所以「还原」就是把正文和译文合回一行、清空槽位。以前这里只会重新跑一次识别 —— 而识别是幂等的，
     // 草稿里已经没有任何东西可拆，于是每一行都返回 null，用户点哪个还原都失败。
     const text = rowText.trim();
+    // 界面上的译文优先：草稿里可能有槽位（识别写的），也可能没有（译文只在来源的翻译表里）。
+    const translated = rowTranslation.trim();
     // 已经还原过的那一行：再点一次不算失败。识别是幂等的，还原也是——同一句话点两遍，
     // 第二次找不到可拆的东西，以前这里直接返回 null，界面就报「这一行还原失败」。
     if (text) {
-        const already = (draft.restored ?? []).find(entry => entry.trim().startsWith(text)
-            && lines.some(line => line.text.trim() === entry.trim()));
+        const already = (draft.restored ?? []).find(entry => {
+            const line = entry.trim();
+            if (!line || !lines.some(item => item.text.trim() === line)) return false;
+            if (line.startsWith(text)) return true;
+            // 还原后的整句是来源里的原样时（`作词：Andy Love`），它不以屏幕上那半句开头。
+            return Boolean(translated) && line.includes(text) && line.includes(translated);
+        });
         if (already) return draft;
     }
     // 先试索引（屏幕上那一行就是从草稿里排出来的），再用原文兜一次：来源预览与草稿的行号
@@ -407,22 +439,15 @@ export const restoreTranslationRow = async (
         ordered.push(...lines.filter(line => line !== atIndex && line.text.trim() === text));
     }
     const withTranslation = ordered.find(line => (line.translation ?? '').trim());
-    // 界面上的译文优先：草稿里可能有槽位（识别写的），也可能没有（译文只在来源的翻译表里）。
-    // 只要屏幕上有这句译文，就按「正文 + 译文」合回一行，不再靠识别去猜这一行该怎么拆。
-    const translated = rowTranslation.trim();
+    // 只要屏幕上有这句译文，就按「来源里那一行的原样」合回一行，不再靠识别去猜这一行该怎么拆。
     if (translated && ordered.length > 0) {
         const owner = ordered[0];
-        // 正文里已经有这句译文（行内双语的原始形态）就不要拼第二遍：只把它记进 restored，
-        // 让这一行以后不再被拆，并把可能存在的 translation 槽位清掉。
-        const merged = owner.text.trim().endsWith(translated)
-            ? owner.text.trim()
-            : `${owner.text}${translated}`.trim();
-        return save(owner.index, merged, new Set<number>());
+        return save(owner.index, await mergedLineFor(songId, source, owner.text, translated), new Set<number>());
     }
     if (withTranslation) {
         return save(
             withTranslation.index,
-            `${withTranslation.text}${withTranslation.translation ?? ''}`.trim(),
+            await mergedLineFor(songId, source, withTranslation.text, withTranslation.translation ?? ''),
             new Set<number>(),
         );
     }
@@ -434,10 +459,18 @@ export const restoreTranslationRow = async (
         ?? plan.pairs.find(item => text && item.foreignText.trim() === text));
     if (!inline && !pair) return null;
     if (inline) {
-        return save(inline.index, `${inline.foreignText}${inline.localText}`.trim(), new Set<number>());
+        return save(
+            inline.index,
+            await mergedLineFor(songId, source, inline.foreignText, inline.localText),
+            new Set<number>(),
+        );
     }
     if (!pair) return null;
-    return save(pair.foreignIndex, `${pair.foreignText}${pair.localText}`.trim(), new Set([pair.localIndex]));
+    return save(
+        pair.foreignIndex,
+        await mergedLineFor(songId, source, pair.foreignText, pair.localText),
+        new Set([pair.localIndex]),
+    );
 };
 
 /**
@@ -478,15 +511,17 @@ export const restoreAllTranslationRows = async (
     }
     if (!draft) return null;
     const rows = buildBilingualPairs(readDraftLines(draft.fia), target, draft.restored);
+    // 来源正文里的原样行：`作词：Andy Love` 这种中文在前的写法，拼接会写错顺序（见 originalLineFor）。
+    const sourceFia = await loadLyricsFiaForSource(songId, source);
+    const sourceTexts = sourceFia ? readDraftLines(sourceFia).map(line => line.text) : [];
     const texts = new Map<number, string>();
     const translations = new Map<number, string>();
     const restored = new Set<string>(draft.restored ?? []);
     for (const row of rows) {
         const translation = row.translation.trim();
         if (!translation) continue;
-        const merged = row.text.trim().endsWith(translation)
-            ? row.text.trim()
-            : `${row.text}${translation}`.trim();
+        const merged = (sourceTexts.length ? originalLineFor(sourceTexts, row.text.trim(), translation) : null)
+            ?? (row.text.trim().endsWith(translation) ? row.text.trim() : `${row.text}${translation}`.trim());
         if (!merged) continue;
         texts.set(row.index, merged);
         translations.set(row.index, '');
