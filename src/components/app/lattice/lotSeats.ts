@@ -35,6 +35,9 @@ const jitter = (seed: number): number => {
     return (hash >>> 0) / 0x1_0000_0000;
 };
 
+/** How many mirrored deals a lot may be drawn from. Every lot of a page takes a different one. */
+export const MIRROR_COUNT = 32;
+
 /** The mirrors a section's lot is drawn with: a bit a field, two more its flip. */
 export const mirrorsOf = (sectionKey: string, part: number, salt = ''): LotMirrors => {
     let hash = 0x811c9dc5;
@@ -46,74 +49,102 @@ export const mirrorsOf = (sectionKey: string, part: number, salt = ''): LotMirro
     hash ^= hash >>> 15;
     hash = Math.imul(hash, 0x2545f491);
     hash ^= hash >>> 13;
-    return (hash >>> 0) % 16;
+    return (hash >>> 0) % MIRROR_COUNT;
+};
+
+/** The number in [0, 1) a deal draws: exposed so the strip can shuffle a section's entries too. */
+export const dealJitter = jitter;
+
+/**
+ * The shapes a lot is dealt with: two or three two-by-two squares, then four to six cards that are
+ * two slots by one or one by two, at least one of each kind. Every lot gets a two-by-two, both
+ * wide and tall cards, and at least three of the wide-and-tall kind between them; the rest of the
+ * slots are singles, so a lot is never left with a hole.
+ */
+const planShapes = (roll: () => number): { cols: number; rows: number }[] => {
+    const plan: { cols: number; rows: number }[] = [];
+    const squares = 2 + Math.floor(roll() * 2);
+    for (let index = 0; index < squares; index += 1) plan.push(SHAPES[0]);
+    const pairs = 4 + Math.floor(roll() * 3);
+    const wides = 1 + Math.floor(roll() * (pairs - 1));
+    const tails: { cols: number; rows: number }[] = [];
+    for (let index = 0; index < wides; index += 1) tails.push({ cols: 2, rows: 1 });
+    for (let index = 0; index < pairs - wides; index += 1) tails.push({ cols: 1, rows: 2 });
+    for (let index = tails.length - 1; index > 0; index -= 1) {
+        const swap = Math.floor(roll() * (index + 1));
+        [tails[index], tails[swap]] = [tails[swap], tails[index]];
+    }
+    plan.push(...tails);
+    return plan;
 };
 
 /**
- * A field covered by cards: the big ones dropped where they fit, every other slot a one-by-one. A
- * card given as `pinned` is laid first and the rest of the field dealt around it.
+ * A lot's two fields covered by cards: the big ones dropped where they fit at a random free anchor,
+ * every other slot a one-by-one. Where the big cards stand is down to the seed, never to the order
+ * the slots are walked in, and the field is covered exactly, so nothing is left open.
  */
-const packField = (field: SlotRect, seed: number, pinned?: SlotRect): SlotRect[] => {
-    const taken = new Uint8Array(field.cols * field.rows);
-    const seats: SlotRect[] = [];
-    const fits = (x: number, y: number, cols: number, rows: number): boolean => {
+const packLot = (seed: number): Seat[] => {
+    const free = FIELD_SLOTS.map(field => new Uint8Array(field.cols * field.rows));
+    const seats: Seat[] = [];
+    let draws = 0;
+    const roll = (): number => jitter(seed + (draws += 1) * 0x2545f491);
+
+    const fits = (region: number, x: number, y: number, cols: number, rows: number): boolean => {
+        const field = FIELD_SLOTS[region];
         if (x < field.x || y < field.y || x + cols > field.x + field.cols || y + rows > field.y + field.rows) return false;
         for (let row = 0; row < rows; row += 1) {
             for (let column = 0; column < cols; column += 1) {
-                if (taken[(y - field.y + row) * field.cols + (x - field.x + column)]) return false;
+                if (free[region][(y - field.y + row) * field.cols + (x - field.x + column)]) return false;
             }
         }
         return true;
     };
-    const claim = (rect: SlotRect): void => {
+    const claim = (region: number, rect: SlotRect): void => {
+        const field = FIELD_SLOTS[region];
         for (let row = 0; row < rect.rows; row += 1) {
             for (let column = 0; column < rect.cols; column += 1) {
-                taken[(rect.y - field.y + row) * field.cols + (rect.x - field.x + column)] = 1;
+                free[region][(rect.y - field.y + row) * field.cols + (rect.x - field.x + column)] = 1;
             }
         }
-        seats.push(rect);
+        seats.push({ region, slot: rect });
     };
-
-    if (pinned) {
-        if (!fits(pinned.x, pinned.y, pinned.cols, pinned.rows)) return [];
-        claim(pinned);
-    }
-
-    // The big cards are placed first, each at a free anchor drawn at random, so where they land is
-    // down to the seed rather than to the order the slots happen to be walked in. Whatever slots
-    // they leave behind become one-by-one cards, so the field is still covered exactly.
-    let draws = 0;
-    const roll = (): number => jitter(seed + (draws += 1) * 0x2545f491);
-    const freeAnchors = (cols: number, rows: number): { x: number; y: number }[] => {
-        const anchors: { x: number; y: number }[] = [];
+    const anchorsOf = (region: number, cols: number, rows: number): { region: number; x: number; y: number }[] => {
+        const field = FIELD_SLOTS[region];
+        const anchors: { region: number; x: number; y: number }[] = [];
         for (let y = field.y; y + rows <= field.y + field.rows; y += 1) {
             for (let x = field.x; x + cols <= field.x + field.cols; x += 1) {
-                if (fits(x, y, cols, rows)) anchors.push({ x, y });
+                if (fits(region, x, y, cols, rows)) anchors.push({ region, x, y });
             }
         }
         return anchors;
     };
+    const place = (cols: number, rows: number): boolean => {
+        const anchors = [...anchorsOf(0, cols, rows), ...anchorsOf(1, cols, rows)];
+        if (anchors.length === 0) return false;
+        const anchor = anchors[Math.floor(roll() * anchors.length)];
+        claim(anchor.region, { x: anchor.x, y: anchor.y, cols, rows });
+        return true;
+    };
 
-    // Two blocks go down first, the two-by-two wherever it lands; the rest are drawn at random.
-    const wanted = 2 + Math.floor(roll() * 4);
-    for (let placed = 0; placed < wanted; placed += 1) {
-        const preferred = placed < 2 ? SHAPES[0] : SHAPES[Math.floor(roll() * SHAPES.length)];
-        const order = [preferred, ...SHAPES.filter(shape => shape !== preferred)];
-        for (const shape of order) {
-            const anchors = freeAnchors(shape.cols, shape.rows);
-            if (anchors.length === 0) continue;
-            const anchor = anchors[Math.floor(roll() * anchors.length)];
-            claim({ x: anchor.x, y: anchor.y, cols: shape.cols, rows: shape.rows });
-            break;
-        }
+    for (const shape of planShapes(roll)) {
+        if (place(shape.cols, shape.rows)) continue;
+        // A big card with no room left falls back to a smaller one; the slot still gets a card.
+        const smaller = SHAPES.find(other => (
+            other.cols <= shape.cols && other.rows <= shape.rows
+            && !(other.cols === shape.cols && other.rows === shape.rows)
+        ));
+        if (smaller) place(smaller.cols, smaller.rows);
     }
 
-    for (let y = field.y; y < field.y + field.rows; y += 1) {
-        for (let x = field.x; x < field.x + field.cols; x += 1) {
-            if (taken[(y - field.y) * field.cols + (x - field.x)]) continue;
-            claim({ x, y, cols: 1, rows: 1 });
+    // Every slot the big cards left behind becomes a one-by-one card: the lot is covered exactly.
+    FIELD_SLOTS.forEach((field, region) => {
+        for (let y = field.y; y < field.y + field.rows; y += 1) {
+            for (let x = field.x; x < field.x + field.cols; x += 1) {
+                if (free[region][(y - field.y) * field.cols + (x - field.x)]) continue;
+                claim(region, { x, y, cols: 1, rows: 1 });
+            }
         }
-    }
+    });
     return seats;
 };
 
@@ -144,9 +175,8 @@ const bySeatOrder = (first: SlotRect, second: SlotRect) => (
 );
 
 /** A lot's seats, mirrored and in their order. */
-export const seatsOf = (mirrors: LotMirrors): Seat[] => FIELD_SLOTS
-    .flatMap((field, region) => packField(field, 1 + mirrors * 131 + region * 977)
-        .map(slot => ({ region, slot: mirrorSlot(region, slot, mirrors) })))
+export const seatsOf = (mirrors: LotMirrors): Seat[] => packLot(1 + mirrors * 131)
+    .map(({ region, slot }) => ({ region, slot: mirrorSlot(region, slot, mirrors) }))
     .sort((first, second) => bySeatOrder(first.slot, second.slot));
 
 /**

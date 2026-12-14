@@ -7,7 +7,7 @@ import {
 } from '../../../src/components/app/lattice/exploreLayout';
 import type { WallSection } from '../../../src/components/app/lattice/wallLayout';
 import type { WallEntryKind } from '../../../src/components/app/lattice/latticeModel';
-import { cutGrownLot, cutLot, mirrorsOf } from '../../../src/components/app/lattice/lotSeats';
+import { cutGrownLot, cutLot, mirrorsOf, MIRROR_COUNT } from '../../../src/components/app/lattice/lotSeats';
 import { LOT_CAPACITY, LOT_COLS, LOT_ROWS } from '../../../src/components/app/lattice/lotTables';
 
 // test/unit/lattice/exploreLayout.test.ts
@@ -20,7 +20,7 @@ const metrics = { cellSize: 128, gap: 8 };
 const PITCH = 136;
 const LOT_PITCH_X = LOT_COLS * PITCH + 64;
 const LOT_PITCH_Y = LOT_ROWS * PITCH + 64;
-const MIRRORS = Array.from({ length: 16 }, (_, mirrors) => mirrors);
+const MIRRORS = Array.from({ length: MIRROR_COUNT }, (_, mirrors) => mirrors);
 const COUNTS = Array.from({ length: LOT_CAPACITY }, (_, index) => index + 1);
 
 // What is wrong with these slots taken alone: reaching outside the lot, or lapping over each other.
@@ -143,7 +143,7 @@ describe('a lot', () => {
         expect(mirrorsOf('new-releases', 0)).toBe(mirrorsOf('new-releases', 0));
         const seen = new Set(Array.from({ length: 64 }, (_, index) => mirrorsOf(`section-${index}`, index % 3)));
         expect(seen.size).toBeGreaterThan(8);
-        for (const mirrors of seen) expect(mirrors >= 0 && mirrors < 16).toBe(true);
+        for (const mirrors of seen) expect(mirrors >= 0 && mirrors < MIRROR_COUNT).toBe(true);
     });
 });
 
@@ -176,15 +176,49 @@ describe('the strip', () => {
         expect(Math.max(...lots[0].tiles)).toBeLessThan(14);
     });
 
-    it('puts the entries of a lot by kind, in the page order, the first on the largest seat', () => {
+    it('always gets a two-by-two, a wide and a tall card, and never a hole', () => {
+        for (const mirrors of MIRRORS) {
+            const { heading, seats } = cutLot(0, mirrors);
+            const count = (cols: number, rows: number) => seats.filter(seat => seat.cols === cols * 2 && seat.rows === rows * 2).length;
+            expect(count(2, 2)).toBeGreaterThanOrEqual(1);
+            expect(count(2, 1)).toBeGreaterThanOrEqual(1);
+            expect(count(1, 2)).toBeGreaterThanOrEqual(1);
+            expect(count(2, 1) + count(1, 2)).toBeGreaterThanOrEqual(3);
+            // Every slot of the lot is taken: no gap, no overlap, the heading included.
+            expect(seats.reduce((slots, seat) => slots + (seat.cols / 2) * (seat.rows / 2), 0)).toBe(34);
+            expect(clashesOf([heading, ...seats])).toEqual([]);
+        }
+    });
+
+    it('does not put the big cards in the same places every deal', () => {
+        const bigSeats = new Set(MIRRORS.map(mirrors => JSON.stringify(
+            cutLot(0, mirrors).seats
+                .filter(seat => seat.cols > 2 || seat.rows > 2)
+                .map(seat => [seat.x, seat.y, seat.cols, seat.rows]),
+        )));
+        expect(bigSeats.size).toBeGreaterThan(4);
+    });
+
+    it('deals a section\'s entries over its seats, neighbours never alike', () => {
         nextIndex = 0;
         const [lot] = buildStrip([section('mixed', 6, ['song', 'artist', 'mix', 'album', 'playlist', 'album'])]);
 
-        // Albums (3, 5), playlists and mixes together (2, 4), artists (1), songs (0) — then round again.
-        expect(lot.tiles.slice(0, 6)).toEqual([3, 5, 2, 4, 1, 0]);
+        // Every entry of the section is on the lot once, the block is full, and two seats side by
+        // side never show the same entry.
+        expect(new Set(lot.tiles)).toEqual(new Set([0, 1, 2, 3, 4, 5]));
+        expect(lot.tiles).toHaveLength(lot.seats.length);
+        for (let seat = 1; seat < lot.tiles.length; seat += 1) {
+            expect(lot.tiles[seat]).not.toBe(lot.tiles[seat - 1]);
+        }
         expect(cellsOf(lot.seats[0])).toBe(Math.max(...lot.seats.map(cellsOf)));
     });
+    it('gives each section of the wall a lot of its own', () => {
+        const lots = buildStrip(page(6, 6, 6, 6, 6));
 
+        expect(lots.map(lot => lot.section)).toEqual([0, 1, 2, 3, 4]);
+        expect(new Set(lots.map(lot => lot.mirrors)).size).toBe(lots.length);
+        expect(new Set(lots.map(lot => JSON.stringify(lot.seats))).size).toBe(lots.length);
+    });
     it('leaves out a section without entries', () => {
         nextIndex = 0;
         const sections = [section('a', 3), section('none', 0), section('b', 4)];

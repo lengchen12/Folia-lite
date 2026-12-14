@@ -9,7 +9,7 @@ import {
 } from '../../wall/layout';
 import type { WallHeading, WallLayout, WallSection } from './wallLayout';
 import type { WallEntryKind } from './latticeModel';
-import {cutGrownLot, mirrorsOf, type LotMirrors, cutLot} from './lotSeats';
+import { cutGrownLot, cutLot, dealJitter, mirrorsOf, MIRROR_COUNT, type LotMirrors } from './lotSeats';
 import { LOT_COLS, LOT_ROWS } from './lotTables';
 
 // src/components/app/lattice/exploreLayout.ts
@@ -58,27 +58,69 @@ const SESSION_SALT = Math.random().toString(36).slice(2, 8);
  * seats — a section shorter than that repeats itself, one longer than that keeps its first entries,
  * so a block is never half empty and never spills into a second one.
  */
-export const buildStrip = (sections: WallSection[]): Lot[] => sections.map((section, index) => {
-    const salt = `${SESSION_SALT}:${section.entries.slice(0, 8).map(entry => entry.index).join(',')}`;
-    const mirrors = mirrorsOf(section.key, 0, salt);
-    // Every slot of the block is filled: a short section repeats its own songs, a long one
-    // stops at the last seat. `0` asks cutLot for the whole field, untrimmed, so the
-    // wall can never show a gap.
-    const { heading, seats } = cutLot(0, mirrors);
-    const pool = section.entries
-        .slice()
-        .sort((first, second) => KIND_RANK[first.kind] - KIND_RANK[second.kind]);
-    const tiles = seats.map((_, seat) => pool[seat % pool.length].index);
-    return {
-        section: index,
-        part: 0,
-        parts: 1,
-        tiles,
-        mirrors,
-        heading,
-        seats,
-    };
-});
+/** A seeded Fisher-Yates shuffle: the same seed always deals the same order. */
+const shuffleBy = <T,>(items: readonly T[], seed: number): T[] => {
+    const shuffled = items.slice();
+    let draws = 0;
+    for (let index = shuffled.length - 1; index > 0; index -= 1) {
+        const swap = Math.floor(dealJitter(seed + (draws += 1) * 0x2545f491) * (index + 1));
+        [shuffled[index], shuffled[swap]] = [shuffled[swap], shuffled[index]];
+    }
+    return shuffled;
+};
+
+/**
+ * The tiles a lot is dealt: the section's entries in a seeded order, cycled over the seats. Neighbours
+ * never show the same entry while the section has another one to give, and a short section repeats
+ * itself rather than leaving a seat open.
+ */
+const dealTiles = (seatCount: number, entries: readonly { index: number }[], seed: number): number[] => {
+    if (entries.length === 0) return [];
+    const order = shuffleBy(entries, seed).map(entry => entry.index);
+    const tiles: number[] = [];
+    let cursor = 0;
+    let last = -1;
+    for (let seat = 0; seat < seatCount; seat += 1) {
+        let step = 0;
+        while (order.length > 1 && step < order.length && order[(cursor + step) % order.length] === last) step += 1;
+        const chosen = order[(cursor + step) % order.length];
+        cursor = (cursor + step + 1) % order.length;
+        last = chosen;
+        tiles.push(chosen);
+    }
+    return tiles;
+};
+
+export const buildStrip = (sections: WallSection[]): Lot[] => {
+    // Two sections on one wall never share a lot: each takes a mirror no earlier section has, and a
+    // mirror is what the packer deals from, so the walls differ instead of repeating one deal.
+    const used = new Set<LotMirrors>();
+    return sections.map((section, index) => {
+        const salt = `${SESSION_SALT}:${section.entries.slice(0, 8).map(entry => entry.index).join(',')}`;
+        let mirrors = mirrorsOf(section.key, 0, salt);
+        for (let probe = 0; probe < MIRROR_COUNT && used.has(mirrors); probe += 1) {
+            mirrors = (mirrors + 1) % MIRROR_COUNT;
+        }
+        used.add(mirrors);
+        // Every slot of the block is filled: a short section repeats its own songs, a long one
+        // stops at the last seat. `0` asks cutLot for the whole field, untrimmed, so the
+        // wall can never show a gap.
+        const { heading, seats } = cutLot(0, mirrors);
+        const pool = section.entries
+            .slice()
+            .sort((first, second) => KIND_RANK[first.kind] - KIND_RANK[second.kind]);
+        const tiles = dealTiles(seats.length, pool, 1 + mirrors * 331);
+        return {
+            section: index,
+            part: 0,
+            parts: 1,
+            tiles,
+            mirrors,
+            heading,
+            seats,
+        };
+    });
+};
 
 /** How many lots further on each column begins the strip, for a strip of `lotCount` lots. */
 export const strideOf = (lotCount: number): number => (lotCount >= 7 ? 3 : lotCount >= 4 ? 2 : 1);

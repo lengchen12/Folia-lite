@@ -18,6 +18,8 @@ import { useBravaisSeamStore, type BravaisSeamLevel } from './bravaisSeamLevel';
 import { resolveCurrentLayer, useBravaisStageStore } from './bravaisStageStore';
 import BravaisSeam from './BravaisSeam';
 import BravaisStageChrome from './BravaisStageChrome';
+import BravaisPosterCapsule from './BravaisPosterCapsule';
+import { requestHomeSection, type HomeSectionRow } from '../../app/homeSectionRequest';
 import BravaisWall from './BravaisWall';
 import BravaisWallHint from './BravaisWallHint';
 import { buildFallbackCoverPool, FALLBACK_COVER_LIMIT, pickFallbackCover, sampleItemCovers } from './fallbackCoverPool';
@@ -540,6 +542,11 @@ const BravaisStage: React.FC<LibrarySuiteStageProps> = ({
     }, [displayRef, resolveBackStep]);
     const backStep = resolveBackStep(display?.layer ?? layer, panelFor, hasCurrentSong);
     const back = useMemo(() => (backStep ? { step: backStep, run: runBack } : null), [backStep, runBack]);
+    // 五颗板块（海报页左上角的胶囊）：先让首页切到那一行，再收掉这一层，墙就带着新选的那一行露出来。
+    const goSectionFromPoster = useCallback((row: HomeSectionRow) => {
+        requestHomeSection(row);
+        (displayRef.current?.layer ?? null)?.onDone?.();
+    }, [displayRef]);
 
     // 空墙说明（层描述的 wall.hint）：跟着显示着的那一层走（换页签时随整墙出场 / 入场换），层里有条目就不画，交接时藏起；
     // 没有说明时淡出，淡出途中留着上一条的文字。显示出来的那一刻按此刻的缝写一次横向区间（之后每帧由 renderFrame 写）。
@@ -577,6 +584,11 @@ const BravaisStage: React.FC<LibrarySuiteStageProps> = ({
     const posterActive = seamTarget.variant === 'poster';
     const albumPoster = posterActive && Boolean(layer?.seam.album);
     const renderedPosterLayer = seam.rendered.variant === 'poster' ? seam.rendered.layer : null;
+    // 「听觉档案」那一页：历史看板的海报。它和探索墙共用一个位置上的胶囊（返回 + 五颗板块 + ⋯）。
+    const historyPosterLayer = renderedPosterLayer
+        && (renderedPosterLayer.seam.collection?.historyBoard || renderedPosterLayer.seam.home?.historyBoard)
+        ? renderedPosterLayer
+        : null;
     // 同一层换形态（点过滤、开列表面板、表单）时目标先不是海报了，海报还要转出去半圈：颜色等它换下来再撤，不然转出的
     // 那一拍回退成默认色（专辑页是藏青色块）。
     const paletteLayer = posterActive || (renderedPosterLayer && renderedPosterLayer.key === layer?.key) ? layer : null;
@@ -723,6 +735,13 @@ const BravaisStage: React.FC<LibrarySuiteStageProps> = ({
                 locatePlaying={locatePlaying}
                 onOpenLattice={onOpenLattice}
             />
+            {historyPosterLayer ? (
+                <BravaisPosterCapsule
+                    onBack={runBack}
+                    onGoSection={goSectionFromPoster}
+                    onGoHome={runBack}
+                />
+            ) : null}
         </section>
     );
 };
