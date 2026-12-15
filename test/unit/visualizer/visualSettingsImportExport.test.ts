@@ -411,6 +411,19 @@ describe('Visual Settings Import and Export', () => {
         expect(decoded.temperaTuning).toEqual(carried);
     });
 
+    it('round-trips the canvas DPR cap through the minified cdc field and normalizes bad values on import', () => {
+        // 可视化画布的 DPR 封顶走短码 cdc；导出再导入必须原样带回来。
+        expect(decompressConfig(compressConfig({ canvasDprCap: 1.25 })).canvasDprCap).toBe(1.25);
+        expect(decompressConfig(compressConfig({ canvasDprCap: 2 })).canvasDprCap).toBe(2);
+        expect(decompressConfig(compressConfig({ canvasDprCap: 'auto' })).canvasDprCap).toBe('auto');
+
+        // 手改过的包：数值必须是正数，否则归一化成 auto，而不是把 NaN/0 带进渲染。
+        // 短码才会被识别成 minified；裸 JSON 的 cdc 不在 isMinified 的探测字段里（产品现状，另记）。
+        for (const bad of [0, -1, 'wat', null]) {
+            expect(decompressConfig(compressConfig({ canvasDprCap: bad as never })).canvasDprCap).toBe('auto');
+        }
+    });
+
     it('gracefully throws error on invalid configuration input strings', () => {
         expect(() => decompressConfig('invalid string')).toThrow();
         expect(() => decompressConfig('folia-theme://invalidbase64@@')).toThrow();

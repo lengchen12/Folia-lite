@@ -8,7 +8,7 @@ import path from 'path';
 // debugHost.cjs is left to the app - it is IPC registration and timers, and mocking Electron to
 // watch a setInterval fire proves nothing the code does not already say.
 
-const { createMemoryMonitor } = require('../../../electron/debug/memoryMonitor.cjs');
+const { createMemoryMonitor, readProcess } = require('../../../electron/debug/memoryMonitor.cjs');
 const { createDebugLogWriter } = require('../../../electron/debug/debugLogWriter.cjs');
 const { consoleText, createDebugHost, createPanelFeed, migrateMemoryLogEnabled, readFdCounts } = require('../../../electron/debug/debugHost.cjs');
 
@@ -106,6 +106,16 @@ describe('the memory monitor', () => {
         // climbing heap means leaked JS objects, a flat one under a climbing working set means
         // native memory.
         expect(sample.rendererHeapUsedMB).toBe(140);
+    });
+
+    it('names a process by its service or name, so two utility processes are told apart', () => {
+        // Chromium reports several rows as just "Utility"; only serviceName/name says which one is
+        // which (audio, network, ...). The label is what makes a memory log attributable.
+        expect(readProcess({ pid: 7, type: 'Utility', serviceName: 'audio.mojom.AudioService', cpu: {}, memory: {} }).type).toBe('Utility/audio.mojom.AudioService');
+        expect(readProcess({ pid: 8, type: 'GPU', name: 'GPU', cpu: {}, memory: {} }).type).toBe('GPU/GPU');
+        expect(readProcess({ pid: 9, type: 'Browser', cpu: {}, memory: {} }).type).toBe('Browser');
+        // serviceName wins over name when both exist.
+        expect(readProcess({ pid: 7, type: 'Utility', serviceName: 'audio', name: 'Audio', cpu: {}, memory: {} }).type).toBe('Utility/audio');
     });
 
     it('still has a private figure to plot where no whole-app total can exist', () => {

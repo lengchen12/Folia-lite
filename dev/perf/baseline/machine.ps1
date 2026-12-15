@@ -1,8 +1,8 @@
 ﻿param()
 
-# skills/perf-baseline/machine.ps1
+# dev/perf/baseline/machine.ps1
 # 性能基线预检要的机器信息，一次打印成一个 JSON 对象。
-# 由 skills/perf-baseline/preflight.mjs 调用，不要直接跑。
+# 由 dev/perf/baseline/preflight.mjs 调用，不要直接跑。
 #
 # 这里只回答 Windows 自己知道、而 dev/perf/app 的 _setup.json 不记的那些：系统版本、显卡与驱动、
 # 每块显卡当前的分辨率与刷新率、内存条、电源与电源方案、磁盘余量、当前负载、进程清单。

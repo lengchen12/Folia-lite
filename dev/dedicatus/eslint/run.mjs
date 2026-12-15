@@ -14,7 +14,7 @@ import { showAt } from '../git.mjs';
 
 const RUNTIME = 'dev/dedicatus/lint';
 
-/** 要检查的目录和文件。显式列出而不是扫 `.`：主检出里 .claude/worktrees 下还嵌着别的工作树。 */
+/** 要检查的目录和文件。显式列出而不是扫 `.`：主检出里可能还嵌着别的工作树。 */
 export const LINT_TARGETS = [
     'src', 'test', 'dev', 'electron', 'shared', 'packaging', 'build', 'public', 'tools',
     '*.ts', '*.js', '*.mjs',

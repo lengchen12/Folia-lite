@@ -48,7 +48,7 @@ const RUNTIME_ROOTS = ['src', 'electron', 'shared'];
 const OTHER_ROOTS = { tests: ['test'], dev: ['dev/probes'] };
 const SKIP_DIRS = new Set([
     'node_modules', '.git', '.runtime', 'dist', 'release', 'test-results', 'playwright-report',
-    'claude-notes', 'locales', '.build',
+    'results', 'locales', '.build',
 ]);
 const SKIP_FILES = new Set(['virtualModules.d.ts', 'vite-env.d.ts']);
 

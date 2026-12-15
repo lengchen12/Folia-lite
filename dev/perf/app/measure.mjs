@@ -104,7 +104,38 @@ const homePicturesOf = (template) => {
     return fs.existsSync(file) ? (JSON.parse(fs.readFileSync(file, 'utf8')).homePictures ?? 0) : 0;
 };
 
-export const openSession = async ({ profile, template, name, viewport }) => {
+/**
+ * Writes settings into the isolated profile's localStorage and reloads, so that the stores read them
+ * at start as they would after a restart. The page stays the same launch and profile; only a reload
+ * happens, before anything is measured or timed.
+ */
+const applyLocalStorage = async (page, settings) => {
+    const written = await page.evaluate(`(() => {
+        const settings = ${JSON.stringify(settings)};
+        for (const key of Object.keys(settings)) {
+            window.localStorage.setItem(key, String(settings[key]));
+        }
+        return Object.keys(settings);
+    })()`);
+    await page.send('Page.reload', { ignoreCache: false });
+    const deadline = Date.now() + 120_000;
+    for (;;) {
+        try {
+            if (await page.evaluate('typeof window.__perfApp === "object" && !!window.__perfApp')) {
+                break;
+            }
+        } catch {
+            // The old document is gone; the new one is still loading.
+        }
+        if (Date.now() > deadline) {
+            throw new Error('[perf] the app did not come back after setting localStorage');
+        }
+        await sleep(200);
+    }
+    return written;
+};
+
+export const openSession = async ({ profile, template, name, viewport, settings = null }) => {
     const profileDir = copyProfile(template, name);
     const homePictures = homePicturesOf(template);
     const running = await launchApp({ profileDir, affinityMask: profile.affinityMask, homePictures, ...viewport });
@@ -148,6 +179,12 @@ export const openSession = async ({ profile, template, name, viewport }) => {
         session.page = await attachPage(running);
         session.startup = await waitUsable(session.page, homePictures);
         await session.page.enable();
+        if (settings && Object.keys(settings).length > 0) {
+            const written = await applyLocalStorage(session.page, settings);
+            session.startup = await waitUsable(session.page, homePictures);
+            await session.page.enable();
+            session.settings = Object.fromEntries(written.map(key => [key, String(settings[key])]));
+        }
         session.checkAffinity();
         session.idleFrameRate = pacedRate(await ask(session.page, 'frameGaps', 1500));
         if (profile.screenRefreshRate && session.idleFrameRate < profile.screenRefreshRate * SCREEN_RATE_SHARE) {
@@ -489,7 +526,7 @@ const albumNameOf = (library) => library.songs.albums[0].album;
  * Home, however many presses of Escape that takes: on the player page the first one may close a panel or the
  * search instead of leaving the page, and a press given while the page is still moving is swallowed.
  */
-const toHome = async (page) => {
+export const toHome = async (page) => {
     for (let press = 0; press < 6; press += 1) {
         if (await atHome(page)) {
             return;
@@ -510,7 +547,7 @@ const toHome = async (page) => {
     await waitForHome(page);
 };
 
-const openAlbumPage = async (page, library) => {
+export const openAlbumPage = async (page, library) => {
     let lastError = null;
     for (let attempt = 0; attempt < 3; attempt += 1) {
         await toHome(page);
@@ -691,7 +728,7 @@ const STILL_MS = 200;
 // its cards, not its pictures.
 const CARDS = { kind: 'present', selector: '.bravais-tile', after: 'first' };
 
-const SWITCHES = [
+export const SWITCHES = [
     { id: 'homeToCollection', label: 'Home to a folder\'s page (click its card on the wall)', input: 'click', at: 'wallFolder',
         first: { kind: 'present', ...AT.collectionSurface }, content: CARDS, track: AT.collectionSurface },
     { id: 'collectionToHome', label: 'folder\'s page back to Home (click Home on the seam)', input: 'click', at: AT.seamHome, leaving: true,
@@ -720,7 +757,7 @@ const SWITCHES = [
     // and `test/component/wallToolsIsland.spec.ts`, which drive it through the product's own actions.
 ];
 
-const measureSwitch = async (session, library, entry) => {
+export const measureSwitch = async (session, library, entry) => {
     const { page } = session;
     await awayFromSongEnd(page);
     if (entry.prepare === 'album') {
@@ -769,7 +806,7 @@ const measureSwitch = async (session, library, entry) => {
 };
 
 /** Gets the app to the state every round starts from: a song playing, Home in front (the wall, with nothing over it). */
-const readyForSwitches = async (session, library) => {
+export const readyForSwitches = async (session, library) => {
     const { page } = session;
     await openAlbumPage(page, library);
     await clickOn(page, AT.seamPlay);
@@ -818,7 +855,7 @@ export const measurePages = async (session, library, { rounds = 5 } = {}) => {
 };
 
 /** Escape and Home on the seam until the wall is in front with nothing over it. */
-const recoverToHome = async (session) => {
+export const recoverToHome = async (session) => {
     const { page } = session;
     for (let attempt = 0; attempt < 6; attempt += 1) {
         const hash = await ask(page, 'hash');
@@ -840,7 +877,7 @@ const recoverToHome = async (session) => {
 // Memory
 // ---------------------------------------------------------------------------------------------
 
-const memoryOfTree = (tree) => {
+export const memoryOfTree = (tree) => {
     const slots = { renderer: { workingSet: 0, private: 0 }, gpuProcess: { workingSet: 0, private: 0 }, browser: { workingSet: 0, private: 0 }, other: { workingSet: 0, private: 0 }, total: { workingSet: 0, private: 0 } };
     let video = 0;
     let sharedVideo = 0;

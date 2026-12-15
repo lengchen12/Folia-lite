@@ -16,7 +16,7 @@ import { BASELINE_COMMAND, LARGE_VIEWPORT, NOISE_SCENARIOS, OUTSIDE_LOAD, SCENAR
 // page that only says how to take the baseline. A folder without `_run.json`, or with a run in it
 // that did not finish, is said so at the top of the table.
 //
-// The graphics-card classes come from claude-notes/perf/显卡换算.md (figures collected from search
+// The graphics-card classes come from dev/perf/results/显卡换算.md (figures collected from search
 // summaries and marked unverified there): this file only applies that table's lines.
 
 const PROFILE_ORDER = ['laptop', 'old', 'host'];
@@ -176,7 +176,7 @@ export const writeReport = (dataDir, outFile, { heading } = {}) => {
     }
     push('## 怎么跑出这张表', '');
     push(`电脑空着的时候（没有游戏、没有别的测试在跑），在 ${ROOT.replaceAll(path.sep, '/')} 这个文件夹里跑这一条命令：`, '', '```', BASELINE_COMMAND, '```', '');
-    push(`它一次跑完全部 ${plan.all.length} 个画面和三档，大约 ${plan.minutes} 分钟（有窗口被打扰要重放时更久）。开始前它先说要多久；别的程序占着处理器或显卡时它不开始。屏幕关着的话它会把屏幕点亮，一直亮到跑完（窗口的帧率跟着屏幕走，屏幕关着量出来的数不一样）。跑的时候数据先写在 \`claude-notes/perf/data/baseline.partial/\`，全部跑完才改名成 \`baseline/\`（原来的 \`baseline/\` 改名成 \`baseline-replaced-<日期时间>/\`，不会混在一起），再把这张表写进 \`claude-notes/perf/画面底数.md\`。`, '');
+    push(`它一次跑完全部 ${plan.all.length} 个画面和三档，大约 ${plan.minutes} 分钟（有窗口被打扰要重放时更久）。开始前它先说要多久；别的程序占着处理器或显卡时它不开始。屏幕关着的话它会把屏幕点亮，一直亮到跑完（窗口的帧率跟着屏幕走，屏幕关着量出来的数不一样）。跑的时候数据先写在 \`dev/perf/results/data/baseline.partial/\`，全部跑完才改名成 \`baseline/\`（原来的 \`baseline/\` 改名成 \`baseline-replaced-<日期时间>/\`，不会混在一起），再把这张表写进 \`dev/perf/results/画面底数.md\`。`, '');
 
     if (measured.length === 0) {
         push('## 底数还没有跑', '', '这里现在没有数字。跑完上面那条命令，这个文件会被整张表替换。', '');

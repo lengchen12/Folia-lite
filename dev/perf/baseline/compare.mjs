@@ -1,10 +1,10 @@
 #!/usr/bin/env node
-// skills/perf-baseline/compare.mjs
-// 比两次整机基线（claude-notes/perf/data/app-baseline 与 app-baseline-2），逐项算差。
+// dev/perf/baseline/compare.mjs
+// 比两次整机基线（dev/perf/results/data/app-baseline 与 app-baseline-2），逐项算差。
 //
-//   node skills/perf-baseline/compare.mjs <a> <b>            # 两个结果目录
-//   node skills/perf-baseline/compare.mjs <a> <b> --threshold 3
-//   node skills/perf-baseline/compare.mjs <a> <b> --json
+//   node dev/perf/baseline/compare.mjs <a> <b>            # 两个结果目录
+//   node dev/perf/baseline/compare.mjs <a> <b> --threshold 3
+//   node dev/perf/baseline/compare.mjs <a> <b> --json
 //
 // 用来看「机器干净不干净」：两次基线同一项差 <5%，说明噪声够小，这次的数可以当基线用。
 // 差的不是「有没有变化」，而是「变化有没有超出这两个数自己的区间」——每格都带最小～最大，
@@ -14,6 +14,10 @@
 
 import fs from 'node:fs';
 import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+
+const HERE = path.dirname(fileURLToPath(import.meta.url));
+const ROOT = path.resolve(HERE, '..', '..', '..');
 
 const FILES = ['startup.json', 'songs.json', 'pages.json', 'memory.json'];
 
@@ -30,7 +34,7 @@ if (!Number.isFinite(threshold) || threshold <= 0) {
     process.exit(2);
 }
 if (args.length < 2) {
-    console.error('用法：node skills/perf-baseline/compare.mjs <结果目录 A> <结果目录 B> [--threshold 5] [--json]');
+    console.error('用法：node dev/perf/baseline/compare.mjs <结果目录 A> <结果目录 B> [--threshold 5] [--json]');
     process.exit(2);
 }
 
@@ -50,7 +54,7 @@ const resolveFolder = (input) => {    const direct = path.resolve(input);
     if (fs.existsSync(direct)) {
         return direct;
     }
-    return path.resolve('claude-notes/perf/data', input);
+    return path.resolve(ROOT, 'dev', 'perf', 'results', 'data', input);
 };
 
 /**
@@ -169,7 +173,7 @@ const b = loadFolder(resolveFolder(args[1]));
 
 if (a.metrics.size === 0 || b.metrics.size === 0) {
     console.error(`[perf 对照] 读不到结果：${a.metrics.size === 0 ? a.folder : b.folder} 里没有 startup/songs/pages/memory 的 JSON。`);
-    console.error('  结果目录应该是 claude-notes/perf/data/app-baseline 这样的；--baseline 跑完才有。');
+    console.error('  结果目录应该是 dev/perf/results/data/app-baseline 这样的；--baseline 跑完才有。');
     process.exit(2);
 }
 

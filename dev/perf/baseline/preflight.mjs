@@ -1,12 +1,12 @@
 #!/usr/bin/env node
-// skills/perf-baseline/preflight.mjs
+// dev/perf/baseline/preflight.mjs
 // 跑 dev/perf/app/run.mjs --baseline（整机性能基线）之前先跑这个：把机器信息一次问清楚，
 // 再把「现在这台电脑能不能量基线」判断出来。
 //
-//   node skills/perf-baseline/preflight.mjs            # 人看的报告
-//   node skills/perf-baseline/preflight.mjs --json     # 同一份数据，JSON
-//   node skills/perf-baseline/preflight.mjs --out f.json
-//   node skills/perf-baseline/preflight.mjs --no-plan  # 不问 run.mjs --plan（更快）
+//   node dev/perf/baseline/preflight.mjs            # 人看的报告
+//   node dev/perf/baseline/preflight.mjs --json     # 同一份数据，JSON
+//   node dev/perf/baseline/preflight.mjs --out f.json
+//   node dev/perf/baseline/preflight.mjs --no-plan  # 不问 run.mjs --plan（更快）
 //
 // 退出码：0 可以量；2 不可以量（有阻拦项，列在报告里）；1 脚本自己出错。
 // 只有 --strict 时 2 才当失败用；平时 2 只是「先别跑」的意思，与 dev/perf/app 的 exit 2 一致。
@@ -23,7 +23,7 @@ import { spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
-const ROOT = path.resolve(HERE, '..', '..');
+const ROOT = path.resolve(HERE, '..', '..', '..');
 const WIN = process.platform === 'win32';
 const MACHINE_PS1 = path.join(HERE, 'machine.ps1');
 const TOPOLOGY_PS1 = path.join(ROOT, 'dev', 'perf', 'win.ps1');
@@ -34,7 +34,7 @@ const PORTS = [
     { port: 3000, what: 'vite 开发服务器（npm run dev / dev:electron / run-desktop）' },
     { port: 4173, what: 'Playwright 的 webServer（test/ui / test:component）' },
     { port: 5173, what: 'vite 预览' },
-    { port: 9230, what: 'skills/run-desktop 的驱动' },
+    { port: 9230, what: 'dev/run-desktop 的驱动' },
 ];
 
 const args = process.argv.slice(2);
@@ -156,7 +156,7 @@ const main = async () => {
 
     const machineRun = powershell(MACHINE_PS1, []);
     if (machineRun.status !== 0) {
-        fail(`skills/perf-baseline/machine.ps1 失败：${(machineRun.stderr || machineRun.stdout || '').trim().slice(0, 600)}`);
+        fail(`dev/perf/baseline/machine.ps1 失败：${(machineRun.stderr || machineRun.stdout || '').trim().slice(0, 600)}`);
     }
     let machine;
     try {
@@ -393,7 +393,7 @@ const main = async () => {
     const report = { machine: machineInfo, repo, lock, ports: ports.map(entry => entry.port), plan, verdict };
 
     if (args.includes('--out')) {
-        const target = path.resolve(ROOT, valueOf('out', 'claude-notes/perf/preflight.json'));
+        const target = path.resolve(ROOT, valueOf('out', 'dev/perf/results/preflight.json'));
         fs.mkdirSync(path.dirname(target), { recursive: true });
         fs.writeFileSync(target, `${JSON.stringify(report, null, 2)}\n`, 'utf8');
         notes.push(`已写入 ${path.relative(ROOT, target)}`);
@@ -432,7 +432,7 @@ const main = async () => {
         out.push('下一步：');
         out.push('  1. node dev/perf/app/run.mjs --baseline                      # 约 117 分钟，这期间别动这台电脑');
         out.push('  2. 另找一段时间用 --label app-baseline-2 再跑一次（同样的条件：接电源、空载、同一刷新率）');
-        out.push('  3. node skills/perf-baseline/compare.mjs claude-notes/perf/data/app-baseline claude-notes/perf/data/app-baseline-2');
+        out.push('  3. node dev/perf/baseline/compare.mjs dev/perf/results/data/app-baseline dev/perf/results/data/app-baseline-2');
     } else {
         out.push(`结论：先别量（${blockers.length} 项阻拦，${warnings.length} 条提醒）。关掉上面那些，再跑一次本脚本。`);
     }

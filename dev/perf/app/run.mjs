@@ -1,13 +1,17 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { holdMeasuringLock } from '../lock.mjs';
-import { gitState, keepAwake, log, notesDir, outsideLoad, resolveProfile, sleep, startSampler } from '../rig.mjs';
+import { gitState, keepAwake, log, resultsDir, outsideLoad, resolveProfile, sleep, startSampler } from '../rig.mjs';
 import { SAMPLER_SETTLE_SECONDS } from '../scenarios.mjs';
 import { ask, importFolder, passFirstRun, waitForHome, waitUntil } from './drive.mjs';
 import { FIXTURE_VERSION, writeLibrary } from './fixtures.mjs';
 import { APP_DIST, PROFILES_DIR, attachPage, buildApp, distShape, freshProfile, launchApp, removeFolder } from './launch.mjs';
 import { measureMemory, measurePages, measureRecorderCost, measureSongs, measureStartup, memoryNumbers, openSession, spreadOf, waitUsable } from './measure.mjs';
 import { shortfalls, writeAppReport } from './report.mjs';
+import { checkBudget, formatBudget } from './budget.mjs';
+import { parseArgs, parseSettings } from './args.mjs';
+
+export { parseArgs, parseSettings };
 
 // dev/perf/app/run.mjs
 // Measures the whole app: start-up, a change of song, a switch of page, memory. The app is the
@@ -27,9 +31,14 @@ import { shortfalls, writeAppReport } from './report.mjs';
 //   node dev/perf/app/run.mjs --recorder [--profile old]
 //       What the recorder in the page costs: song changes with its looks of every frame and without.
 //   node dev/perf/app/run.mjs --plan            what --baseline runs and for how long
+//   node dev/perf/app/run.mjs --check [folder]  judge a results folder against docs/plans/perf-budget.md §4
+//       (no folder: the newest finished result under dev/perf/results/data; exit 0 all measured pass,
+//       3 a budget failed or something was not measured, 1 an error)
 //   Common: --no-build (use dist/ and the prepared profiles as they are), --quick (fewer runs),
 //           --cold <n> --warm <n> --launches <n> --rounds <n> --memory-series <n>, --out <folder>,
-//           --dpr <n> (device pixel ratio the window reports; 1 by default, as on a 100% display).
+//           --dpr <n> (device pixel ratio the window reports; 1 by default, as on a 100% display),
+//           --set-setting key=value (repeatable; writes localStorage of the isolated profile and
+//           reloads before measuring; not for the startup area — it needs a tick after launch).
 
 const AREAS = ['startup', 'songs', 'pages', 'memory'];
 const PROFILE_NAMES = ['host', 'laptop', 'old'];
@@ -37,24 +46,6 @@ const PROFILE_NAMES = ['host', 'laptop', 'old'];
 const BURN_MS = 200;
 
 export const BASELINE_COMMAND = 'node dev/perf/app/run.mjs --baseline';
-
-const parseArgs = (argv) => {
-    const args = {};
-    for (let index = 0; index < argv.length; index += 1) {
-        const name = argv[index];
-        if (!name.startsWith('--')) {
-            throw new Error(`unexpected argument "${name}"`);
-        }
-        const key = name.slice(2).replace(/-([a-z])/g, (_, letter) => letter.toUpperCase());
-        if (['baseline', 'trial', 'truth', 'recorder', 'plan', 'noBuild', 'quick', 'allowDisturbed'].includes(key)) {
-            args[key] = true;
-        } else {
-            args[key] = argv[index + 1];
-            index += 1;
-        }
-    }
-    return args;
-};
 
 const writeJson = (file, value) => {
     fs.mkdirSync(path.dirname(file), { recursive: true });
@@ -421,12 +412,12 @@ const guardNotes = (running) => {
 };
 
 /** One launch from a copy of a prepared profile, measured by `work`, written as one file. */
-const runInSession = async (profileName, area, template, work, deviceScale = 1) => {
+const runInSession = async (profileName, area, template, work, deviceScale = 1, settings = null) => {
     const profile = resolveProfile(profileName);
     const startedAt = Date.now();
     let result;
     try {
-        const session = await openSession({ profile, template, name: `run-${profileName}-${area}`, viewport: { deviceScale } });
+        const session = await openSession({ profile, template, name: `run-${profileName}-${area}`, viewport: { deviceScale }, settings });
         result = await holding(session, async () => {
             const measured = await work(session);
             // Looked at again at the end: a process that started meanwhile (the audio service) has to be held too.
@@ -494,7 +485,7 @@ const mergeLaunches = (launches, runsOf, withRuns) => {
 const runSongs = async (out, profileName, library, options) => {
     const launches = [];
     for (let launch = 0; launch < (options.launches ?? 1); launch += 1) {
-        launches.push(await runInSession(profileName, 'songs', TEMPLATE.songs, session => measureSongs(session, library, options), options.deviceScale));
+        launches.push(await runInSession(profileName, 'songs', TEMPLATE.songs, session => measureSongs(session, library, options), options.deviceScale, options.settings));
     }
     const result = mergeLaunches(launches, launch => launch.runs, (first, runs) => ({
         ...first,
@@ -512,7 +503,7 @@ const runSongs = async (out, profileName, library, options) => {
 const runPages = async (out, profileName, library, options) => {
     const launches = [];
     for (let launch = 0; launch < (options.launches ?? 1); launch += 1) {
-        launches.push(await runInSession(profileName, 'pages', TEMPLATE.songs, session => measurePages(session, library, { rounds: options.rounds }), options.deviceScale));
+        launches.push(await runInSession(profileName, 'pages', TEMPLATE.songs, session => measurePages(session, library, { rounds: options.rounds }), options.deviceScale, options.settings));
     }
     const result = mergeLaunches(launches, launch => Object.fromEntries(launch.switches.map(entry => [entry.id, entry.runs])), (first, runs) => ({
         ...first,
@@ -528,7 +519,7 @@ const runPages = async (out, profileName, library, options) => {
 const runMemory = async (out, profileName, library, options) => {
     const series = [];
     for (let run = 0; run < options.memorySeries; run += 1) {
-        const result = await runInSession(profileName, 'memory', TEMPLATE.large, session => measureMemory(session, library, { rounds: options.memoryRounds }), options.deviceScale);
+        const result = await runInSession(profileName, 'memory', TEMPLATE.large, session => measureMemory(session, library, { rounds: options.memoryRounds }), options.deviceScale, options.settings);
         series.push(result);
         log(result.error ? `${profileName} memory series ${run + 1}: FAILED ${result.error}` : `${profileName} memory series ${run + 1}: ${result.points.map(point => point.processes.total.private).join(' -> ')} MB private in all processes; held JS heap per song change ${result.growthPerSongChange.jsHeapHeld} MB, per page round ${result.growthPerPageRound.jsHeapHeld} MB`);
     }
@@ -550,9 +541,9 @@ const runMemory = async (out, profileName, library, options) => {
 };
 
 /** The check of the tool against a known change: the same song changes without and with the main thread held after the input. */
-const runTruth = async (out, profileName, library) => {
-    const plain = await runSongs(out, profileName, library, { short: true, launches: 1, file: 'truth-plain.json' });
-    const held = await runSongs(out, profileName, library, { short: true, launches: 1, burnMs: BURN_MS, file: 'truth-held.json' });
+const runTruth = async (out, profileName, library, options = {}) => {
+    const plain = await runSongs(out, profileName, library, { short: true, launches: 1, file: 'truth-plain.json', deviceScale: options.deviceScale, settings: options.settings });
+    const held = await runSongs(out, profileName, library, { short: true, launches: 1, burnMs: BURN_MS, file: 'truth-held.json', deviceScale: options.deviceScale, settings: options.settings });
     if (plain.error || held.error) {
         throw new Error(`the check against a known change could not be measured: ${plain.error ?? held.error}`);
     }
@@ -575,8 +566,8 @@ const runTruth = async (out, profileName, library) => {
 };
 
 /** What the recorder itself costs a song change: the same changes with its looks of every frame and without (one launch). */
-const runRecorderCost = async (out, profileName, library) => {
-    const result = await runInSession(profileName, 'recorder', TEMPLATE.songs, session => measureRecorderCost(session, library));
+const runRecorderCost = async (out, profileName, library, options = {}) => {
+    const result = await runInSession(profileName, 'recorder', TEMPLATE.songs, session => measureRecorderCost(session, library), options.deviceScale, options.settings);
     writeJson(path.join(out, profileName, 'recorder.json'), result);
     note(`${profileName}/recorder`, result);
     const of = name => `${result.summary?.withLooks[name]?.median} against ${result.summary?.bare[name]?.median} ms`;
@@ -598,8 +589,31 @@ const planMinutes = (options, profiles, areas, truth, recorder) => {
     return Math.ceil((perProfile * profiles.length + (truth ? 120 : 0) + 240) / 60);
 };
 
+/** The newest finished result folder under dev/perf/results/data (one that has a _run.json). */
+const latestResultsFolder = () => {
+    const root = path.join(resultsDir(), 'data');
+    if (!fs.existsSync(root)) {
+        return null;
+    }
+    return fs.readdirSync(root, { withFileTypes: true })
+        .filter(entry => entry.isDirectory() && !entry.name.endsWith('.partial'))
+        .map(entry => path.join(root, entry.name))
+        .filter(dir => fs.existsSync(path.join(dir, '_run.json')))
+        .sort((left, right) => fs.statSync(path.join(right, '_run.json')).mtimeMs - fs.statSync(path.join(left, '_run.json')).mtimeMs)[0] ?? null;
+};
+
 const main = async () => {
     const args = parseArgs(process.argv.slice(2));
+    if ('check' in args) {
+        const folder = args.check && args.check !== true ? path.resolve(String(args.check)) : latestResultsFolder();
+        if (!folder) {
+            console.error(`[perf] no results folder to check under ${path.join(resultsDir(), 'data')}`);
+            return 1;
+        }
+        const result = checkBudget(folder, { profile: String(args.profile ?? 'laptop') });
+        console.log(formatBudget(result));
+        return result.failed || result.missing.length ? 3 : 0;
+    }
     const whole = Boolean(args.baseline || args.trial);
     const quick = Boolean(args.quick);
     const options = {
@@ -610,6 +624,7 @@ const main = async () => {
         // Launches of the song series and of the page series: two, so that a result says how much two launches differ.
         launches: Number(args.launches ?? (quick ? 1 : 2)),
         memoryRounds: Number(args.memoryRounds ?? 20),
+        settings: parseSettings(args.setSetting),
         // The window is always 1920x1080 CSS pixels; this is how many device pixels each of them is worth.
         // 1 is a 100% display, 1.5 the 150% scaling most Windows laptops ship with, and the compositor's
         // raster area grows with the square of it — which is why the same app needs about a third more
@@ -622,6 +637,9 @@ const main = async () => {
     const unknown = areas.filter(area => !AREAS.includes(area));
     if (unknown.length) {
         throw new Error(`no area named ${unknown.join(', ')} (${AREAS.join(', ')})`);
+    }
+    if (Object.keys(options.settings).length && areas.includes('startup') && !args.truth && !args.recorder) {
+        throw new Error('--set-setting is applied by reloading after launch, so it cannot be used with the startup area; run the other areas separately (--only songs,pages,memory)');
     }
     const truth = whole || Boolean(args.truth);
     const recorder = Boolean(args.recorder);
@@ -638,7 +656,7 @@ const main = async () => {
     log(`measuring commit ${identity.commit ?? '(unknown)'}${identity.dirty ? ', with changes that are not committed' : ''}`);
     const trial = !args.baseline;
     const label = args.label ?? (args.baseline ? 'app-baseline' : `app-run-${stamp()}`);
-    const out = path.resolve(args.out ?? path.join(notesDir(), 'data', label));
+    const out = path.resolve(args.out ?? path.join(resultsDir(), 'data', label));
     const working = args.baseline ? `${out}.partial` : out;
 
     // From here to the end the screen is on: the window takes its frame rate from it.
@@ -684,7 +702,7 @@ const main = async () => {
             await runStartup(working, profileName, library, options, watch);
         }
         if (areas.includes('songs')) {
-            await runSongs(working, profileName, library, { launches: options.launches, deviceScale: options.deviceScale });
+            await runSongs(working, profileName, library, { launches: options.launches, deviceScale: options.deviceScale, settings: options.settings });
         }
         if (areas.includes('pages')) {
             await runPages(working, profileName, library, options);
@@ -695,11 +713,11 @@ const main = async () => {
     }
     if (recorder) {
         for (const profileName of profiles) {
-            await runRecorderCost(working, profileName, library);
+            await runRecorderCost(working, profileName, library, options);
         }
     }
     if (truth) {
-        await runTruth(working, args.truth ? profiles[0] : 'laptop', library).catch((error) => {
+        await runTruth(working, args.truth ? profiles[0] : 'laptop', library, options).catch((error) => {
             runRecord.failed.push('truth');
             log(`known change: FAILED ${error.message}`);
         });
@@ -707,7 +725,7 @@ const main = async () => {
     endRun({ finished: true });
 
     // The table first, from the folder the results are in: nothing after this can lose it.
-    const table = args.table ? path.resolve(args.table) : path.join(notesDir(), args.baseline ? '应用底数.md' : `应用试跑-${label}.md`);
+    const table = args.table ? path.resolve(args.table) : path.join(resultsDir(), args.baseline ? '应用底数.md' : `应用试跑-${label}.md`);
     // A table that cannot be written must not turn a finished run into a failed one: the results are on disk.
     try {
         writeAppReport(working, table);

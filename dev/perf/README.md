@@ -29,7 +29,7 @@ before it starts and **does not start while other programs keep the processors o
 card busy** (a game, a test run). **It turns the screen on if it is off and keeps it on until
 it ends**, and it does not start either while the window still does not run at the screen's
 refresh rate (see "The screen has to be on" below). It writes
-`claude-notes/perf/data/baseline/` and `claude-notes/perf/画面底数.md` (in the main checkout,
+`dev/perf/results/data/baseline/` and `dev/perf/results/画面底数.md` (in the main checkout,
 whichever worktree it runs in). With `--allow-disturbed` it runs anyway, marks every result, and
 writes to `data/baseline-disturbed/` and `画面底数-baseline-disturbed.md` instead.
 
@@ -56,7 +56,7 @@ anything (`dev/perf/lock.mjs`: one file in the system's temp folder, the same fo
 A second run says whose run it is waiting for and starts when that one has ended; a lock left by a
 run that was killed is taken over. `shots.mjs compare` and `floor` start no engine and take no lock.
 
-Options: `--label <name>` (the folder under `claude-notes/perf/data/`), `--out <folder>`,
+Options: `--label <name>` (the folder under `dev/perf/results/data/`), `--out <folder>`,
 `--windows <n>` (3), `--check` (empty-page frame rate, GPU reading and the benchmark first),
 `--no-build` (use the page built before; without it every run rebuilds, so the numbers are of the
 code in the working tree), `--allow-disturbed`.
@@ -94,7 +94,7 @@ node dev/perf/shots.mjs list                         what is captured, and under
 To check that a change left the looks alone: capture the changed code into a new folder, then
 
 ```
-node dev/perf/shots.mjs compare claude-notes/perf/shots/before <new folder> --floor claude-notes/perf/shots/floor.json
+node dev/perf/shots.mjs compare dev/perf/results/shots/before <new folder> --floor dev/perf/results/shots/floor.json
 ```
 
 It ends with code 0 when no picture is CHANGED, and with 1 when one is, when a picture is in one
@@ -102,7 +102,7 @@ folder only, or when the folders share none. Without `--floor` there is no verdi
 with 1 when any picture differs at all. It does not compare, and ends with 1, when the floor file
 is not one that `floor` wrote (no `pictures` in it, or not the numbers this version compares by)
 or when the manifest of a folder says that its capture did not get to its end.
-`claude-notes/perf/shots/before/` holds the pictures
+`dev/perf/results/shots/before/` holds the pictures
 of the unchanged code and `floor.json` beside it what those pictures differ by between two
 captures of the same code. Both are of one commit (`before/manifest.json` names it): after a
 change that is meant to alter the looks, take them again.

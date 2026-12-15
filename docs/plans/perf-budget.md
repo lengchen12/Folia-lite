@@ -110,8 +110,8 @@ node dev/perf/app/run.mjs --only startup,songs,pages,memory --profile laptop --l
 ```
 node dev/perf/baseline/preflight.mjs        # 机器指纹 + 现在能不能量；退出码 0 可量，2 先别量
 node dev/perf/app/run.mjs --baseline --label app-baseline-2   # 第二份基线，别覆盖第一份
-node dev/perf/baseline/compare.mjs claude-notes/perf/data/app-baseline claude-notes/perf/data/app-baseline-2
-node dev/perf/baseline/budget.mjs claude-notes/perf/data/app-baseline
+node dev/perf/baseline/compare.mjs dev/perf/results/data/app-baseline dev/perf/results/data/app-baseline-2
+node dev/perf/baseline/budget.mjs dev/perf/results/data/app-baseline
 ```
 
 预检报的是 CPU/内存/显卡/屏幕/刷新率/电源/仓库状态，以及别的程序占了多少处理器与显卡
@@ -123,8 +123,8 @@ node dev/perf/baseline/budget.mjs claude-notes/perf/data/app-baseline
 
 机器是 Core Ultra 9 275HX / 31 GB / RTX 5080 Laptop（核显接 2560×1600 @240 Hz）、接电源、高性能，
 提交 `7c83b7ef5`，壁纸引擎与其它占用都停了，跑前 `preflight.mjs` 退出码 0。结果在
-`claude-notes/perf/data/app-baseline/`，人看的表是 `claude-notes/perf/应用底数.md`，报告是
-`claude-notes/perf/M1-11-报告.md`（`claude-notes/` 不进 git）。
+`dev/perf/results/data/app-baseline/`，人看的表是 `dev/perf/results/应用底数.md`，报告是
+`dev/perf/results/M1-11-报告.md`（`dev/perf/results/` 不进 git）。
 
 laptop 档对着第四节：**4 项超预算**——空闲内存 844 MB（对 ≤600 MB，超 41%）、播放内存 1018 MB
 （对 ≤800 MB，超 27%）、帧时 22.8 ms（对 p95 ≤20 ms，超 14%，这一格是换歌窗口的帧，不是逐样式场景）、
@@ -151,8 +151,8 @@ laptop 档对着第四节：**4 项超预算**——空闲内存 844 MB（对 �
 
 同一台机器、同一份构建（`0a44d54f9`，工作树干净），这次**按真机倍率跑**——`--dpr 1.5`，因为这台机器的
 显示缩放就是 150%。两次干净跑（`app-baseline-3` / `app-baseline-4`，各约 90 分钟，中间隔 30 分钟，
-`failed` / `partial` / `disturbed` 都为空），结果在 `claude-notes/perf/data/app-baseline-3` 与
-`app-baseline-4`，人看的表是 `claude-notes/perf/应用底数.md`。
+`failed` / `partial` / `disturbed` 都为空），结果在 `dev/perf/results/data/app-baseline-3` 与
+`app-baseline-4`，人看的表是 `dev/perf/results/应用底数.md`。
 
 laptop 档对着第四节：**4 项超预算**——空闲内存 1165 MB（对 ≤600 MB，超 94%）、播放内存 2081 MB
 （对 ≤800 MB，超 160%）、帧时 31.3 ms（对 p95 ≤20 ms，超 56%，同样只是换歌窗口的帧，不是逐样式场景）、

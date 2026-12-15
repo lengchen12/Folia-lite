@@ -10,7 +10,7 @@ import {
     log,
     mean,
     median,
-    notesDir,
+    resultsDir,
     openScenario,
     outsideLoad,
     percentile,
@@ -848,14 +848,14 @@ const main = async () => {
     if (args.plan) {
         if (process.platform === 'darwin') {
             // The table is written for Windows' counters (report.mjs); the macOS results are the JSON.
-            log('on macOS there is no 画面底数 table to write: run the baseline and read the JSON under claude-notes/perf/data/');
+            log('on macOS there is no 画面底数 table to write: run the baseline and read the JSON under dev/perf/results/data/');
             return;
         }
-        const table = path.join(notesDir(), '画面底数.md');
-        if (fs.existsSync(path.join(notesDir(), 'data', 'baseline'))) {
+        const table = path.join(resultsDir(), '画面底数.md');
+        if (fs.existsSync(path.join(resultsDir(), 'data', 'baseline'))) {
             log(`a baseline exists already; ${table} left as it is`);
         } else {
-            writeReport(path.join(notesDir(), 'data', 'baseline'), table);
+            writeReport(path.join(resultsDir(), 'data', 'baseline'), table);
             log(`no baseline yet: ${table} now says how to take one`);
         }
         return;
@@ -890,7 +890,7 @@ const main = async () => {
         label = args.label ?? (notReady.length ? 'baseline-disturbed' : 'baseline');
     }
 
-    const out = path.resolve(args.out ?? path.join(notesDir(), 'data', label));
+    const out = path.resolve(args.out ?? path.join(resultsDir(), 'data', label));
     // A baseline is written beside its place and moved there only when all of it is done, so a
     // folder with the baseline's name is always a whole one.
     const working = args.baseline ? `${out}.partial` : out;
@@ -913,7 +913,7 @@ const main = async () => {
                 // macOS numbers stay in the JSON, where no column can read n/a as 0.
                 log(`results in ${placed} (no 画面底数 table on macOS: report.mjs is written for Windows' counters)`);
             } else {
-                const table = path.join(notesDir(), label === 'baseline' ? '画面底数.md' : `画面底数-${label}.md`);
+                const table = path.join(resultsDir(), label === 'baseline' ? '画面底数.md' : `画面底数-${label}.md`);
                 writeReport(placed, table, label === 'baseline' ? {} : { heading: `这一轮的名字是 ${label}，不是底数（底数是不带 --label、电脑空着时跑的那一轮）` });
                 log(`table written to ${table}`);
                 log(`results in ${placed}`);

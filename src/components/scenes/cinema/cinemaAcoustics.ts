@@ -3,7 +3,7 @@ import { BAYS, BLOCKS, BOXES, HALL, PROSCENIUM, ROWS, SCREEN, STAGE, bayZ, boxOu
 
 // src/components/scenes/cinema/cinemaAcoustics.ts
 // The hall as the sound hears it, from the same measurements as the picture (cinemaLayout.ts), so the two
-// rooms cannot drift apart (scene-engine-design.md 4.5). Ported from the prototype that was measured and
+// rooms cannot drift apart. Ported from the prototype that was measured and
 // listened to (proto/scene-sound phonon.cjs buildHall): the room shell, the screen wall and proscenium, the
 // stage, the raked treads, the seat blocks, and what stands out of the shell in the picture (the side boxes,
 // the pilasters, the ceiling beams). Things under about 0.3 m (rails, lamps, sconces) are left out: they are

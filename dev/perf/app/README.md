@@ -19,8 +19,8 @@ node dev/perf/app/run.mjs --baseline
 The whole baseline in one command, about 117 minutes: the four areas under the three profiles, the
 check against a known change, then the table. It builds the app first, says how long it will take,
 turns the screen on and keeps it on, and **does not start while other programs keep the processors
-or the graphics card busy**. It writes `claude-notes/perf/data/app-baseline/` and
-`claude-notes/perf/应用底数.md` (in the main checkout, whichever worktree it runs in). While it runs
+or the graphics card busy**. It writes `dev/perf/results/data/app-baseline/` and
+`dev/perf/results/应用底数.md` (in the main checkout, whichever worktree it runs in). While it runs
 the results are in `app-baseline.partial/`; a baseline that was there before is renamed
 `app-baseline-replaced-<yyyymmdd-hhmm>`. The table is written before the folders are renamed; if
 the table itself cannot be written the run says so, the results stay as they are, and the table
@@ -35,6 +35,8 @@ next `--baseline` moves such a folder aside as `app-baseline.partial-finished-no
 node dev/perf/app/run.mjs --plan                      what --baseline runs, and for how long
 node dev/perf/app/run.mjs --trial --label <name>      the same on a PC that is in use: nothing is refused, results say what disturbed them
 node dev/perf/app/run.mjs --profile laptop --only songs,pages --label after-fix
+node dev/perf/app/run.mjs --profile laptop --only songs,pages --set-setting canvas_dpr_cap=1.5 --label dpr-cap
+node dev/perf/app/run.mjs --check [results folder]    judge a results folder against docs/plans/perf-budget.md §4
 node dev/perf/app/run.mjs --truth --profile laptop    song changes without and with the main thread held 200 ms
 node dev/perf/app/run.mjs --recorder --profile old    what the recorder in the page costs: song changes with its looks and without
 node dev/perf/app/report.mjs <results folder> <table.md>   the table again from a folder of results
@@ -42,7 +44,7 @@ node dev/perf/app/fixtures.mjs                        the music folders again (t
 ```
 
 Options: `--only startup,songs,pages,memory`, `--profile host|laptop|old`, `--label <name>` (the
-folder under `claude-notes/perf/data/`), `--out <folder>`, `--table <file>`, `--no-build` (use
+folder under `dev/perf/results/data/`), `--out <folder>`, `--table <file>`, `--no-build` (use
 `dist/` and the prepared profiles as they are; without it every run builds, so the numbers are of
 the code in the working tree), `--cold <n>` (3), `--warm <n>` (5), `--rounds <n>` (5 rounds of page
 switches), `--launches <n>` (2 launches each of the song series and of the page series), `--memory-series <n>`
@@ -52,6 +54,22 @@ rasters at `dpr` times that, and its memory grows with the square of it — meas
 the same build needs 844 MB idle at 1 and 1210 MB at 1.5. Run a baseline at the `dpr` of the
 machine being described (a 150% Windows laptop is 1.5), and say which in the report: a 1.0 number
 and a 1.5 number are not comparable.
+
+`--set-setting <key>=<value>` may be repeated: the value is written into the isolated profile's
+`localStorage` under that key and the page is reloaded, so the stores read it at start as after a
+restart (the same launch and profile, only a reload). A setting changes the state after start, so it
+is refused together with the `startup` area: run the other areas separately, e.g.
+`--only songs,pages,memory`. The written keys are recorded in `_setup.json` and the result files.
+
+`--check [folder] [--profile laptop]` judges a results folder — the given one, or the newest finished
+folder under `dev/perf/results/data/` — against the laptop budgets in `docs/plans/perf-budget.md`
+§4, printing each item as PASS, FAIL or MISSING (an area or field that is not there; it is not
+counted as a pass). It only judges: the budget numbers stay in the plan and are not edited. It
+exits 0 only when every check passes, 3 when anything fails or is missing (so a folder from
+`--only` ends 3, with the unmeasured items shown as MISSING), and 1 when no folder is found. The checks are the harness's
+budgets (idle memory, playing memory, idle growth after 20 page rounds, cold start, first sound,
+first frame and frame p95 per page switch); budgets the harness cannot measure (separation memory,
+main CPU, import, data dir) are listed as NOT MEASURED, never silently passed.
 
 To compare a change: run the same areas with a new `--label` and read `summary.<name>.median` inthe two JSON files. Every summary holds `min` and `max` beside the median: a difference smaller
 than that range is not a difference. Every folder holds `_run.json` (start, end, commit, whether
@@ -90,6 +108,8 @@ themselves within a few seconds (seen: nothing was left 7 s after the runner was
 | `drive.mjs` | what a person does: clicks, keys, the first run, the import |
 | `measure.mjs` | the four areas |
 | `run.mjs`, `report.mjs` | the runner and the table writer |
+| `args.mjs` | the command-line parser (`--set-setting` pairs and repeated flags) |
+| `budget.mjs` | the budget judge used by `run.mjs --check` |
 
 **What stays on disk.** Everything a run writes is under `dev/perf/.build/app/` of the worktree
 it runs in (not in git), except the build, which goes to the repository's own `dist/` (15 MB, also
@@ -495,3 +515,21 @@ window the eye sees for ~250 ms before the wall is sharp is the wall itself arri
 animation starts at `opacity: 0`), not a cover swapping. So a crossfade on the artwork would have
 nothing to hide, and pre-warming the target step would save no swap.
 
+`probe-memory-attribution.mjs` answers where the GPU process's private memory goes after the first
+page-switch round and in which object it is held. One launch of the real app behind the guard, then
+the eight page switches one at a time, with a snapshot before and after each: every process's
+private bytes and video memory, the page's heap / DOM nodes / listeners, and the compositor's layer
+tree (CDP LayerTree).
+
+```
+node dev/perf/app/probe-memory-attribution.mjs --profile laptop --dpr 1.5 --rounds 2
+node dev/perf/app/probe-memory-attribution.mjs --idle 30 --settle 2 --label mem-attr --out <folder>
+```
+
+Options: `--profile laptop|host|old`, `--dpr <n>` (1.5 by default), `--rounds <n>` (2), `--idle <s>`
+(30 seconds settled before the first round), `--settle <ms>` (2 s after each switch), `--label
+<name>`, `--out <folder>`, `--no-build`. It needs the prepared profile templates: run the app once
+with `node dev/perf/app/run.mjs --baseline` or a trial first so they are made. Exit codes: 0
+finished, 1 probe failed (read the log), 2 another measurement holds the lock, 130 stopped by a
+signal. Output goes to `dev/perf/results/data/<label>/` (`_run.json` + `report.md`), never into
+git.

@@ -8,6 +8,7 @@ import {
     DEFAULT_LYRIC_RENDER_QUALITY,
     LYRIC_RENDER_QUALITY_STORAGE_KEY,
     formatCanvasDprCap,
+    isCanvasDprCap,
     normalizeCanvasDprCap,
     normalizeLyricRenderOverride,
     normalizeLyricRenderQuality,
@@ -57,6 +58,12 @@ describe('lyric render quality', () => {
         // 默认密度本来就过了上限：不再加，但也不压下来。
         expect(resolveLyricPixelRatio(3.5, 2)).toBe(3.5);
         expect(resolveLyricPixelRatio(Number.NaN, 1)).toBe(1);
+        // 非法的 base / cap 当作 1 与不封顶。
+        expect(resolveLyricPixelRatio(0, 2, 1.5)).toBe(2);
+        expect(resolveLyricPixelRatio(-1, 2)).toBe(2);
+        expect(resolveLyricPixelRatio(2, 2, 0)).toBe(3);
+        expect(resolveLyricPixelRatio(2, 2, Number.NaN)).toBe(3);
+        expect(resolveLyricPixelRatio(1.5, 2, -1)).toBe(3);
     });
 
     it('keeps the style default when anti-aliasing is auto', () => {
@@ -68,6 +75,10 @@ describe('lyric render quality', () => {
 
     it('reads the pixel cap, accepting stored numbers and refusing anything else', () => {
         expect(DEFAULT_CANVAS_DPR_CAP).toBe('auto');
+        expect(isCanvasDprCap('auto')).toBe(true);
+        expect(isCanvasDprCap(1.25)).toBe(true);
+        expect(isCanvasDprCap('1.25')).toBe(false);
+        expect(isCanvasDprCap(3)).toBe(false);
         expect(normalizeCanvasDprCap('auto')).toBe('auto');
         expect(normalizeCanvasDprCap(1.5)).toBe(1.5);
         // localStorage 存的是字符串。

@@ -1,4 +1,4 @@
-import { spawn, spawnSync } from 'node:child_process';
+import { execFileSync, spawn, spawnSync } from 'node:child_process';
 import fs from 'node:fs';
 import http from 'node:http';
 import path from 'node:path';
@@ -48,15 +48,21 @@ export const sleep = ms => new Promise(resolve => { setTimeout(resolve, ms); });
 export const log = (...parts) => console.log('[perf]', ...parts);
 
 /**
- * Where results go by default: claude-notes/perf of the checkout this runs in. A worktree under
- * `<checkout>/.claude/worktrees/<name>` writes to that checkout's folder, so the results of every
- * worktree land in one place. (Not the repository's first checkout: git's common folder belongs
- * to another one here.)
+ * Where results go by default: `dev/perf/results` in the checkout that owns the git common folder,
+ * so every worktree's results land in one place (not tracked; see `dev/perf/.gitignore`).
  */
-export const notesDir = () => {
-    const parts = ROOT.split(path.sep);
-    const inWorktree = parts.length > 3 && parts[parts.length - 2] === 'worktrees' && parts[parts.length - 3] === '.claude';
-    return path.join(inWorktree ? parts.slice(0, -3).join(path.sep) : ROOT, 'claude-notes', 'perf');
+export const resultsDir = () => {
+    let root = ROOT;
+    try {
+        const common = execFileSync('git', ['rev-parse', '--git-common-dir'], { cwd: ROOT, encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] }).trim();
+        if (common) {
+            const resolved = path.resolve(ROOT, common);
+            if (path.basename(resolved) === '.git') root = path.dirname(resolved);
+        }
+    } catch {
+        // Not a git checkout: keep this checkout's own folder.
+    }
+    return path.join(root, 'dev', 'perf', 'results');
 };
 
 // ---------------------------------------------------------------------------------------------

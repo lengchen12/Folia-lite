@@ -27,6 +27,7 @@ const BACKGROUND_HOST_STYLE = 'tilt';
 
 /** [id, the name the app shows, how it draws] */
 const STYLES = [
+    ['tune', 'Tune', 'Pixi'],
     ['classic', 'Luminous', 'DOM'],
     ['sonnet', '商籁', 'Pixi'],
     ['tempera', 'Tempera', 'Pixi'],

@@ -56,7 +56,6 @@ const ALLOW = [
     ['electron/main.cjs', 'fetch(', '出网只两处：AI 主题与分词（C-15）、组件页按 modelManifest 的镜像下载用户自备模型（M3-22）；都由主进程发起', 4],
     ['electron/safeNetFetch.cjs', 'fetch(', '主进程出网兜底：http(s) 以外的协议仍交给 Electron 自己的 fetch，代用户访问既有出网面', 2],
     ['electron/safeNetFetch.cjs', 'net.request(', '主进程出网兜底：用 net.request 重建 fetch，状态码越界只让这一次请求失败而不崩主进程', 1],
-    ['electron/netRequestText.cjs', 'net.request(', '主进程出网兜底：用 net.request 读小体积文本，状态码越界只作失败返回', 1],
     ['src/components/obs/ObsBrowserSourceApp.tsx', 'new EventSource(', '连本机回环的 OBS 源', 1],
     ['src/components/visualizer/nebbia/nebbiaStrokes.ts', 'fetch(', '读同源静态资源 nebbia-strokes.json', 1],
     ['src/components/visualizer/tempera/VisualizerTempera.tsx', 'fetch(', '只取 OBS 内联注入的 blob/data 资产', 1],

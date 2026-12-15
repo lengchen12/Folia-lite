@@ -1,10 +1,10 @@
 import type { AcousticMaterial, RoomRequest } from './acousticsTypes';
 
 // src/services/sceneSound/acousticMaterials.ts
-// The built-in acoustic material table (scene-engine-design.md 4.5) and the step that flattens a scene's
+// The built-in acoustic material table and the step that flattens a scene's
 // meshes, each with its own list of material ids, into the one table a RoomRequest carries.
 // Values: absorption at Steam Audio's three bands (about 400 Hz, 2.5 kHz, 15 kHz), scattering, transmission.
-// Sources as in the prototype (proto/scene-sound phonon.cjs; claude-notes/scene-acoustics-materials.md):
+// Sources as in the prototype (proto/scene-sound phonon.cjs):
 // published octave-band absorption, 400 Hz interpolated on a log scale between 250 and 500 Hz, 2.5 kHz
 // between 2 and 4 kHz, 15 kHz taking the 4 kHz value; scattering and transmission from Steam Audio's
 // presets for similar surfaces.

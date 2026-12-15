@@ -1,11 +1,11 @@
 #!/usr/bin/env node
-// skills/perf-baseline/budget.mjs
-// 把一次基线（claude-notes/perf/data/app-baseline）的四个区，对着 docs/plans/perf-budget.md
+// dev/perf/baseline/budget.mjs
+// 把一次基线（dev/perf/results/data/app-baseline）的四个区，对着 docs/plans/perf-budget.md
 // 第四节的预算逐行比一遍。只标注，不改预算——预算由控制会话在基线跑完后统一回调。
 //
-//   node skills/perf-baseline/budget.mjs claude-notes/perf/data/app-baseline
-//   node skills/perf-baseline/budget.mjs claude-notes/perf/data/app-baseline --json
-//   node skills/perf-baseline/budget.mjs claude-notes/perf/data/app-baseline --profile laptop
+//   node dev/perf/baseline/budget.mjs dev/perf/results/data/app-baseline
+//   node dev/perf/baseline/budget.mjs dev/perf/results/data/app-baseline --json
+//   node dev/perf/baseline/budget.mjs dev/perf/results/data/app-baseline --profile laptop
 //
 // 退出码：0 没有超预算的项；1 有；2 读不到输入。
 //
@@ -14,6 +14,10 @@
 
 import fs from 'node:fs';
 import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+
+const HERE = path.dirname(fileURLToPath(import.meta.url));
+const ROOT = path.resolve(HERE, '..', '..', '..');
 
 const FILES = ['startup.json', 'songs.json', 'pages.json', 'memory.json'];
 
@@ -25,11 +29,11 @@ const valueOf = (name, fallback) => {
 
 const input = process.argv.slice(2).find(arg => !arg.startsWith('--') && arg !== valueOf('profile', null));
 if (!input) {
-    console.error('用法：node skills/perf-baseline/budget.mjs <结果目录> [--profile laptop] [--json]');
+    console.error('用法：node dev/perf/baseline/budget.mjs <结果目录> [--profile laptop] [--json]');
     process.exit(2);
 }
 
-const folder = fs.existsSync(path.resolve(input)) ? path.resolve(input) : path.resolve('claude-notes/perf/data', input);
+const folder = fs.existsSync(path.resolve(input)) ? path.resolve(input) : path.resolve(ROOT, 'dev', 'perf', 'results', 'data', input);
 const readJson = file => {
     try {
         const text = fs.readFileSync(file, 'utf8').replace(/^\uFEFF/, '');

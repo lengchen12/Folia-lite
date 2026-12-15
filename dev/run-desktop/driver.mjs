@@ -7,7 +7,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
-// skills/run-desktop/driver.mjs
+// dev/run-desktop/driver.mjs
 // Agent driver for the Folia Electron dev build. `serve` starts Vite (unless one already answers on
 // :3000), launches Electron against an isolated profile through Playwright and accepts commands on
 // 127.0.0.1; every other invocation is a client that sends one command and prints the reply.
@@ -23,8 +23,8 @@ const DEV_ORIGIN = 'http://localhost:3000';
 const LOG_LIMIT = 2000;
 
 const USAGE = `usage:
-  node skills/run-desktop/driver.mjs serve [--keep-profile] [--lang en|zh-CN|in]
-  node skills/run-desktop/driver.mjs <command> [args...]
+  node dev/run-desktop/driver.mjs serve [--keep-profile] [--lang en|zh-CN|in]
+  node dev/run-desktop/driver.mjs <command> [args...]
 
 commands:
   status                      windows, current page, profile dir
@@ -88,7 +88,7 @@ async function runClient(cmd, args) {
         req.end(body);
     }).catch((error) => {
         if (error.code === 'ECONNREFUSED') {
-            console.error(`driver is not running on 127.0.0.1:${PORT}; start it with: node skills/run-desktop/driver.mjs serve`);
+            console.error(`driver is not running on 127.0.0.1:${PORT}; start it with: node dev/run-desktop/driver.mjs serve`);
             process.exit(2);
         }
         throw error;

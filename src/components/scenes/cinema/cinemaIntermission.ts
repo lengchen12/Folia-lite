@@ -1,5 +1,5 @@
 // src/components/scenes/cinema/cinemaIntermission.ts
-// A pause is an intermission (claude-notes/cinema-scene-ideas.md, part two, 2): a few seconds after
+// A pause is an intermission: a few seconds after
 // the music stops the projector's shutter closes, then the house curtains close from both sides, then
 // the house lights come up to about half. Play brings the lights down within about a second and opens
 // the curtains while the music is already playing. A short pause does nothing, so a quick pause and
