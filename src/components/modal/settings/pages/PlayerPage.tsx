@@ -33,6 +33,7 @@ const OTHER: SettingsGroupDef = { id: 'videoLayer',
 
 const O = {
     entryView: option(VIEW, 'playbackEntryViewChoice', 'options.playbackEntryView'),
+    autoFocusOnSongChange: option(VIEW, 'latticeAutoFocusOnSongChange', 'options.latticeAutoFocusOnSongChange'),
     vignette: option(VIEW, 'latticeSettings', 'options.latticeVignette'),
     tint: option(VIEW, 'latticePosterTint', 'options.latticePosterTint'),
     tintCustomColor: option(VIEW, 'latticePosterTintCustomColor', 'options.latticePosterTintCustomColor'),
@@ -73,11 +74,13 @@ const PlayerPage: React.FC = () => {
     })));
     const lattice = useLatticeSettingsStore(useShallow(state => ({
         vignette: state.latticeVignette,
+        autoFocusOnSongChange: state.autoFocusOnSongChange,
         tintEnabled: state.latticePosterTintEnabled,
         tintUseCustomColor: state.latticePosterTintUseCustomColor,
         tintColor: state.latticePosterTintColor,
         tintIntensity: state.latticePosterTintIntensity,
         setVignette: state.handleToggleLatticeVignette,
+        setAutoFocusOnSongChange: state.handleToggleAutoFocusOnSongChange,
         setTintEnabled: state.handleToggleLatticePosterTint,
         setTintUseCustomColor: state.handleToggleLatticePosterTintCustomColor,
         setTintColor: state.handleSetLatticePosterTintColor,
@@ -177,6 +180,9 @@ const PlayerPage: React.FC = () => {
                         ]}
                         onChange={setPlaybackEntryView}
                     />
+                </Row>
+                <Row option={O.autoFocusOnSongChange} note={t('options.latticeAutoFocusOnSongChangeDesc')}>
+                    <Toggle checked={lattice.autoFocusOnSongChange} onChange={lattice.setAutoFocusOnSongChange} />
                 </Row>
                 <Row option={O.vignette} note={t('options.latticeVignetteDesc')}>
                     <Toggle checked={lattice.vignette} onChange={lattice.setVignette} />

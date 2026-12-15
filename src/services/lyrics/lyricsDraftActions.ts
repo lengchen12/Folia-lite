@@ -292,6 +292,24 @@ export const openTranslationDraft = async (
 };
 
 /**
+ * 第 2/3/4 步共用的「写入曲库」：没有草稿就按当前来源建一份（顺带识别一次已有译文），
+ * 再交给 `acceptTranslationDraft` 落进曲库并删掉草稿。按钮文案与第 4 步完全相同。
+ *
+ * 返回 null 表示这首歌已经不在曲库里，或当前来源拿不出歌词、建不出草稿。
+ * 返回 `{ translated: 0 }` 表示没有可写的译文，曲库不会被动。
+ */
+export const writeTranslationToLibrary = async (
+    songId: string,
+    target: BilingualTarget,
+    source: LyricsTranslateSource = 'system',
+): Promise<TranslationDraftResult | null> => {
+    const existing = await getLyricsDraft(songId);
+    const draft = existing ?? await openTranslationDraft(songId, source, target);
+    if (!draft) return null;
+    return acceptTranslationDraft(draft, target);
+};
+
+/**
  * 第 2 步：把这份文本里**已经存在**的译文认出来，写进草稿。
  *
  * 老字幕常见的存法有两种：一行外文 + 紧跟着一行中文（同一首歌两份文字），或者一行里外文在前、

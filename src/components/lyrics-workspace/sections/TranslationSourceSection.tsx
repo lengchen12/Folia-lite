@@ -12,6 +12,7 @@ import {
     restoreAllTranslationRows,
     restoreTranslationRow,
     swapTranslationDraft,
+    writeTranslationToLibrary,
 } from '../../../services/lyrics/lyricsDraftActions';
 import type { LyricsTranslateSource } from '../../../services/lyrics/lyricsDraftActions';
 import { userLanguageOfLocale } from '../../../services/lyrics/lyricsLanguage';
@@ -62,6 +63,7 @@ const TranslationSourceSection: React.FC = () => {
     const [note, setNote] = useState<string | null>(null);
     const [failure, setFailure] = useState<string | null>(null);
     const [restoring, setRestoring] = useState<number | null>(null);
+    const [writing, setWriting] = useState(false);
     const [fromDraft, setFromDraft] = useState(false);
     const lastSongRef = React.useRef<string | null>(null);
     /** 当前歌：换源请求回来时若已经换歌，结果要丢掉。 */
@@ -83,13 +85,11 @@ const TranslationSourceSection: React.FC = () => {
         [target],
     );
 
-    useEffect(() => {
+    const load = useCallback(async (isCancelled: () => boolean = () => false) => {
         // 换源的那一刻由 switchSource 自己负责：它要先把新来源的草稿重导出来。
         // 这个 effect 同时还在跑（source 变了会再触发一次），若在这里按旧草稿 setRows，
         // 结果就是「页签是新的、列表还是旧来源」——2026-12-11 审计 P2-1 的竞态。
-        if (switchingRef.current) return () => undefined;
-        let cancelled = false;
-        const isCancelled = () => cancelled;
+        if (switchingRef.current) return;
         // 换来源会让这个 effect 再跑一次（旧提示不该在这一下被抹掉），所以只在换歌时清提示。
         if (lastSongRef.current !== songId) {
             lastSongRef.current = songId;
@@ -100,94 +100,97 @@ const TranslationSourceSection: React.FC = () => {
             setStatus('missing');
             setRows([]);
             setCard(null);
-            return () => undefined;
+            return;
         }
         setStatus('loading');
-        void (async () => {
-            // 进这一步就把草稿建好、顺手把已有译文识别进去：第 3 步只改草稿，第 4 步只读草稿。
-            // 以前识别只在按钮里跑，人直接跳到第 4 步时草稿里一行译文都没有，写进曲库的自然也只有原文。
-            const [localSong, opened] = await Promise.all([
-                getLocalSong(songId).catch(() => null),
-                openTranslationDraft(songId, source, target).catch(() => null),
-            ]);
-            if (isCancelled()) return;
-            if (localSong) {
-                const meta = localSong.importedMetadata;
-                setCard({
-                    title: localSong.title || meta.title || '',
-                    artist: meta.artistNames.join(' / '),
-                    album: meta.albumName ?? '',
-                });
-            } else {
-                setCard(null);
+        // 进这一步就把草稿建好、顺手把已有译文识别进去：第 3 步只改草稿，第 4 步只读草稿。
+        // 以前识别只在按钮里跑，人直接跳到第 4 步时草稿里一行译文都没有，写进曲库的自然也只有原文。
+        const [localSong, opened] = await Promise.all([
+            getLocalSong(songId).catch(() => null),
+            openTranslationDraft(songId, source, target).catch(() => null),
+        ]);
+        if (isCancelled()) return;
+        if (localSong) {
+            const meta = localSong.importedMetadata;
+            setCard({
+                title: localSong.title || meta.title || '',
+                artist: meta.artistNames.join(' / '),
+                album: meta.albumName ?? '',
+            });
+        } else {
+            setCard(null);
+        }
+        if (opened) {
+            // 草稿记得自己是哪个来源：页签跟着草稿走，不再出现「页签换了、内容还是旧来源」。
+            if (opened.source && opened.source !== source) {
+                setSource(opened.source);
             }
-            if (opened) {
-                // 草稿记得自己是哪个来源：页签跟着草稿走，不再出现「页签换了、内容还是旧来源」。
-                if (opened.source && opened.source !== source) {
-                    setSource(opened.source);
-                }
-                setRows(rowsOfDraft(opened.fia, opened.restored));
-                setFromDraft(true);
-                setStatus('ready');
-                return;
-            }
-            // 没有草稿（这个来源也没有歌词）：只把这份来源摊开给人看，不落盘。
-            const [fia, translation] = await Promise.all([
-                loadLyricsFiaForSource(songId, source).catch(() => null),
-                loadCurrentTranslationLines(songId).catch(() => null),
-            ]);
-            if (isCancelled()) return;
-            if (!fia) {
-                setRows([]);
-                setFromDraft(false);
-                setStatus('missing');
-                return;
-            }
-            const document = parseFoliaLyricDocument(fia);
-            const repairLines: (BilingualRepairLine & { startMs: number })[] = [];
-            if (document && document.lines.length > 0) {
-                document.lines.forEach((line, index) => {
-                    repairLines.push({
-                        index,
-                        text: line.fullText,
-                        translation: (line.translation ?? '').trim(),
-                        startMs: line.startTime,
-                    });
-                });
-            } else {
-                fia.split(/\r?\n/).forEach((text, index) => {
-                    repairLines.push({ index, text, translation: '', startMs: 0 });
-                });
-            }
-            // 数据库来源的译文在独立的翻译槽位；外挂/内嵌的译文如果随行带着就就地取。
-            if (!repairLines.some(line => line.translation)) {
-                const translated = translation ?? [];
-                // 两边的行数对得上才按下标铺（译文里可能有空行占位）；对不上就按「有字的行」顺序铺，
-                // 至少不让一个空行把整份译文顶歪一行。
-                const byIndex = translated.length === repairLines.length;
-                let cursor = 0;
-                repairLines.forEach((line, index) => {
-                    if (!line.text.trim()) return;
-                    const next = byIndex
-                        ? translated[index]
-                        : translated.filter(item => item.trim())[cursor++];
-                    line.translation = typeof next === 'string' ? next.trim() : '';
-                });
-            }
-            setRows(
-                buildBilingualPairs(repairLines, target).map(row => ({
-                    index: row.index,
-                    text: row.text,
-                    translation: row.translation,
-                })),
-            );
-            setFromDraft(false);
+            setRows(rowsOfDraft(opened.fia, opened.restored));
+            setFromDraft(true);
             setStatus('ready');
-        })();
+            return;
+        }
+        // 没有草稿（这个来源也没有歌词）：只把这份来源摊开给人看，不落盘。
+        const [fia, translation] = await Promise.all([
+            loadLyricsFiaForSource(songId, source).catch(() => null),
+            loadCurrentTranslationLines(songId).catch(() => null),
+        ]);
+        if (isCancelled()) return;
+        if (!fia) {
+            setRows([]);
+            setFromDraft(false);
+            setStatus('missing');
+            return;
+        }
+        const document = parseFoliaLyricDocument(fia);
+        const repairLines: (BilingualRepairLine & { startMs: number })[] = [];
+        if (document && document.lines.length > 0) {
+            document.lines.forEach((line, index) => {
+                repairLines.push({
+                    index,
+                    text: line.fullText,
+                    translation: (line.translation ?? '').trim(),
+                    startMs: line.startTime,
+                });
+            });
+        } else {
+            fia.split(/\r?\n/).forEach((text, index) => {
+                repairLines.push({ index, text, translation: '', startMs: 0 });
+            });
+        }
+        // 数据库来源的译文在独立的翻译槽位；外挂/内嵌的译文如果随行带着就就地取。
+        if (!repairLines.some(line => line.translation)) {
+            const translated = translation ?? [];
+            // 两边的行数对得上才按下标铺（译文里可能有空行占位）；对不上就按「有字的行」顺序铺，
+            // 至少不让一个空行把整份译文顶歪一行。
+            const byIndex = translated.length === repairLines.length;
+            let cursor = 0;
+            repairLines.forEach((line, index) => {
+                if (!line.text.trim()) return;
+                const next = byIndex
+                    ? translated[index]
+                    : translated.filter(item => item.trim())[cursor++];
+                line.translation = typeof next === 'string' ? next.trim() : '';
+            });
+        }
+        setRows(
+            buildBilingualPairs(repairLines, target).map(row => ({
+                index: row.index,
+                text: row.text,
+                translation: row.translation,
+            })),
+        );
+        setFromDraft(false);
+        setStatus('ready');
+    }, [rowsOfDraft, songId, source, target]);
+
+    useEffect(() => {
+        let cancelled = false;
+        void load(() => cancelled);
         return () => {
             cancelled = true;
         };
-    }, [rowsOfDraft, songId, source, target]);
+    }, [load]);
 
     // 换来源：草稿已经建好时按新来源重导一份（旧草稿里改过的译文会被覆盖，提示里会说明）。
     // 页签立刻切过去，但列表等重导结果回来再换：先换列表会把旧来源的内容显示在新页签下。
@@ -300,6 +303,26 @@ const TranslationSourceSection: React.FC = () => {
         setNote(t('lyricsTranslation.restoreAllDone'));
     }, [busy, rowsOfDraft, songId, source, t, target]);
 
+    // 写入曲库：与第 4 步同一个动作、同一句文案。写完草稿被删，重新按来源读一次（曲库里已是刚写进去的 .fia）。
+    const writeLibrary = useCallback(async () => {
+        if (!songId || busy || writing) return;
+        setWriting(true);
+        setNote(null);
+        setFailure(null);
+        const result = await writeTranslationToLibrary(songId, target, source).catch(() => null);
+        setWriting(false);
+        if (!result) {
+            setFailure(t('lyricsTranslation.previewWriteFailed'));
+            return;
+        }
+        if (result.translated === 0) {
+            setNote(t('lyricsTranslation.previewWriteNothing'));
+            return;
+        }
+        await load();
+        setNote(t('lyricsTranslation.previewWriteDone', { lines: result.lines, translated: result.translated }));
+    }, [busy, load, songId, source, t, target, writing]);
+
     const translatedCount = useMemo(() => rows.filter(row => row.translation.trim()).length, [rows]);
 
     if (!songId) {
@@ -379,6 +402,15 @@ const TranslationSourceSection: React.FC = () => {
                 >
                     {busy ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Undo2 className="h-3.5 w-3.5" />}
                     {t('lyricsTranslation.restoreAll')}
+                </Btn>
+                <Btn
+                    tone="primary"
+                    onClick={() => void writeLibrary()}
+                    disabled={busy || writing || status !== 'ready'}
+                    testId="translation-source-write-library"
+                >
+                    {writing ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : null}
+                    {writing ? t('lyricsTranslation.previewWriting') : t('lyricsTranslation.previewWriteLibrary')}
                 </Btn>
                 <span className="min-h-[17px] text-[11.5px] leading-[17px] text-[var(--st-t3)]" data-translation-recognize-note="">
                     {failure ?? note ?? ''}

@@ -2,7 +2,7 @@ import React, { useCallback, useEffect, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Loader2 } from 'lucide-react';
 import { useLyricsWorkspaceStore } from '../../../stores/useLyricsWorkspaceStore';
-import { acceptTranslationDraft, loadWorkspaceLyrics, openTranslationDraft } from '../../../services/lyrics/lyricsDraftActions';
+import { loadWorkspaceLyrics, writeTranslationToLibrary } from '../../../services/lyrics/lyricsDraftActions';
 import { buildBilingualPairs, type BilingualPairRow } from '../../../services/lyrics/bilingualRepair';
 import { userLanguageOfLocale } from '../../../services/lyrics/lyricsLanguage';
 import { readDraftLines } from '../../../utils/lyrics/lyricsDraftEdit';
@@ -69,18 +69,9 @@ const TranslationPreviewSection: React.FC = () => {
         setWriting(true);
         setWriteFailed(false);
         try {
-            // 从第 2 步识别过就有草稿；万一直接点进第 4 步，这里按默认来源补建一份再认出译文，
+            // 从第 2 步识别过就有草稿；万一直接点进第 4 步，helper 会按默认来源补建一份再认出译文，
             // 不能让「没有草稿」把「写入曲库」整个挡掉（用户 2026-12-11 第 4 条）。
-            let view = await loadWorkspaceLyrics(songId);
-            if (!view?.draft) {
-                const created = await openTranslationDraft(songId, 'system', target);
-                view = created ? await loadWorkspaceLyrics(songId) : view;
-            }
-            if (!view?.draft) {
-                setWriteFailed(true);
-                return;
-            }
-            const result = await acceptTranslationDraft(view.draft, target);
+            const result = await writeTranslationToLibrary(songId, target, 'system');
             if (!result) {
                 setWriteFailed(true);
                 return;

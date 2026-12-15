@@ -28,7 +28,8 @@ import { IGNORE_RULES, O } from './options';
 // after "read from disk again", and only the newest read is used, so an outside change wins over a
 // half-read one. Saving asks first when the text would take songs out, and a write that fails says
 // why here instead of claiming success. Removing a rule only puts the text back (and saves it); no
-// scan is started from this card.
+// scan is started from this card. Edits not saved yet are not dropped for another folder, a reload
+// or closing the editor without asking first.
 
 const REASON_KEY: Record<IgnoreFileFailure, string> = {
     permission: 'options.ignoreRulesReasonPermission',
@@ -58,6 +59,8 @@ export const IgnoreRulesGroup: React.FC = () => {
     const [listFailure, setListFailure] = useState<IgnoreFileFailure | null>(null);
     const [editing, setEditing] = useState<string | null>(null);
     const [text, setText] = useState('');
+    // The text as read (or as last saved): the editor has changes of its own while `text` differs.
+    const [originalText, setOriginalText] = useState('');
     const [reading, setReading] = useState(false);
     const [readFailure, setReadFailure] = useState<IgnoreFileFailure | null>(null);
     const [songs, setSongs] = useState<readonly IgnoreSongSnapshot[]>([]);
@@ -65,21 +68,30 @@ export const IgnoreRulesGroup: React.FC = () => {
     const [saveFailure, setSaveFailure] = useState<IgnoreFileFailure | null>(null);
     const [saved, setSaved] = useState(false);
     const [pending, setPending] = useState<PendingWrite | null>(null);
+    /** What to do once the user agrees to drop the editor's unsaved changes. */
+    const [discardThen, setDiscardThen] = useState<(() => void) | null>(null);
     // Reads can finish out of order; only the newest one may write the editor.
     const readToken = useRef(0);
+    // Listings can finish out of order too; only the newest one may write the folder rows.
+    const listToken = useRef(0);
 
     const root = editing ? roots.find(entry => entry.rootFolderName === editing) ?? null : null;
     const reasonText = useCallback((failure: IgnoreFileFailure) => t(REASON_KEY[failure]), [t]);
 
     const refresh = useCallback(async () => {
+        const token = listToken.current + 1;
+        listToken.current = token;
         setLoading(true);
         try {
-            setRoots(await listIgnoreRoots());
+            const next = await listIgnoreRoots();
+            if (listToken.current !== token) return;
+            setRoots(next);
             setListFailure(null);
         } catch (error) {
+            if (listToken.current !== token) return;
             setListFailure(error instanceof IgnoreFileError ? error.code : 'unknown');
         } finally {
-            setLoading(false);
+            if (listToken.current === token) setLoading(false);
         }
     }, []);
 
@@ -98,11 +110,13 @@ export const IgnoreRulesGroup: React.FC = () => {
         setSaveFailure(null);
         setSaved(false);
         setText('');
+        setOriginalText('');
         setSongs([]);
         try {
             const [content, snapshot] = await Promise.all([readIgnoreFile(rootFolderName), loadIgnoreSongSnapshot()]);
             if (readToken.current !== token) return;
             setText(content.text);
+            setOriginalText(content.text);
             setSongs(snapshot);
         } catch (error) {
             if (readToken.current !== token) return;
@@ -116,11 +130,19 @@ export const IgnoreRulesGroup: React.FC = () => {
         readToken.current += 1;
         setEditing(null);
         setText('');
+        setOriginalText('');
         setReadFailure(null);
         setSaveFailure(null);
         setSaved(false);
         setPending(null);
     }, []);
+
+    const hasUnsavedChanges = editing !== null && !reading && text !== originalText;
+    /** Runs `action` at once, or after asking when the open editor has changes not saved yet. */
+    const afterUnsavedChanges = (action: () => void) => {
+        if (hasUnsavedChanges) setDiscardThen(() => action);
+        else action();
+    };
 
     const preview: IgnorePreview | null = useMemo(
         () => (root ? planIgnorePreview(text, songs, root.rootFolderName) : null),
@@ -136,6 +158,7 @@ export const IgnoreRulesGroup: React.FC = () => {
         try {
             await writeIgnoreFile(editing, nextText);
             if (readToken.current !== token) return;
+            setOriginalText(nextText);
             setSaved(true);
             void refresh();
         } catch (error) {
@@ -204,7 +227,7 @@ export const IgnoreRulesGroup: React.FC = () => {
                                     : t('options.ignoreRulesNoFile')}
                         </Status>
                         <Button
-                            onClick={() => void openEditor(entry.rootFolderName)}
+                            onClick={() => afterUnsavedChanges(() => void openEditor(entry.rootFolderName))}
                             disabled={saving}
                         >
                             {entry.exists ? t('options.ignoreRulesEdit') : t('options.ignoreRulesCreate')}
@@ -285,14 +308,14 @@ export const IgnoreRulesGroup: React.FC = () => {
                                         </Button>
                                         <Button
                                             variant="quiet"
-                                            onClick={() => {
+                                            onClick={() => afterUnsavedChanges(() => {
                                                 if (root) void openEditor(root.rootFolderName);
-                                            }}
+                                            })}
                                             disabled={reading || saving}
                                         >
                                             {t('options.ignoreRulesReload')}
                                         </Button>
-                                        <Button variant="quiet" onClick={closeEditor} disabled={saving}>
+                                        <Button variant="quiet" onClick={() => afterUnsavedChanges(closeEditor)} disabled={saving}>
                                             {t('options.ignoreRulesCancel')}
                                         </Button>
                                     </div>
@@ -320,6 +343,20 @@ export const IgnoreRulesGroup: React.FC = () => {
                     if (write) void commit(write.text);
                 }}
                 onClose={() => setPending(null)}
+            />
+            <ConfirmDialog
+                isOpen={discardThen !== null}
+                isDaylight={isDaylight}
+                title={t('options.ignoreRulesDiscardTitle')}
+                description={t('options.ignoreRulesDiscardBody')}
+                confirmText={t('options.ignoreRulesDiscardAction')}
+                confirmVariant="danger"
+                onConfirm={() => {
+                    const action = discardThen;
+                    setDiscardThen(null);
+                    action?.();
+                }}
+                onClose={() => setDiscardThen(null)}
             />
         </Group>
     );

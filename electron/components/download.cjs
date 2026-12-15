@@ -21,7 +21,7 @@ const execFileAsync = promisify(execFile);
 
 const downloadToFile = async ({ url, target, fetchImpl, onProgress, signal }) => {
     const response = await fetchImpl(url, { signal, redirect: 'follow' });
-    if (!response.ok) throw new Error(`HTTP ${response.status} ${response.statusText ?? ''}`.trim());
+    if (response.status < 200 || response.status >= 300) throw new Error(`HTTP ${response.status} ${response.statusText ?? ''}`.trim());
     const total = Number(response.headers?.get?.('content-length')) || 0;
     const body = response.body;
     if (!body) throw new Error('the response had no body');

@@ -13,6 +13,14 @@ import { execSync } from 'child_process';
 import fs from 'fs';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
+const claudeFolder = path.join(__dirname, '.claude');
+
+// The watcher hands its ignore functions native paths, with either separator; path.relative
+// compares them case-insensitively on Windows.
+function isInClaudeFolder(file: string): boolean {
+  const relative = path.relative(claudeFolder, path.resolve(__dirname, file));
+  return !path.isAbsolute(relative) && relative !== '..' && !relative.startsWith(`..${path.sep}`);
+}
 
 const LYRIC_PROXY_CORS_HEADERS: Record<string, string> = {
   'Access-Control-Allow-Origin': '*',
@@ -241,6 +249,9 @@ export default function viteConfig(_config: ConfigEnv): UserConfig {
         // .claude holds the git worktrees of parallel sessions, each a full checkout of the repo:
         // watched, they cost one handle per file (hundreds of thousands on Windows), and setting
         // those up starves the dev server for minutes before it answers the first page.
+        // Only the .claude folder next to this config is left out: a session's dev server runs from
+        // its own worktree under <repo>/.claude/worktrees/, so a glob such as **/.claude/** matches
+        // every file it serves and hot reload never fires. The other worktrees are not under its root.
         // *.tmpdir is the scratch directory an editor makes beside a file while replacing it: the
         // rename lands mid-watch, and a watcher holding the old path dies with EBUSY, which takes
         // the whole dev server, and the window it feeds, down with it. electron/ is read by the
@@ -257,7 +268,7 @@ export default function viteConfig(_config: ConfigEnv): UserConfig {
         ignored: [
           '**/release/**',
           '**/models/**',
-          '**/.claude/**',
+          isInClaudeFolder,
           '**/*.tmpdir/**',
           '**/electron/**',
           '**/data/**',

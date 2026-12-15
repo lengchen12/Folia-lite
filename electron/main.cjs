@@ -86,6 +86,11 @@ const { pruneChromiumCache } = require('./cacheHousekeeping.cjs');
 const { startDiskUsageSampler } = require('./diskUsage.cjs');
 const { createAnalysisHost } = require('./analysis/host.cjs');
 const { createComponentsHost } = require('./components/host.cjs');
+const { bindSafeNetFetch } = require('./safeNetFetch.cjs');
+
+// Electron 的 net.fetch 在状态码不在 200–599 时会在 response 监听里抛 RangeError，成为
+// uncaughtException。这里改走 safeNetFetch：同样的行为，越界状态码只是这一次 fetch 失败。
+const safeNetFetch = bindSafeNetFetch(electronNet);
 const { createSpectrumHost } = require('./spectrum/host.cjs');
 const { createAcousticsHost } = require('./acoustics/host.cjs');
 const { steamAudioLibraryPath } = require('./acoustics/phonon.cjs');
@@ -2625,7 +2630,7 @@ const componentsHost = createComponentsHost({
   resourcesPath: app.isPackaged ? process.resourcesPath : path.join(__dirname, '..'),
   // 组件页的「下载」按钮：地址只来自 shared/modelManifest.json 的镜像清单，走 Electron 的 net.fetch
   // （与 AI 助手同一个出网实现）。白名单理由见 tools/check-offline.mjs 与 AGENTS.md 约束一。
-  fetchImpl: (url, options) => electronNet.fetch(url, options),
+  fetchImpl: safeNetFetch,
 });
 
 createAnalysisHost({
@@ -3781,7 +3786,7 @@ async function fetchWithOptionalSystemProxy(url, options, useSystemProxy) {
   const ses = await ensureSystemProxySession();
   const proxy = await ses.resolveProxy(typeof url === 'string' ? url : url.url);
   console.log('[AI Proxy] resolved proxy for request:', proxy);
-  return ses.fetch(url, options);
+  return bindSafeNetFetch(electronNet, ses)(url, options);
 }
 
 // External links are restricted to http(s) before reaching shell.openExternal: any other scheme

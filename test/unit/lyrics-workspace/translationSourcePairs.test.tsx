@@ -23,6 +23,7 @@ const { state, actions } = vi.hoisted(() => ({
         restore: vi.fn(),
         swap: vi.fn(),
         restoreAll: vi.fn(),
+        writeLibrary: vi.fn(),
         getLocalSong: vi.fn(),
     },
 }));
@@ -60,6 +61,7 @@ vi.mock('@/services/lyrics/lyricsDraftActions', () => ({
     restoreTranslationRow: actions.restore,
     swapTranslationDraft: actions.swap,
     restoreAllTranslationRows: actions.restoreAll,
+    writeTranslationToLibrary: actions.writeLibrary,
 }));
 
 // 草稿正文是 .fia（folia-lyricdata JSON），不是 LRC：这里造一份最小的合法文档。
@@ -122,6 +124,7 @@ beforeEach(() => {
         fia: fiaOf(['She got a body like an hourglass她的身体凹凸有致又怎样', '她真的什么都好', 'Every night in my dreams']),
         restored: ['She got a body like an hourglass她的身体凹凸有致又怎样'],
     });
+    actions.writeLibrary.mockReset().mockResolvedValue({ lines: 3, translated: 1 });
 });
 
 afterEach(async () => {
@@ -191,5 +194,24 @@ describe('翻译第二步：一行一对', () => {
             restoreAll?.click();
         });
         expect(actions.restoreAll).toHaveBeenCalledWith('song-1', 'zh', 'system');
+    });
+
+    it('第二步也有「写入曲库」，写完后按来源重读一遍', async () => {
+        await mount();
+        const write = container?.querySelector('[data-lyrics-workspace-button="translation-source-write-library"]') as HTMLButtonElement | null;
+        expect(write).not.toBeNull();
+        expect(write?.textContent).toContain('lyricsTranslation.previewWriteLibrary');
+        await act(async () => {
+            write?.click();
+        });
+        await act(async () => {
+            await Promise.resolve();
+            await Promise.resolve();
+            await Promise.resolve();
+        });
+        expect(actions.writeLibrary).toHaveBeenCalledWith('song-1', 'zh', 'system');
+        // 写库后草稿已删：再读一次（openDraft 会被重新调用），提示用第 4 步同一句完成文案。
+        expect(actions.openDraft).toHaveBeenCalledTimes(2);
+        expect(container?.textContent).toContain('lyricsTranslation.previewWriteDone');
     });
 });

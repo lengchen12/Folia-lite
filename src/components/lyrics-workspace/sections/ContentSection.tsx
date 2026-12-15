@@ -1,11 +1,11 @@
-import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Check, Languages, Loader2, Trash2 } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 import { usePlaybackStore } from '../../../stores/usePlaybackStore';
 import { useLyricsWorkspaceStore } from '../../../stores/useLyricsWorkspaceStore';
 import { isLocalPlaybackSong } from '../../../utils/appPlaybackGuards';
-import { openTranslationDraft } from '../../../services/lyrics/lyricsDraftActions';
-import { deleteLyricsDraft, saveLyricsDraft } from '../../../services/lyrics/lyricsDraft';
+import { openTranslationDraft, writeTranslationToLibrary } from '../../../services/lyrics/lyricsDraftActions';
+import { deleteLyricsDraft, getLyricsDraft, saveLyricsDraft } from '../../../services/lyrics/lyricsDraft';
 import {
     translateDraftLines,
     type LyricAnnotateFailure,
@@ -103,9 +103,12 @@ const ContentSection: React.FC = () => {
     const [rows, setRows] = useState<EditableDraftLine[]>([]);
     const [selected, setSelected] = useState<ReadonlySet<number>>(new Set());
     const [busy, setBusy] = useState<'translate' | null>(null);
+    const [writing, setWriting] = useState(false);
     const [note, setNote] = useState<string | null>(null);
     const [failure, setFailure] = useState<string | null>(null);
     const [reading, setReading] = useState(true);
+    /** 失焦触发的最近一次译文保存：点「暂存草稿」/「写入曲库」前先等它落盘，免得拿旧草稿覆盖。 */
+    const pendingSave = useRef<Promise<void> | null>(null);
 
     const adopt = useCallback((next: LyricsDraft | null) => {
         setDraft(next);
@@ -190,42 +193,47 @@ const ContentSection: React.FC = () => {
 
     // Editing an annotation writes it straight back into the draft: a machine translation the user
     // has fixed up is worth keeping even if they close the panel before saving it to the library.
-    const editAnnotation = async (index: number, value: string) => {
+    const editAnnotation = (index: number, value: string): void => {
         if (!draft) return;
         const layer = { translations: new Map([[index, value]]) };
         const fia = writeLineAnnotations(draft.fia, layer);
         if (!fia) return;
-        const saved = await saveLyricsDraft({
-            songId: draft.songId,
-            kind: draft.kind,
-            fia,
-            lines: readDraftLines(fia).length,
-            chars: draft.chars,
-            refined: draft.refined,
-            params: draft.params,
-            source: draft.source,
-            restored: draft.restored,
-        });
-        if (!saved) {
-            setFailure(t('lyricsWorkspace.translateWriteFailed'));
-            return;
-        }
-        adopt(saved);
+        const task = (async () => {
+            const saved = await saveLyricsDraft({
+                songId: draft.songId,
+                kind: draft.kind,
+                fia,
+                lines: readDraftLines(fia).length,
+                chars: draft.chars,
+                refined: draft.refined,
+                params: draft.params,
+                source: draft.source,
+                restored: draft.restored,
+            });
+            if (!saved) {
+                setFailure(t('lyricsWorkspace.translateWriteFailed'));
+                return;
+            }
+            adopt(saved);
+        })();
+        pendingSave.current = task;
     };
 
-    /** 暂存：把当前草稿原样落盘。写进曲库在第 5 步做。 */
+    /** 暂存：把当前草稿原样落盘。写进曲库在「写入曲库」按钮里做（第 2/3/4 步共用同一动作）。 */
     const stashDraft = async () => {
         if (!draft) return;
+        await pendingSave.current?.catch(() => undefined);
+        const latest = (await getLyricsDraft(draft.songId).catch(() => null)) ?? draft;
         const saved = await saveLyricsDraft({
-            songId: draft.songId,
-            kind: draft.kind,
-            fia: draft.fia,
-            lines: readDraftLines(draft.fia).length,
-            chars: draft.chars,
-            refined: draft.refined,
-            params: draft.params,
-            source: draft.source,
-            restored: draft.restored,
+            songId: latest.songId,
+            kind: latest.kind,
+            fia: latest.fia,
+            lines: readDraftLines(latest.fia).length,
+            chars: latest.chars,
+            refined: latest.refined,
+            params: latest.params,
+            source: latest.source,
+            restored: latest.restored,
         });
         if (!saved) {
             setFailure(t('lyricsWorkspace.translateWriteFailed'));
@@ -233,6 +241,27 @@ const ContentSection: React.FC = () => {
         }
         adopt(saved);
         setNote(t('lyricsWorkspace.translateAccepted'));
+    };
+
+    /** 写入曲库：与第 4 步同一个动作、同一句文案，写完后重新打开草稿（草稿已被删，会在曲库里认出已写入的歌词）。 */
+    const writeLibrary = async () => {
+        if (!draft || writing) return;
+        setWriting(true);
+        setNote(null);
+        setFailure(null);
+        await pendingSave.current?.catch(() => undefined);
+        const result = await writeTranslationToLibrary(draft.songId, bilingualTarget, 'system').catch(() => null);
+        setWriting(false);
+        if (!result) {
+            setFailure(t('lyricsTranslation.previewWriteFailed'));
+            return;
+        }
+        if (result.translated === 0) {
+            setNote(t('lyricsTranslation.previewWriteNothing'));
+            return;
+        }
+        setNote(t('lyricsTranslation.previewWriteDone', { lines: result.lines, translated: result.translated }));
+        await load();
     };
 
     const discardDraft = async () => {
@@ -279,6 +308,12 @@ const ContentSection: React.FC = () => {
                     <Btn tone="primary" onClick={() => void stashDraft()} testId="translate-accept">
                         {t('lyricsWorkspace.translateAccept')}
                     </Btn>
+                    {translationMode ? (
+                        <Btn tone="primary" onClick={() => void writeLibrary()} disabled={busy !== null || writing} testId="translate-write-library">
+                            {writing ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : null}
+                            {writing ? t('lyricsTranslation.previewWriting') : t('lyricsTranslation.previewWriteLibrary')}
+                        </Btn>
+                    ) : null}
                     <Btn tone="plain" onClick={() => void discardDraft()} testId="translate-discard">
                         <Trash2 className="h-3.5 w-3.5" />
                         {t('lyricsWorkspace.translateDiscard')}
@@ -316,7 +351,7 @@ const ContentSection: React.FC = () => {
                                         value={line.translation ?? ''}
                                         rows={1}
                                         testId={`translation-${line.index}`}
-                                        onCommit={(value) => void editAnnotation(line.index, value)}
+                                        onCommit={(value) => editAnnotation(line.index, value)}
                                     />
                                 ) : (
                                     <div className="flex flex-col gap-0.5">

@@ -109,7 +109,7 @@ const createArtistPhotoSearch = ({ fetchImpl, wait = ms => new Promise(resolve =
         const { response } = await fetchChecked(url, {
             headers: { 'User-Agent': WIKIMEDIA_USER_AGENT, Accept: 'application/json' },
         });
-        if (!response.ok) throw new Error(`Wikimedia answered ${response.status}`);
+        if (response.status < 200 || response.status >= 300) throw new Error(`Wikimedia answered ${response.status}`);
         return response.json();
     };
 
@@ -123,7 +123,7 @@ const createArtistPhotoSearch = ({ fetchImpl, wait = ms => new Promise(resolve =
                     'Accept-Language': 'zh-CN,zh;q=0.9,en;q=0.8',
                 },
             });
-            if (response.ok) return response.text();
+            if (response.status >= 200 && response.status < 300) return response.text();
             lastError = new Error(`Search answered ${response.status}`);
             if (response.status !== 429 && response.status !== 503 && response.status !== 502) break;
             if (attempt === delays.length) break;
@@ -375,7 +375,7 @@ const createArtistPhotoSearch = ({ fetchImpl, wait = ms => new Promise(resolve =
                 await (retryAfterMs(response) > 0 ? wait(retryAfterMs(response)) : backoff(DOWNLOAD_RETRY_DELAYS_MS[attempt]));
                 continue;
             }
-            if (!response.ok) throw new Error(`Download failed with ${response.status}`);
+            if (response.status < 200 || response.status >= 300) throw new Error(`Download failed with ${response.status}`);
             const mimeType = String(response.headers.get('content-type') ?? '').toLowerCase();
             if (!mimeType.startsWith('image/')) throw new Error('That URL is not an image');
             const declared = Number(response.headers.get('content-length')) || 0;
