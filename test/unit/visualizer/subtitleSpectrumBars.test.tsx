@@ -134,4 +134,47 @@ describe('SubtitleSpectrumBars', () => {
         expect(canvas).not.toBeNull();
         expect(canvas?.style.visibility).toBe('hidden');
     });
+
+    it('keeps its loop alive when the anchor is missing and appears once the text block mounts', () => {
+        const context = {
+            setTransform: vi.fn(),
+            clearRect: vi.fn(),
+            fillRect: vi.fn(),
+            beginPath: vi.fn(),
+            roundRect: vi.fn(),
+            fill: vi.fn(),
+            arc: vi.fn(),
+            drawImage: vi.fn(),
+            createLinearGradient: vi.fn(() => ({ addColorStop: vi.fn() })),
+            createRadialGradient: vi.fn(() => ({ addColorStop: vi.fn() })),
+            fillStyle: '',
+            globalAlpha: 1,
+        };
+        vi.spyOn(HTMLCanvasElement.prototype, 'getContext').mockReturnValue(context as never);
+        const frames: FrameRequestCallback[] = [];
+        vi.spyOn(window, 'requestAnimationFrame').mockImplementation((callback) => {
+            frames.push(callback);
+            return frames.length;
+        });
+        vi.spyOn(window, 'cancelAnimationFrame').mockImplementation(() => {});
+
+        const anchorRef: { current: HTMLElement | null } = { current: null };
+        const canvas = renderAt('center', { anchorRef: anchorRef as React.RefObject<HTMLElement | null> }) as HTMLCanvasElement;
+        // A song switch cleared the subtitle rows: no anchor when the effect ran, but the loop must
+        // still be running rather than bailing out of the effect for good.
+        expect(canvas.style.visibility).toBe('hidden');
+        expect(frames.length).toBeGreaterThan(0);
+
+        const anchor = document.createElement('div');
+        vi.spyOn(anchor, 'getBoundingClientRect').mockReturnValue({
+            top: 500, left: 100, right: 700, bottom: 560, width: 600, height: 60, x: 100, y: 500, toJSON: () => ({}),
+        } as DOMRect);
+        anchorRef.current = anchor;
+
+        act(() => {
+            frames.splice(0).forEach((frame) => frame(1000));
+        });
+        expect(canvas.style.visibility).toBe('visible');
+        expect(canvas.style.width).toBe('563px');
+    });
 });

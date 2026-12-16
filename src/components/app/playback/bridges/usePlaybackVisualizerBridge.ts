@@ -205,9 +205,15 @@ export function usePlaybackVisualizerBridge({
             else lyricCurrentTime.set(seconds);
         };
         const showLine = (index: number) => {
-            if (backgroundHold || index === currentLineIndexRef.current) return;
+            if (backgroundHold) return;
+            // The store can be reset to -1 behind this loop's back (loadLyricsFor on a song change, or
+            // playSong): comparing only against the ref then swallows the first line when its index
+            // happens to match the previous song's line, leaving the store stuck on -1 with no
+            // subtitle. The store is the source of truth; the ref only avoids a redundant write.
+            const storeIndex = usePlaybackStore.getState().currentLineIndex;
+            if (index === currentLineIndexRef.current && index === storeIndex) return;
             currentLineIndexRef.current = index;
-            setCurrentLineIndex(index);
+            if (index !== storeIndex) setCurrentLineIndex(index);
         };
 
         // Normally the active deck; the outgoing one for as long as a blend holds the picture on

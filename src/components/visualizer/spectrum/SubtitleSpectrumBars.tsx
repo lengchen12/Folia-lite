@@ -492,14 +492,26 @@ const SubtitleSpectrumBars: React.FC<SubtitleSpectrumBarsProps> = ({
         };
 
         window.addEventListener('resize', onResize);
-        if (!syncBox()) {
-            return () => window.removeEventListener('resize', onResize);
-        }
+        // The anchor (the subtitle text block) can be missing when this effect first runs — a song
+        // switch clears the overlay's rows while the new lyrics load or before their first line.
+        // Never bail out on that: the rAF loop keeps polling syncBox for 'center', so the strip
+        // appears as soon as the text block mounts, even if nothing re-runs this effect.
+        syncBox();
 
         if (staticMode) {
-            drawFrame(performance.now(), true);
+            let staticFrame = 0;
+            const drawWhenAnchored = () => {
+                if (disposed) return;
+                if (!syncBox()) {
+                    staticFrame = window.requestAnimationFrame(drawWhenAnchored);
+                    return;
+                }
+                drawFrame(performance.now(), true);
+            };
+            drawWhenAnchored();
             return () => {
                 disposed = true;
+                window.cancelAnimationFrame(staticFrame);
                 gate.dispose();
                 window.removeEventListener('resize', onResize);
             };
