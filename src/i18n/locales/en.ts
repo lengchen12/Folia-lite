@@ -822,6 +822,7 @@ export default {
       "status_missing": "Not found",
       "status_notSet": "Not set",
       "status_invalid": "Wrong files",
+      "status_mismatch": "Version mismatch",
       "note": "{{size}} · {{license}} · {{upstream}}",
       "checked": "{{ready}} of {{total}} ready",
       "item_beat_this_name": "Beat tracker weights",
@@ -835,7 +836,9 @@ export default {
       "item_asr_sensevoice_name": "Dictation model (SenseVoice)",
       "item_asr_sensevoice_desc": "Drafts lyrics for songs that have none; runs on the CPU and stays small.",
       "item_asr_qwen3_name": "Dictation model (Qwen3-ASR)",
-      "item_asr_qwen3_desc": "Cleaner dictation, especially English and pop; needs a lot more memory."
+      "item_asr_qwen3_desc": "Cleaner dictation, especially English and pop; needs a lot more memory.",
+      "item_sherpa_runtime_name": "Speech runtime (sherpa-onnx)",
+      "item_sherpa_runtime_desc": "Word-by-word lyrics alignment and dictation need it; without it both are unavailable. About 22 MB."
   },
   "commandPalette": {
         "menus": {
@@ -5195,6 +5198,7 @@ export default {
     "issue-key-missing": "Missing key metadata",
     "issue-no-cover": "No cover",
     "issue-cover-small": "Cover under 500×500",
+    "issue-album-cover-mismatch": "Inconsistent covers within the same album",
     "issue-artist-unsplit": "Artists not split",
     "issue-duplicate": "Likely duplicate · {{n}} more",
     "issue-artist-variant": "Artist spelled {{n}} ways",

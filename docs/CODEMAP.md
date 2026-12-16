@@ -17,8 +17,8 @@
 | test/dev | 1024+ |
 | library | 256+ |
 | services | 256+ |
+| backend/electron | 128+ |
 | utils | 128+ |
-| backend/electron | 64+ |
 | stores | 64+ |
 | hooks | 32+ |
 | src (其他) | 16+ |
@@ -33,13 +33,13 @@
 
 | 被依赖量级 | 模块 |
 | --- | --- |
-| 512+ | `src/types.ts` |
+| 1024+ | `src/types.ts` |
 | 128+ | `src/components/modal/settings/kit/index.ts` |
+| 128+ | `src/stores/usePlaybackStore.ts` |
 | 64+ | `src/components/command-palette/types.ts` |
 | 64+ | `src/components/visualizer/definition.ts` |
 | 64+ | `src/library/suites/bravais/bravaisLayer.ts` |
 | 64+ | `src/services/db.ts` |
-| 64+ | `src/stores/usePlaybackStore.ts` |
 | 64+ | `src/stores/useStatusMessageStore.ts` |
 | 64+ | `src/types/hifi.ts` |
 | 64+ | `src/utils/appPlaybackGuards.ts` |
@@ -70,6 +70,7 @@
 | 32+ | `src/types/onlineMusic.ts` |
 | 32+ | `src/utils/fontStacks.ts` |
 | 32+ | `src/utils/lyricRenderQuality.ts` |
+| 32+ | `src/utils/lyrics/foliaLyricDocument.ts` |
 | 32+ | `src/utils/lyrics/graphemeTiming.ts` |
 | 32+ | `src/utils/lyrics/parserCore.ts` |
 | 32+ | `src/utils/lyrics/renderHints.ts` |
@@ -106,6 +107,7 @@
 - `dev/probes/sceneHost.probe.tsx`
 - `dev/probes/settingsNavigation.probe.tsx`
 - `dev/probes/subtitleOverlayRows.probe.tsx`
+- `dev/probes/tesseraLyrics.probe.tsx`
 - `dev/probes/themePark.probe.tsx`
 - `dev/probes/trackTitleNavigator.probe.tsx`
 - `dev/probes/visualizerMemory.probe.tsx`
@@ -127,6 +129,7 @@
 
 ### `src/components/visualizer/registry.tsx`
 
+- `src/components/visualizer/bit/entry.tsx`
 - `src/components/visualizer/cadenza/entry.tsx`
 - `src/components/visualizer/cappella/entry.tsx`
 - `src/components/visualizer/claddagh/entry.tsx`
@@ -144,7 +147,9 @@
 - `src/components/visualizer/sonnet/entry.tsx`
 - `src/components/visualizer/still/entry.tsx`
 - `src/components/visualizer/tempera/entry.tsx`
+- `src/components/visualizer/tessera/entry.tsx`
 - `src/components/visualizer/tilt/entry.tsx`
+- `src/components/visualizer/tune/entry.tsx`
 
 ### `src/components/visualizer/tuningRegistry.ts`
 
@@ -153,6 +158,7 @@
 - `src/components/visualizer/backgrounds/nomand/tuning.ts`
 - `src/components/visualizer/backgrounds/sora/tuning.ts`
 - `src/components/visualizer/backgrounds/url/settings.ts`
+- `src/components/visualizer/bit/tuning.ts`
 - `src/components/visualizer/cadenza/tuning.ts`
 - `src/components/visualizer/cappella/tuning.ts`
 - `src/components/visualizer/claddagh/tuning.ts`
@@ -169,7 +175,9 @@
 - `src/components/visualizer/pendolo/tuning.ts`
 - `src/components/visualizer/sonnet/tuning.ts`
 - `src/components/visualizer/tempera/tuning.ts`
+- `src/components/visualizer/tessera/tuning.ts`
 - `src/components/visualizer/tilt/tuning.ts`
+- `src/components/visualizer/tune/tuning.ts`
 
 ### `src/library/registry.ts`
 

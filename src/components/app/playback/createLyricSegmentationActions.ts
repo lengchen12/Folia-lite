@@ -78,10 +78,13 @@ export const createLyricSegmentationActions = ({
             }
             setLyricSegmentationRecord(record.songKey, record);
             await relayoutCurrentLyrics(songKey);
-            setStatusMsg({
-                type: 'success',
-                text: i18n.t(options.auto ? 'lyricSegmentation.autoSaved' : 'lyricSegmentation.saved'),
-            });
+            // The automatic run is silent: a song start must not show a toast for it.
+            if (!options.auto) {
+                setStatusMsg({
+                    type: 'success',
+                    text: i18n.t('lyricSegmentation.saved'),
+                });
+            }
         },
 
         reset: async () => {

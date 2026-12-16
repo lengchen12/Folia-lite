@@ -822,6 +822,7 @@ export default {
       "status_missing": "Tidak ditemukan",
       "status_notSet": "Belum diatur",
       "status_invalid": "Berkas tidak cocok",
+      "status_mismatch": "Versi tidak cocok",
       "note": "{{size}} · {{license}} · {{upstream}}",
       "checked": "{{ready}} dari {{total}} siap",
       "item_beat_this_name": "Bobot pendeteksi ketukan",
@@ -835,7 +836,9 @@ export default {
       "item_asr_sensevoice_name": "Model dikte (SenseVoice)",
       "item_asr_sensevoice_desc": "Membuat draf lirik untuk lagu tanpa lirik; jalan di CPU dan hemat memori.",
       "item_asr_qwen3_name": "Model dikte (Qwen3-ASR)",
-      "item_asr_qwen3_desc": "Dikte lebih bersih, terutama bahasa Inggris dan pop; butuh memori jauh lebih besar."
+      "item_asr_qwen3_desc": "Dikte lebih bersih, terutama bahasa Inggris dan pop; butuh memori jauh lebih besar.",
+      "item_sherpa_runtime_name": "Runtime ucapan (sherpa-onnx)",
+      "item_sherpa_runtime_desc": "Penyelarasan lirik per kata dan dikte membutuhkannya; tanpa itu keduanya tidak tersedia. Sekitar 22 MB."
   },
   "commandPalette": {
         "menus": {
@@ -5190,6 +5193,7 @@ export default {
     "issue-key-missing": "Metadata penting hilang",
     "issue-no-cover": "Tanpa sampul",
     "issue-cover-small": "Sampul di bawah 500×500",
+    "issue-album-cover-mismatch": "Sampul dalam album yang sama tidak konsisten",
     "issue-artist-unsplit": "Artis belum dipisah",
     "issue-duplicate": "Kemungkinan duplikat · {{n}} lagu lain",
     "issue-artist-variant": "Nama artis ditulis {{n}} versi",

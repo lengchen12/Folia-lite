@@ -588,6 +588,7 @@ export function useThemeController({
         currentSong: SongResult | null,
         shouldApply: () => boolean,
         origin: 'chosen' | 'fallback',
+        notify: boolean,
     ): Promise<GenerateAIThemeResult> => {
         const coverColors = coverUrl ? await extractColors(coverUrl, 5) : [];
         const coverTheme = applyStoredAnimationIntensityToDualTheme(buildBuiltinDualTheme({ coverColors }));
@@ -604,22 +605,24 @@ export function useThemeController({
             setCurrentSongHasLocalAiTheme(true);
         }
         applyDualTheme(coverTheme);
-        const customPreferred = bgMode === 'custom' && customTheme;
-        setStatusMsg(origin === 'fallback'
-            ? {
-                type: 'info',
-                text: customPreferred
-                    ? t('notifications.aiThemeGeneratedCustomPreferred')
-                    : t('status.aiFallbackThemeUsed'),
-            }
-            : {
-                type: 'success',
-                text: customPreferred
-                    ? t('notifications.aiThemeUpdatedCustomPreferred')
-                    : t('status.coverThemeApplied', {
-                        themeName: getSelectedDualTheme(coverTheme, isDaylight).name,
-                    }),
-            });
+        if (notify) {
+            const customPreferred = bgMode === 'custom' && customTheme;
+            setStatusMsg(origin === 'fallback'
+                ? {
+                    type: 'info',
+                    text: customPreferred
+                        ? t('notifications.aiThemeGeneratedCustomPreferred')
+                        : t('status.aiFallbackThemeUsed'),
+                }
+                : {
+                    type: 'success',
+                    text: customPreferred
+                        ? t('notifications.aiThemeUpdatedCustomPreferred')
+                        : t('status.coverThemeApplied', {
+                            themeName: getSelectedDualTheme(coverTheme, isDaylight).name,
+                        }),
+                });
+        }
 
         return { status: 'generated', applied: true };
     };
@@ -654,6 +657,7 @@ export function useThemeController({
                     currentSong,
                     shouldApply,
                     'chosen',
+                    source !== 'auto',
                 );
             }
 
@@ -706,6 +710,7 @@ export function useThemeController({
                     currentSong,
                     shouldApply,
                     'fallback',
+                    source !== 'auto',
                 );
             }
 

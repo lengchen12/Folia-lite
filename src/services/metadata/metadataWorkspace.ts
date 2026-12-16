@@ -38,6 +38,7 @@ export type MetadataArtifacts = {
 export type MetadataIssueKind =
     | 'no-cover'
     | 'cover-small'
+    | 'album-cover-mismatch'
     | 'artist-unsplit'
     | 'duplicate'
     | 'artist-variant'
@@ -57,6 +58,7 @@ export type MetadataIssueKind =
 export const METADATA_ISSUE_KINDS: readonly MetadataIssueKind[] = [
     'no-cover',
     'cover-small',
+    'album-cover-mismatch',
     'artist-unsplit',
     'duplicate',
     'artist-variant',
@@ -81,6 +83,7 @@ export const METADATA_ISSUE_FILTERS: readonly MetadataIssueFilter[] = [
     'all',
     'no-cover',
     'cover-small',
+    'album-cover-mismatch',
     'artist-unsplit',
     'duplicate',
     'artist-variant',
@@ -473,6 +476,46 @@ export const annotateDuplicates = (rows: MetadataRow[]): MetadataRow[] => {
     });
 };
 
+/**
+ * 标「同一专辑的封面不一致」：专辑名归一化后相同、歌手集合也相同的一组歌，只要出现了两张以上
+ * 不同的封面，这一组里带着封面的歌都标上。没封面的歌由 `no-cover` 单独管，这里不重复标。
+ * 歌手集合也算进键里：「Greatest Hits」这类同名专辑分属不同歌手时，不应互相比较封面。
+ */
+const albumCoverGroupKey = (row: MetadataRow): string | null => {
+    const albumKey = normalizeForMatch(row.album ?? '');
+    if (!albumKey) return null;
+    const artistsKey = row.artists
+        .map(normalizeForMatch)
+        .filter(Boolean)
+        .sort()
+        .join('|');
+    return `${albumKey}\u0000${artistsKey}`;
+};
+
+export const annotateAlbumCoverMismatch = (rows: MetadataRow[]): MetadataRow[] => {
+    const coversByAlbum = new Map<string, Set<string>>();
+    for (const row of rows) {
+        const albumKey = albumCoverGroupKey(row);
+        if (albumKey === null || !row.coverAssetId) continue;
+        const covers = coversByAlbum.get(albumKey);
+        if (covers) covers.add(row.coverAssetId);
+        else coversByAlbum.set(albumKey, new Set([row.coverAssetId]));
+    }
+    const mismatched = new Set<string>();
+    for (const [albumKey, covers] of coversByAlbum) {
+        if (covers.size > 1) mismatched.add(albumKey);
+    }
+    if (mismatched.size === 0) return rows;
+    return rows.map(row => {
+        const albumKey = albumCoverGroupKey(row);
+        if (albumKey === null || !row.coverAssetId || !mismatched.has(albumKey)) return row;
+        return {
+            ...row,
+            issues: sortedIssues([...row.issues, 'album-cover-mismatch']),
+        };
+    });
+};
+
 /** 歌手名比对用归一化：NFKC、小写、去变音符号、只留字母与数字 —— `G.E.M.` 与 `GEM` 同一个。 */
 const normalizeArtistName = (name: string): string => (
     name.normalize('NFKC').toLowerCase().normalize('NFD')
@@ -557,7 +600,9 @@ export const loadMetadataWorkspace = async (): Promise<MetadataWorkspaceData> =>
     const [songs, playlists] = await Promise.all([getLocalSongs(), getLocalPlaylists()]);
     const coverSizes = readCoverSizes();
     return {
-        rows: annotateArtistVariants(annotateDuplicates(songs.map(song => rowOf(song, coverSizes)))),
+        rows: annotateAlbumCoverMismatch(
+            annotateArtistVariants(annotateDuplicates(songs.map(song => rowOf(song, coverSizes)))),
+        ),
         playlists: playlists.filter(playlist => playlist.songIds.length > 0),
     };
 };

@@ -822,6 +822,7 @@ export default {
       "status_missing": "未找到",
       "status_notSet": "未就绪",
       "status_invalid": "文件不对",
+      "status_mismatch": "版本不匹配",
       "note": "{{size}} · {{license}} · {{upstream}}",
       "checked": "{{ready}} / {{total}} 项已就绪",
       "item_beat_this_name": "拍点检测权重",
@@ -835,7 +836,9 @@ export default {
       "item_asr_sensevoice_name": "听写模型（SenseVoice）",
       "item_asr_sensevoice_desc": "给没有歌词的歌听写草稿；CPU 就能跑，占内存少。",
       "item_asr_qwen3_name": "听写模型（Qwen3-ASR）",
-      "item_asr_qwen3_desc": "更准的听写，尤其英文与流行歌；要更大的内存。"
+      "item_asr_qwen3_desc": "更准的听写，尤其英文与流行歌；要更大的内存。",
+      "item_sherpa_runtime_name": "语音运行时（sherpa-onnx）",
+      "item_sherpa_runtime_desc": "逐字对齐与听写要用它；缺了这两项不可用。下载约 22 MB。"
   },
   "commandPalette": {
         "menus": {
@@ -5192,6 +5195,7 @@ export default {
     "issue-key-missing": "关键元数据缺失",
     "issue-no-cover": "没有封面",
     "issue-cover-small": "封面小于 500×500",
+    "issue-album-cover-mismatch": "同一专辑的封面不一致",
     "issue-artist-unsplit": "艺术家没拆开",
     "issue-duplicate": "疑似重复 · 另有 {{n}} 首",
     "issue-artist-variant": "歌手名有 {{n}} 种写法",

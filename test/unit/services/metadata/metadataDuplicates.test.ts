@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import type { LocalSong } from '../../../../src/types';
 import {
+    annotateAlbumCoverMismatch,
     annotateArtistVariants,
     annotateDuplicates,
     fileSizeLabel,
@@ -130,5 +131,50 @@ describe('annotateArtistVariants', () => {
         ]);
         expect(rows.map(item => item.artistVariants)).toEqual([[], []]);
         expect(rows.some(item => item.issues.includes('artist-variant'))).toBe(false);
+    });
+});
+
+describe('annotateAlbumCoverMismatch', () => {
+    it('同一专辑用了不同封面：这一组有封面的歌都标', () => {
+        const rows = annotateAlbumCoverMismatch([
+            row({ songId: 'a', album: 'Abbey Road', coverAssetId: 'cover-1' }),
+            row({ songId: 'b', album: 'abbey road!', coverAssetId: 'cover-2' }),
+            row({ songId: 'c', album: 'Abbey Road', coverAssetId: 'cover-1' }),
+        ]);
+        expect(rows.map(item => item.issues.includes('album-cover-mismatch'))).toEqual([true, true, true]);
+    });
+
+    it('同一专辑同一张封面：不标', () => {
+        const rows = annotateAlbumCoverMismatch([
+            row({ songId: 'a', album: 'Abbey Road', coverAssetId: 'cover-1' }),
+            row({ songId: 'b', album: 'Abbey Road', coverAssetId: 'cover-1' }),
+        ]);
+        expect(rows.some(item => item.issues.includes('album-cover-mismatch'))).toBe(false);
+    });
+
+    it('同专辑有歌没封面、其余封面一致：只由 no-cover 管，不标不一致', () => {
+        const rows = annotateAlbumCoverMismatch([
+            row({ songId: 'a', album: 'Abbey Road', coverAssetId: 'cover-1' }),
+            row({ songId: 'b', album: 'Abbey Road', coverAssetId: null }),
+        ]);
+        expect(rows.some(item => item.issues.includes('album-cover-mismatch'))).toBe(false);
+    });
+
+    it('不同专辑各用各的封面、或专辑名为空：不标', () => {
+        const rows = annotateAlbumCoverMismatch([
+            row({ songId: 'a', album: 'Album A', coverAssetId: 'cover-1' }),
+            row({ songId: 'b', album: 'Album B', coverAssetId: 'cover-2' }),
+            row({ songId: 'c', album: null, coverAssetId: 'cover-1' }),
+            row({ songId: 'd', album: null, coverAssetId: 'cover-2' }),
+        ]);
+        expect(rows.some(item => item.issues.includes('album-cover-mismatch'))).toBe(false);
+    });
+
+    it('同名专辑分属不同歌手：不互相比较封面', () => {
+        const rows = annotateAlbumCoverMismatch([
+            row({ songId: 'a', album: 'Greatest Hits', artists: ['Queen'], coverAssetId: 'cover-1' }),
+            row({ songId: 'b', album: 'Greatest Hits', artists: ['ABBA'], coverAssetId: 'cover-2' }),
+        ]);
+        expect(rows.some(item => item.issues.includes('album-cover-mismatch'))).toBe(false);
     });
 });
