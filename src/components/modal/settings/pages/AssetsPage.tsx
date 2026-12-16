@@ -49,6 +49,7 @@ export const OPTIONS: SettingsOptionDef[] = Object.values(O);
 const TONE: Record<ComponentStatus, 'ok' | 'error' | undefined> = {
     ready: 'ok',
     invalid: 'error',
+    mismatch: 'error',
     missing: undefined,
 };
 

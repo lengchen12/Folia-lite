@@ -17,6 +17,7 @@ const catalog = require_('../../../electron/components/catalog.cjs');
 const paths = require_('../../../electron/components/paths.cjs');
 const install = require_('../../../electron/components/install.cjs');
 const download = require_('../../../electron/components/download.cjs');
+const sherpaShell = require_('../../../electron/components/sherpaShell.cjs');
 
 const sha256 = (buffer: Buffer) => createHash('sha256').update(buffer).digest('hex');
 
@@ -147,6 +148,24 @@ describe('catalog.cjs', () => {
         expect(listed.missingManifest).toBe(true);
         expect(listed.entries).toEqual([]);
     });
+
+    it('reads a runtime component from the runtime root and refuses a shell version it was not built for', async () => {
+        const runtimeDir = path.join(root, 'runtime-components');
+        fs.mkdirSync(path.join(runtimeDir, 'sherpa-onnx-win-x64'), { recursive: true });
+        fs.writeFileSync(path.join(runtimeDir, 'sherpa-onnx-win-x64', 'index.js'), DIR_A);
+        const spec = {
+            name: 'sherpa_runtime', kind: 'directory', dir: 'sherpa-onnx-win-x64', place: 'node_modules',
+            requires: { 'sherpa-onnx-node': '2.0.3' },
+            files: [{ name: 'index.js', bytes: DIR_A.length, sha256: sha256(DIR_A) }],
+        };
+        const ready = await catalog.inspectModel(spec, { components: componentsDir, runtime: runtimeDir }, { shellVersion: '2.0.3' });
+        expect(ready).toMatchObject({ status: 'ready', source: 'runtime' });
+        const mismatch = await catalog.inspectModel(spec, { components: componentsDir, runtime: runtimeDir }, { shellVersion: '9.9.9' });
+        expect(mismatch).toMatchObject({
+            status: 'mismatch',
+            detail: { ok: false, reason: 'requires', expected: '2.0.3', actual: '9.9.9' },
+        });
+    });
 });
 
 describe('paths.cjs', () => {
@@ -154,9 +173,42 @@ describe('paths.cjs', () => {
         const userData = path.join(root, 'userData');
         expect(paths.componentsRoot(userData)).toBe(path.join(userData, 'components'));
         expect(paths.componentsModelsDir(userData)).toBe(path.join(userData, 'components', 'models'));
+        expect(paths.componentsRuntimeDir(userData)).toBe(path.join(userData, 'components', 'sherpa', 'node_modules'));
+        expect(paths.installRootFor({ place: 'node_modules' }, userData))
+            .toBe(path.join(userData, 'components', 'sherpa', 'node_modules'));
+        expect(paths.installRootFor({ file: 'x.bin' }, userData)).toBe(path.join(userData, 'components', 'models'));
         expect(paths.modelsDirs({ userData, bundledModelsDir: bundledDir }))
             .toEqual([path.join(userData, 'components', 'models'), bundledDir]);
         expect(paths.modelsDirs({ userData })).toEqual([path.join(userData, 'components', 'models')]);
+    });
+});
+
+describe('sherpaShell.cjs', () => {
+    let shellRoot: string;
+    let runtimeRoot: string;
+    let shellSource: string;
+
+    beforeAll(() => {
+        shellRoot = path.join(root, 'sherpa-shell');
+        runtimeRoot = path.join(root, 'sherpa-runtime');
+        shellSource = path.join(shellRoot, 'source');
+        fs.mkdirSync(shellSource, { recursive: true });
+        fs.writeFileSync(path.join(shellSource, 'package.json'), JSON.stringify({ name: 'sherpa-onnx-node', version: '2.0.3' }));
+        fs.writeFileSync(path.join(shellSource, 'addon.js'), 'module.exports = {};');
+    });
+
+    it('copies the shipped shell beside the platform package, and refreshes it on a version change', () => {
+        const target = sherpaShell.ensureSherpaShell({ runtimeDir: runtimeRoot, shellSourceDir: shellSource });
+        expect(target).toBe(path.join(runtimeRoot, 'sherpa-onnx-node'));
+        expect(sherpaShell.readPackageVersion(target)).toBe('2.0.3');
+        expect(fs.readFileSync(path.join(target, 'addon.js'), 'utf8')).toBe('module.exports = {};');
+
+        fs.writeFileSync(path.join(shellSource, 'package.json'), JSON.stringify({ name: 'sherpa-onnx-node', version: '2.0.4' }));
+        fs.writeFileSync(path.join(shellSource, 'addon.js'), 'module.exports = { fresh: true };');
+        sherpaShell.ensureSherpaShell({ runtimeDir: runtimeRoot, shellSourceDir: shellSource });
+        expect(sherpaShell.readPackageVersion(target)).toBe('2.0.4');
+        expect(fs.readFileSync(path.join(target, 'addon.js'), 'utf8')).toBe('module.exports = { fresh: true };');
+        expect(sherpaShell.readPackageVersion(path.join(root, 'no-such-dir'))).toBeNull();
     });
 });
 
@@ -266,6 +318,13 @@ describe('download.cjs', () => {
         expect(download.urlsFor(spec, mirrors))
             .toEqual(['https://mirror.one/beat_this-wgsl.bin', 'https://mirror.two/beat_this-wgsl.bin']);
         expect(download.urlsFor(spec, [])).toEqual([]);
+    });
+
+    it('picks the tar flag from the archive suffix', () => {
+        expect(download.tarFlagFor('model.tar.bz2')).toBe('-xjf');
+        expect(download.tarFlagFor('sherpa-onnx-win-x64-2.0.3.tgz')).toBe('-xzf');
+        expect(download.tarFlagFor('model.tar.gz')).toBe('-xzf');
+        expect(download.tarFlagFor('model.tar')).toBe('-xf');
     });
 
     it('falls through to the next mirror and installs what checks out', async () => {

@@ -3,6 +3,7 @@
 const fs = require('fs');
 const path = require('path');
 const { checkFile, checkDirectory } = require('./verify.cjs');
+const { readPackageVersion } = require('./sherpaShell.cjs');
 
 // electron/components/catalog.cjs
 // 组件目录：运行时该有哪些外部件、它们各自该在哪个目录、以及「在不在、对不对」。
@@ -16,7 +17,7 @@ const { checkFile, checkDirectory } = require('./verify.cjs');
 // main.cjs 的 getBundledModelsDirectory 折算成第二项。
 
 /** 应用会用到、且可以用户自备的模型（manifest 的 name）。顺序即组件页顺序。 */
-const COMPONENT_MODEL_NAMES = ['beat_this', 'htdemucs', 'align_en', 'align_zh', 'asr_sensevoice', 'asr_qwen3'];
+const COMPONENT_MODEL_NAMES = ['beat_this', 'htdemucs', 'align_en', 'align_zh', 'asr_sensevoice', 'asr_qwen3', 'sherpa_runtime'];
 
 /** 开发期目录里的权重在状态里标 bundled（打包版没有随包权重，source 只可能是 components）。 */
 const BUNDLED_MODEL_NAMES = ['beat_this', 'htdemucs'];
@@ -39,6 +40,15 @@ const readManifest = ({ appRoot, resourcesPath }) => {
 };
 
 const modelSpecByName = (manifest) => new Map((manifest?.models ?? []).map(model => [model.name, model]));
+
+/** The shell that shipped with this app, whose version a runtime component's `requires` must match. */
+const bundledShellVersion = () => {
+    try {
+        return readPackageVersion(path.dirname(require.resolve('sherpa-onnx-node/package.json')));
+    } catch {
+        return null;
+    }
+};
 
 /** 这个模型该被放在哪个文件名 / 目录名下。 */
 const placeOf = (spec) => (spec.kind === 'directory' ? spec.dir : spec.file);
@@ -66,8 +76,15 @@ const componentFromSpec = (spec) => ({
  */
 const inspectModel = async (spec, dirs, options = {}) => {
     const place = placeOf(spec);
-    const order = spec.kind === 'directory'
-        ? ['components', 'bundled', 'dev']
+    const wantsShell = spec.requires?.['sherpa-onnx-node'];
+    if (wantsShell) {
+        const actual = options.shellVersion !== undefined ? options.shellVersion : bundledShellVersion();
+        if (actual !== wantsShell) {
+            return { status: 'mismatch', source: null, path: null, detail: { ok: false, reason: 'requires', expected: wantsShell, actual } };
+        }
+    }
+    const order = spec.place === 'node_modules'
+        ? ['runtime']
         : ['components', 'bundled', 'dev'];
     let firstFailure = null;
     for (const source of order) {
@@ -90,7 +107,7 @@ const inspectModel = async (spec, dirs, options = {}) => {
  * The whole component list for the settings page. One entry per model, with its status. `verify`
  * defaults to false so opening the page costs a few stats, not 240 MB of hashing.
  */
-const listComponents = async ({ appRoot, resourcesPath, dirs, verify = false }) => {
+const listComponents = async ({ appRoot, resourcesPath, dirs, verify = false, shellVersion }) => {
     const { manifest, file } = readManifest({ appRoot, resourcesPath });
     if (!manifest) return { manifestFile: null, entries: [], missingManifest: true };
     const byName = modelSpecByName(manifest);
@@ -98,17 +115,17 @@ const listComponents = async ({ appRoot, resourcesPath, dirs, verify = false }) 
     for (const name of COMPONENT_MODEL_NAMES) {
         const spec = byName.get(name);
         if (!spec) continue;
-        entries.push({ ...componentFromSpec(spec), ...(await inspectModel(spec, dirs, { verify })) });
+        entries.push({ ...componentFromSpec(spec), ...(await inspectModel(spec, dirs, { verify, shellVersion })) });
     }
     return { manifestFile: file, bundledNames: BUNDLED_MODEL_NAMES, entries };
 };
 
 /** Full verification of one component, wherever it is. */
-const verifyComponent = async ({ appRoot, resourcesPath, dirs, id }) => {
+const verifyComponent = async ({ appRoot, resourcesPath, dirs, id, shellVersion }) => {
     const { manifest } = readManifest({ appRoot, resourcesPath });
     const spec = modelSpecByName(manifest).get(id);
     if (!spec) return { ok: false, reason: 'unknown-component' };
-    return inspectModel(spec, dirs, { verify: true });
+    return inspectModel(spec, dirs, { verify: true, shellVersion });
 };
 
 module.exports = {
@@ -116,6 +133,7 @@ module.exports = {
     BUNDLED_MODEL_NAMES,
     readManifest,
     modelSpecByName,
+    bundledShellVersion,
     componentFromSpec,
     inspectModel,
     listComponents,

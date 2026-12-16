@@ -8,7 +8,7 @@
 // The browser build has no main process, so every call names that answer instead of pretending the
 // components are missing — a missing feature and a missing file are different sentences on the page.
 
-export type ComponentStatus = 'ready' | 'missing' | 'invalid';
+export type ComponentStatus = 'ready' | 'missing' | 'invalid' | 'mismatch';
 
 export interface ComponentEntry {
     id: string;

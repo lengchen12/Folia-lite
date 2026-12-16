@@ -15,6 +15,14 @@ const componentsRoot = (userData) => path.join(userData, 'components');
 /** The models directory inside it, which is what modelPaths.cjs is asked to read first. */
 const componentsModelsDir = (userData) => path.join(componentsRoot(userData), 'models');
 
+/** Where the native half of the speech runtime (sherpa's platform package) installs. */
+const componentsRuntimeDir = (userData) => path.join(componentsRoot(userData), 'sherpa', 'node_modules');
+
+/** The install root a spec asks for: models/ by default, the sherpa node_modules for a runtime component. */
+const installRootFor = (spec, userData) => (spec?.place === 'node_modules'
+    ? componentsRuntimeDir(userData)
+    : componentsModelsDir(userData));
+
 /**
  * The directories the analysis side searches, in order: the user's components, then a dev
  * checkout's data/components/models. Nothing else - the installer no longer ships any models, and
@@ -25,4 +33,4 @@ const modelsDirs = ({ userData, bundledModelsDir }) => [
     bundledModelsDir,
 ].filter(Boolean);
 
-module.exports = { componentsRoot, componentsModelsDir, modelsDirs };
+module.exports = { componentsRoot, componentsModelsDir, componentsRuntimeDir, installRootFor, modelsDirs };

@@ -2490,13 +2490,16 @@ const REMEMBER_WINDOW_SIZE_SETTING_KEY = 'REMEMBER_WINDOW_SIZE';
 // 位置单独一个开关，默认关：原来的 WINDOW_BOUNDS 一直连着位置一起记，用户只想记尺寸时没法拆开。
 const REMEMBER_WINDOW_POSITION_SETTING_KEY = 'REMEMBER_WINDOW_POSITION';
 const THUMBAR_ICON_DIR = path.join(__dirname, '../build/thumbar');
+const THUMBAR_ICON_RESOURCE_DIR = path.join(process.resourcesPath, 'thumbar');
 
 function loadThumbarIcon(name) {
   if (!nativeImage || typeof nativeImage.createFromPath !== 'function') {
     return null;
   }
+  const bundledPath = path.join(THUMBAR_ICON_DIR, name);
+  const iconPath = fs.existsSync(bundledPath) ? bundledPath : path.join(THUMBAR_ICON_RESOURCE_DIR, name);
 
-  return nativeImage.createFromPath(path.join(THUMBAR_ICON_DIR, name)).resize({
+  return nativeImage.createFromPath(iconPath).resize({
     width: 16,
     height: 16,
     quality: 'best',
@@ -2645,6 +2648,8 @@ const componentsHost = createComponentsHost({
 
 createAnalysisHost({
   app, ipcMain, getModelsDirs: () => componentsHost.modelsDirs(), isTrustedSender: isFirstPartyWindowContents,
+  getSherpaRuntimeDir: () => componentsHost.sherpaRuntimeDir(),
+  getSherpaShellDir: () => componentsHost.sherpaShellDir(),
 });
 
 // The shadow spectrum (window.electron.spectrumEnsure and friends): a second mpv decodes the file to
@@ -6564,9 +6569,10 @@ ipcMain.on('report-renderer-error', (event, entry) => {
   console.error('[Renderer]', url, text);
 });
 
-// D1：渲染层的启动打点（bootstrapStart、splashHidden、homeMounted、landingTimerFired、
-// latticeChunkLoaded、libraryReadStart/libraryReadEnd、discoverDataReady、wallPainted、
-// firstCover、firstHifiReady、firstPaint、firstContentfulPaint、longtask）。只收第一方窗口，
+// D1：渲染层的启动打点（bootstrapStart、splashHidden、homeMounted、landingRequested、
+// startupReady.*、splashGateReleased/splashGateTimeout、latticeChunkLoaded、
+// libraryReadStart/libraryReadEnd、discoverDataReady、wallPainted、firstCover、
+// firstHifiReady、firstPaint、firstContentfulPaint、longtask）。只收第一方窗口，
 // 一行一条写进 data/logs/startup-trace.log，不写控制台。
 ipcMain.on('startup-trace', createSenderGuardedHandler({
   channel: 'startup-trace',

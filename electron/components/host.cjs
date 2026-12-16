@@ -6,7 +6,8 @@ const { createSenderGuardedHandler } = require('../ipcAccessGuard.cjs');
 const { listComponents, modelSpecByName, readManifest, verifyComponent } = require('./catalog.cjs');
 const { downloadComponent } = require('./download.cjs');
 const { installComponent } = require('./install.cjs');
-const { componentsModelsDir, componentsRoot, modelsDirs: dirsFor } = require('./paths.cjs');
+const { componentsModelsDir, componentsRoot, componentsRuntimeDir, installRootFor, modelsDirs: dirsFor } = require('./paths.cjs');
+const { ensureSherpaShell } = require('./sherpaShell.cjs');
 
 // electron/components/host.cjs
 // 组件页的主进程半边：只回答「在不在、对不对、放哪儿」，以及「把用户挑的这一份收进来」。
@@ -27,9 +28,37 @@ const createComponentsHost = ({ app, ipcMain, isTrustedSender, getBundledModelsD
     const dirs = () => ({
         components: componentsModelsDir(userData()),
         bundled: getBundledModelsDir?.(),
+        runtime: componentsRuntimeDir(userData()),
     });
 
     const root = () => componentsRoot(userData());
+
+    /** The JS shell that shipped with this app (a plain npm dependency), placed beside the platform package. */
+    const bundledShellDir = () => {
+        try {
+            return path.dirname(require.resolve('sherpa-onnx-node/package.json'));
+        } catch {
+            return null;
+        }
+    };
+
+    /** A runtime component is only loadable with the shipped shell beside it; put the shell there after install. */
+    const settleShell = (installed, spec) => {
+        if (!installed.ok) return installed;
+        if (!spec.requires?.['sherpa-onnx-node']) return installed;
+        try {
+            ensureSherpaShell({ runtimeDir: componentsRuntimeDir(userData()), shellSourceDir: bundledShellDir() });
+        } catch (error) {
+            return {
+                ok: false,
+                status: 'failed',
+                reason: 'shell-copy-failed',
+                detail: { message: error instanceof Error ? error.message : String(error) },
+                path: null,
+            };
+        }
+        return installed;
+    };
 
     const ensureRoot = async () => {
         const target = root();
@@ -79,9 +108,9 @@ const createComponentsHost = ({ app, ipcMain, isTrustedSender, getBundledModelsD
             return { opened: await shell.openPath(folder), path: folder };
         }
         const id = typeof target?.id === 'string' ? target.id : '';
-        const modelsDir = componentsModelsDir(userData());
-        await fs.promises.mkdir(modelsDir, { recursive: true });
         const spec = specFor(id);
+        const modelsDir = installRootFor(spec, userData());
+        await fs.promises.mkdir(modelsDir, { recursive: true });
         const folder = spec?.kind === 'directory' ? path.join(modelsDir, spec.dir) : modelsDir;
         const exists = await fs.promises.stat(folder).then(stat => stat.isDirectory()).catch(() => false);
         return { opened: await shell.openPath(exists ? folder : modelsDir), path: exists ? folder : modelsDir, missing: !exists };
@@ -105,8 +134,9 @@ const createComponentsHost = ({ app, ipcMain, isTrustedSender, getBundledModelsD
         const source = picked?.filePaths?.[0];
         if (!picked || picked.canceled || !source) return { ok: false, status: 'cancelled', reason: 'cancelled' };
 
-        const modelsRoot = componentsModelsDir(userData());
-        return installComponent({ spec, source, modelsRoot });
+        const modelsRoot = installRootFor(spec, userData());
+        const installed = await installComponent({ spec, source, modelsRoot });
+        return settleShell(installed, spec);
     }));
 
     /**
@@ -125,16 +155,17 @@ const createComponentsHost = ({ app, ipcMain, isTrustedSender, getBundledModelsD
             if (sender.isDestroyed()) return;
             sender.send('components-download-progress', { id, ...progress });
         };
-        return downloadComponent({
+        const downloaded = await downloadComponent({
             spec,
             mirrors: manifest.mirrors,
-            modelsRoot: componentsModelsDir(userData()),
+            modelsRoot: installRootFor(spec, userData()),
             fetchImpl,
             onProgress,
         });
+        return settleShell(downloaded, spec);
     }));
 
-    return { modelsDirs, root };
+    return { modelsDirs, root, sherpaRuntimeDir: () => componentsRuntimeDir(userData()), sherpaShellDir: bundledShellDir };
 };
 
 module.exports = { createComponentsHost };

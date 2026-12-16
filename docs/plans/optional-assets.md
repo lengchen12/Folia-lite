@@ -14,7 +14,7 @@
 | 2 | `htdemucs-wgsl.bin` | 四轨分离 → K 歌/伴奏、分轨调音台、智能动感鼓声。缺失：全部分离相关功能不可用 | 91,838,176 B | MIT | 同上，随包 | 同上（两个合计 132,941,417 B） |
 | 3 | `align-en`（MFA english-mfa-v3.1.0，目录形） | 英文逐字歌词对齐（M3-04）。缺失：英文逐字生成不可用 | 49.5 MiB | 模型 CC BY 4.0 / 上游 MIT | 计划随包或用户自备（M3-04 探针） | 计划 `models/align-en` |
 | 4 | `align-zh`（zh-large-pinyin，目录形） | 中文逐字歌词对齐。缺失：中文逐字生成不可用 | 35.7 MiB | MIT（上游 `lars76/forced-alignment-chinese`） | 同上 | 计划 `models/align-zh` |
-| 5 | `sherpa-onnx-node`（npm，含 `onnxruntime.dll`、`sherpa-onnx-c-api.dll`） | 对齐运行时（utilityProcess）。缺失：逐字生成整体不可用 | 22.4 MiB | Apache-2.0 + onnxruntime MIT | npm 依赖，随包 | `node_modules/` → 打包进 asar/unpacked |
+| 5 | `sherpa-onnx-node` 壳（npm，~50 KB，随包） + `sherpa-onnx-win-x64` 平台包（~22 MB，组件页下载/自备） | 对齐运行时（utilityProcess）。缺失：逐字生成整体不可用 | 22.4 MiB | Apache-2.0 + onnxruntime MIT | 壳随包；平台包走组件页 | `<userData>/components/sherpa/node_modules/` 下壳与平台包互为兄弟目录 |
 | 6 | `mpv`（外部可执行） | HiFi/独占输出主通道。缺失：HiFi 模式不可用，回落 Web 引擎 | 平台构建，几十 MB | GPLv2+ / 部分 LGPL | **用户自己装**：手动路径 → 旧下载目录 → `FOLIA_MPV_PATH` → PATH → 常见安装位置（scoop/choco/`Program Files\MPV Player`…）；版本门槛 `MIN_MPV_VERSION = 0.39.0`，DoP 需 >0.41.0 | 用户系统里，我们只记路径 |
 | 7 | `ffmpeg`（可选） | 转码兜底（浏览器解不了的格式，如 APE）。缺失：这些格式提示不可播，其他格式不受影响 | 平台构建 | GPL/LGPL（取决于构建） | 便携版**不打包**；用户设 `FOLIA_FFMPEG_PATH` | 用户自己的目录 |
 | 8 | Steam Audio 4.8.1 的桌面库（`phonon`） | 场景引擎的房间声（`electron/acoustics/`）。缺失：房间声不可用，其余正常 | 只有桌面库 + 许可，zip 原包 181 MB 不落盘 | 见 `build/steamAudio.LICENSE.md` | `build/fetchSteamAudio.mjs`（`npm run steam-audio:fetch`）拉官方 SDK，按 sha256 校验，随包 | `build/steam-audio/<os>-<arch>` → `resources/steam-audio` |
@@ -173,10 +173,12 @@
 - ffmpeg **在本仓没有消费者**：`electron/preload.cjs:354` 的 `getFfmpegStatus` 调 `folia-mods:ffmpeg-status`，但整个 `electron/` 里没有这个通道的 handler；`src` 侧只有 locale 文案（「透明视频导出需要 ffmpeg」）与 `vite-env.d.ts` 的类型。也就是说「透明视频导出」属于上游 mods 侧能力，这个 build 里没有任何代码会去 spawn ffmpeg。给一个没有消费者的功能加一行「未找到 ffmpeg」，只会让用户去装一个用不上的东西。
 - 等哪天真有转码功能（M3-09 的导出若需要、或视频导出回来），再按 mpv 这行的格式补：探测（`FOLIA_FFMPEG_PATH` → 应用旁 `ffmpeg-8.1.2` → PATH）+ 「指定路径…」，只报状态、不自动下载。
 
-### 还没做：`sherpa-onnx-node` 的半自备（B 方案）
+### 已做：`sherpa-onnx-node` 的半自备（B 方案，2026-12-16）
 
-- 计划里写的是「JS 壳随包、平台原生包（`sherpa-onnx-win-x64`，22.4 MB，含 `onnxruntime.dll` / `sherpa-onnx-c-api.dll`）进组件页，壳与平台包必须是兄弟目录，manifest 用 `requires` 配对」。**这一片没做**：当前 `sherpa-onnx-node` 仍作为 npm 依赖整包随分发，`node_modules` 里的加载路径也不受组件目录影响。
-- 为什么先不做：它是**代码**不是数据（N-API addon，与仓内 Node/Electron 版本绑定），交给用户自备的风险与收益不对称；而真正的收益（省 22.4 MB）相对 133 MB 的两个权重很小。要做的时候按计划来：组件 id `sherpa-runtime`、`place:'node_modules'`、`requires` 指向 `sherpa-onnx-node` 的版本，装完让 `require` 从组件目录解析，并在组件页说明「升级应用后可能要与应用版本对齐」。
+- 组件 id `sherpa_runtime`，`place: 'node_modules'`，`requires: { 'sherpa-onnx-node': '2.0.3' }`，安装根 `<userData>/components/sherpa/node_modules/`（`electron/components/paths.cjs` 的 `componentsRuntimeDir` / `installRootFor`）；`download.cjs` 按包名后缀选 tar 旗标（`.tgz` → `-xzf`，`.tar.bz2` → `-xjf`）。
+- 壳（`sherpa-onnx-node@2.0.3`）仍是 npm 依赖随包；平台包 `sherpa-onnx-win-x64` 从 `electron-builder.json` 的 `files` 排除。装好平台包后 `electron/components/host.cjs` 把随包壳复制到它旁边的 `sherpa-onnx-node/`（版本变了就刷新）。
+- 加载：`electron/analysis/sherpaNode.cjs` 先看组长传进来的 `FOLIA_SHERPA_RUNTIME_DIR`（`<userData>/components/sherpa/node_modules`），平台包在且与壳版本一致就用绝对路径 `require` 壳；版本不一致直接报 `sherpa runtime version mismatch` 而不是硬加载；平台包不在就退回随包 npm 依赖（开发期仓库里那条路）。分析进程由 `electron/analysis/host.cjs` 注入 `FOLIA_SHERPA_RUNTIME_DIR` / `FOLIA_SHERPA_SHELL_DIR`，`main.cjs` 从 `componentsHost.sherpaRuntimeDir()` / `sherpaShellDir()` 取。
+- 组件页：`catalog.cjs` 加了 `sherpa_runtime`（状态 `mismatch` 表示壳与平台包版本不匹配），`componentsClient.ts` 的 `ComponentStatus` 增加 `'mismatch'`，`AssetsPage.tsx` 映射 error 色调；三份 locale 加 `status_mismatch` 与 `item_sherpa_runtime_name/_desc`。壳不在组件页里出现（它随包）。
 
 
 

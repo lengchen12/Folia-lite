@@ -218,6 +218,62 @@
       "license": "Apache-2.0",
       "upstream": "https://huggingface.co/Qwen/Qwen3-ASR-0.6B",
       "note": "Qwen3-ASR 0.6B, int8, exported for sherpa-onnx by Wasser1462/Qwen3-ASR-onnx. The optional, larger ASR engine of M3-23: same code path and same worker as SenseVoice, better on real songs (the probe measured bag recall 92/91/75% on two Chinese and one English track, against 89/82/59 for SenseVoice, at ~3GB RSS and 27-29s for a four-minute song on the CPU). Not shipped, never downloaded by the app. Apache-2.0, so the cleanest of the three ASR stacks to offer as a download."
+    },
+    {
+      "name": "sherpa_runtime",
+      "kind": "directory",
+      "dir": "sherpa-onnx-win-x64",
+      "place": "node_modules",
+      "requires": {
+        "sherpa-onnx-node": "2.0.3"
+      },
+      "archive": "sherpa-onnx-win-x64-2.0.3.tgz",
+      "extract": "package",
+      "urls": [
+        "https://registry.npmjs.org/sherpa-onnx-win-x64/-/sherpa-onnx-win-x64-2.0.3.tgz",
+        "https://registry.npmmirror.com/sherpa-onnx-win-x64/-/sherpa-onnx-win-x64-2.0.3.tgz"
+      ],
+      "files": [
+        {
+          "name": "index.js",
+          "bytes": 49,
+          "sha256": "b6db53e997183ee97dd3f565ac0caea4d98f8f8d931c22ba91e0986700f760bc"
+        },
+        {
+          "name": "onnxruntime.dll",
+          "bytes": 17799168,
+          "sha256": "7f66f939a881baf4f46a2216496798edf4a1429878b646d12674aa62f27d8a25"
+        },
+        {
+          "name": "onnxruntime_providers_shared.dll",
+          "bytes": 104960,
+          "sha256": "551d0e1fe4c227d8542314ba718d52f4379e0c7bfe729a37c59833a884e27b4d"
+        },
+        {
+          "name": "package.json",
+          "bytes": 1451,
+          "sha256": "b16ed9a1b7c67c62a7a8e98226a1b121ab21b676586e72f87e7c07e5efe77eb0"
+        },
+        {
+          "name": "README.md",
+          "bytes": 97,
+          "sha256": "33cc04186235622d194a4bfe157e50dfa5f99079ceed97d19ace4cb54067d2ed"
+        },
+        {
+          "name": "sherpa-onnx.node",
+          "bytes": 748544,
+          "sha256": "fb0d3870dc04279403c7f65de52f8ff678f78e234d82c2fa16a6ca433ee4867c"
+        },
+        {
+          "name": "sherpa-onnx-c-api.dll",
+          "bytes": 4795392,
+          "sha256": "a4d006fc08fada96b0a36298ce32756109e43b64220c83feb2fe2c930ffa89f1"
+        }
+      ],
+      "enables": "lyricsWordTiming,lyricsDraft",
+      "license": "Apache-2.0",
+      "upstream": "https://github.com/k2-fsa/sherpa-onnx",
+      "note": "sherpa-onnx's Windows x64 native runtime (the platform package that carries onnxruntime + the addon) for forced alignment and dictation. The app ships only the small JS shell (sherpa-onnx-node) beside it; this component installs under <userData>/components/sherpa/node_modules/ and requires the shell to be version 2.0.3 - a version mismatch is reported instead of loaded."
     }
   ]
 }

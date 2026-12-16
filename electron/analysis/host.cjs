@@ -3,6 +3,7 @@ const { unpackWeights } = require('./packedWeights.cjs');
 const { poolFits, requestThreads } = require('./threads.cjs');
 const { runtimeLine } = require('../debug/debugHost.cjs');
 const { createSenderGuardedHandler } = require('../ipcAccessGuard.cjs');
+const { RUNTIME_DIR_ENV: SHERPA_RUNTIME_ENV, SHELL_DIR_ENV: SHERPA_SHELL_ENV } = require('../components/sherpaShell.cjs');
 const fs = require('fs');
 const path = require('path');
 
@@ -51,7 +52,7 @@ const CRASHED = Symbol('crashed');
  * @param getModelsDir the installer's models directory (in a dev checkout, the repo's models/), which
  *   holds both models (modelPaths.cjs).
  */
-const createAnalysisHost = ({ app, ipcMain, getModelsDir, getModelsDirs, isTrustedSender, idleMs = IDLE_MS }) => {
+const createAnalysisHost = ({ app, ipcMain, getModelsDir, getModelsDirs, getSherpaRuntimeDir, getSherpaShellDir, isTrustedSender, idleMs = IDLE_MS }) => {
     // 只给第一方窗口（主窗口、遥控窗口）：判断由宿主 main.cjs 注入，没注入时按不可信处理（fail closed）。
     // 单向的 send 通道对不可信来源静默忽略：监听函数里抛错会变成主进程的未捕获异常。
     const isTrusted = event => typeof isTrustedSender === 'function' && isTrustedSender(event);
@@ -114,6 +115,12 @@ const createAnalysisHost = ({ app, ipcMain, getModelsDir, getModelsDirs, isTrust
         // Required here rather than at the top: this module is loaded during main's own startup,
         // and utilityProcess is only meaningful once the app is running.
         const { utilityProcess } = require('electron');
+        const sherpaRuntimeDir = typeof getSherpaRuntimeDir === 'function' ? getSherpaRuntimeDir() : null;
+        const sherpaShellDir = typeof getSherpaShellDir === 'function' ? getSherpaShellDir() : null;
+        const sherpaEnv = {
+            ...(sherpaRuntimeDir ? { [SHERPA_RUNTIME_ENV]: sherpaRuntimeDir } : {}),
+            ...(sherpaShellDir ? { [SHERPA_SHELL_ENV]: sherpaShellDir } : {}),
+        };
         const started = utilityProcess.fork(path.join(__dirname, 'worker.cjs'), modelsDirs(), {
             // Piped and forwarded by hand. `inherit` is the documented default and on Windows it
             // silently drops the child's output, which for a subsystem whose only failure mode is
@@ -125,7 +132,7 @@ const createAnalysisHost = ({ app, ipcMain, getModelsDir, getModelsDirs, isTrust
             serviceName: 'folia-analysis',
             // The library mnn.cjs loads is found through resources/ (or FOLIA_MNN_LIBRARY in dev), and
             // the worker gets the parent's environment for that.
-            env: { ...process.env },
+            env: { ...process.env, ...sherpaEnv },
         });
         child = started;
         childPool = null;

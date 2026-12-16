@@ -1,4 +1,5 @@
 const { resolveAlignModel } = require('./modelPaths.cjs');
+const { loadSherpa } = require('./sherpaNode.cjs');
 
 // electron/analysis/align.cjs
 // Forced alignment of one song's lyric lines against its vocal track: the models and the call.
@@ -67,7 +68,7 @@ const alignerFor = (language, dirs) => {
     if (loaded?.modelDir === target.modelDir) return loaded.aligner;
     if (!sherpa) {
         try {
-            sherpa = require('sherpa-onnx-node');
+            sherpa = loadSherpa();
         } catch (error) {
             throw new Error(`sherpa-onnx-node could not be loaded: ${error?.message || error}`, { cause: error });
         }

@@ -55,12 +55,19 @@ const downloadToFile = async ({ url, target, fetchImpl, onProgress, signal }) =>
     return received;
 };
 
-/** Extracts a .tar.bz2 with the Windows/macOS built-in tar; no bundling, no new dependency. */
+/** Which tar decompression flag an archive's suffix asks for; unknown suffixes are tried as plain tar. */
+const tarFlagFor = (archive) => {
+    if (/\.(tgz|tar\.gz)$/i.test(archive)) return '-xzf';
+    if (/\.(tbz2|tar\.bz2)$/i.test(archive)) return '-xjf';
+    return '-xf';
+};
+
+/** Extracts a .tar.{bz2,gz} with the Windows/macOS built-in tar; no bundling, no new dependency. */
 const extractArchive = async ({ archive, directory }) => {
     await fs.promises.mkdir(directory, { recursive: true });
     const systemTar = path.join(process.env.SystemRoot ?? process.env.windir ?? 'C:\\Windows', 'System32', 'tar.exe');
     const tar = fs.existsSync(systemTar) ? systemTar : 'tar';
-    await execFileAsync(tar, ['-xjf', archive, '-C', directory], { windowsHide: true });
+    await execFileAsync(tar, [tarFlagFor(archive), archive, '-C', directory], { windowsHide: true });
 };
 
 /** The single folder a tarball unpacked into, or the directory itself when it unpacked flat. */
@@ -121,4 +128,4 @@ const downloadComponent = async ({ spec, mirrors, modelsRoot, fetchImpl, onProgr
     }
 };
 
-module.exports = { urlsFor, downloadToFile, extractArchive, unpackedRoot, downloadComponent };
+module.exports = { urlsFor, downloadToFile, tarFlagFor, extractArchive, unpackedRoot, downloadComponent };

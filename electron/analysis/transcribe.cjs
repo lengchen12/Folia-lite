@@ -1,5 +1,6 @@
 const { resolveTranscribeModel, transcribeModelsPresent } = require('./modelPaths.cjs');
 const { resampleLinear } = require('./align.cjs');
+const { loadSherpa } = require('./sherpaNode.cjs');
 
 // electron/analysis/transcribe.cjs
 // Speech-to-text for one song's vocal stem: the models and the call, in the process that owns no window.
@@ -76,7 +77,7 @@ const recognizerFor = (kind, dirs) => {
     if (loaded?.modelDir === target.modelDir) return loaded.recognizer;
     if (!sherpa) {
         try {
-            sherpa = require('sherpa-onnx-node');
+            sherpa = loadSherpa();
         } catch (error) {
             throw new Error(`sherpa-onnx-node could not be loaded: ${error?.message || error}`, { cause: error });
         }
