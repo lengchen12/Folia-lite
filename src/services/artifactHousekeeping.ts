@@ -1,5 +1,6 @@
 import { artifactRepository, type ArtifactRepository } from './repositories/artifactRepository';
 import { deleteUnreferencedLocalCoverAssets } from './localCoverAssetService';
+import type { LocalSong } from '../types';
 
 export interface ArtifactSweepResult {
     /** Rows no song points at, before anything was touched. */
@@ -20,8 +21,10 @@ export interface ArtifactSweepResult {
 export const sweepOrphanArtifacts = async (
     repository: ArtifactRepository = artifactRepository,
     removeCovers: (ids: Iterable<string>) => Promise<void> = deleteUnreferencedLocalCoverAssets,
+    /** 已经读在手里的曲库摘要行；不给就由仓库自己分批扫 `local_music`。 */
+    songs?: readonly LocalSong[],
 ): Promise<ArtifactSweepResult> => {
-    const orphans = await repository.findOrphans();
+    const orphans = await repository.findOrphans(songs);
     if (orphans.length === 0) return { orphans: 0, removed: 0 };
 
     const orphanSet = new Set(orphans);

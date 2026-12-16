@@ -301,6 +301,7 @@ if (!portableMode) {
 // 主进程日志同时落盘：绿色版在 <exe>/data/logs/folia.log，安装版在 %APPDATA%\Folia\logs。
 // 追加写、按 8MB 轮转、旧文件改名保留（不删），重启之后旧记录还在。
 const { installFileLog, createRotatingAppender } = require('./logFile.cjs');
+const { createStartupTrace } = require('./startupTrace.cjs');
 const mainLog = installFileLog(path.join(app.getPath('logs'), 'folia.log'), {
   // `error` 单独留一份、留得久：正常日志按周算就够，报错的责任周期长得多。
   errorFilePath: path.join(app.getPath('logs'), 'app-errors.log'),
@@ -312,6 +313,15 @@ const localAppServer = createLocalAppServer({
   host: require('./appOrigin.cjs').APP_BIND_HOST,
 });
 console.log(`[Log] appending to ${mainLog.filePath}`);
+// D1：启动时间线落到 <data>/logs/startup-trace.log。主进程和渲染层的关键点都在这一条时间线里，
+// 相对进程启动的毫秒对前后对比才有用（首屏、卡顿、冷启动优化都看它）。
+const startupTrace = createStartupTrace({
+  filePath: path.join(app.getPath('logs'), 'startup-trace.log'),
+  startAt: typeof performance !== 'undefined' && Number.isFinite(performance.timeOrigin)
+    ? performance.timeOrigin
+    : Date.now(),
+});
+startupTrace.mark('main', 'moduleLoaded');
 
 const store = new Store({ projectName: 'Folia' });
 // 数据版本闸门（契约 I4 / D4）：新程序迁旧数据，旧程序不许碰新数据。
@@ -5132,6 +5142,12 @@ function createWindow(options = {}) {
   }
 
   mainWindow = win;
+  if (win && typeof win.once === 'function') {
+    startupTrace.mark('main', 'windowCreated');
+    win.once('ready-to-show', () => startupTrace.mark('main', 'windowReadyToShow'));
+    win.once('show', () => startupTrace.mark('main', 'windowShow'));
+    win.webContents.once('did-finish-load', () => startupTrace.mark('main', 'didFinishLoad'));
+  }
   isolateFirstPartyWindow(win);
   if (useMacNativeTrafficLights) {
     // 先藏起来，等渲染层按标题栏 reveal 再放出，避免启动时红绿灯常驻在沉浸页面上。
@@ -5338,6 +5354,7 @@ async function setMainWindowTransparentModeFromRemote(enabled) {
 }
 
 app.whenReady().then(async () => {
+  startupTrace.mark('main', 'whenReady');
   applyTileMemoryBudget(app, screen);
   const startupResult = await mainProcessStartupPromise;
   if (startupResult === 'duplicate') {
@@ -5348,13 +5365,15 @@ app.whenReady().then(async () => {
     return;
   }
 
-  // 这个应用不联网，Chromium 的 HTTP 缓存只会一直长。量一次，超过 512 MB 就清空；
-  // 不等结果——清缓存不该拖慢首窗。
-  void pruneChromiumCache(path.join(app.getPath('sessionData'), 'Cache')).then(result => {
-    if (result.cleared) {
-      console.log(`[Cache] cleared ${Math.round(result.bytes / (1024 * 1024))} MB of Chromium cache (${result.removed} entries)`);
-    }
-  }).catch(error => console.warn('[Cache] prune failed', error));
+  // 这个应用不联网，Chromium 的 HTTP 缓存只会一直长。量一次，超过 512 MB 就清空。
+  // C2：启动后 45 s 再量，让首屏、静态服务、封面协议先走完；清缓存不和冷启动抢 IO。
+  setTimeout(() => {
+    void pruneChromiumCache(path.join(app.getPath('sessionData'), 'Cache')).then(result => {
+      if (result.cleared) {
+        console.log(`[Cache] cleared ${Math.round(result.bytes / (1024 * 1024))} MB of Chromium cache (${result.removed} entries)`);
+      }
+    }).catch(error => console.warn('[Cache] prune failed', error));
+  }, 45_000);
 
   if (process.platform === 'win32') {
     app.setAppUserModelId(WINDOWS_APP_USER_MODEL_ID);
@@ -6197,7 +6216,7 @@ app.whenReady().then(() => setTimeout(() => {
 
 // 写盘计量：每 60 秒量一次数据目录里会长大的几个文件夹，按小时把增量写进日志
 // （docs/plans/perf-budget.md 第六节第 1 项）。只读目录、只写日志，没有 IPC，也不在启动路径上：
-// 第一次扫描在 ready 之后 5 秒才开始，之后由 unref 的定时器自己走。
+// C1：第一次扫描推迟到首屏稳定之后（ready 后 30 秒）才开始，之后由 unref 的定时器自己走。
 let diskUsageSampler = null;
 app.whenReady().then(() => setTimeout(() => {
   if (isAppQuitting) return;
@@ -6209,7 +6228,7 @@ app.whenReady().then(() => setTimeout(() => {
   } catch (error) {
     console.warn('[Disk] could not start the disk usage sampler', error?.message || error);
   }
-}, 5000));
+}, 30_000));
 
 // The same leftovers in the folder the listener chose for them (LEGACY_MODELS_DIRECTORY_SETTING_KEY)
 // are theirs, not the app's: deleted only when they say so, from the one-time prompt in the renderer
@@ -6544,6 +6563,22 @@ ipcMain.on('report-renderer-error', (event, entry) => {
   const url = typeof entry.url === 'string' ? entry.url.slice(0, 300) : '';
   console.error('[Renderer]', url, text);
 });
+
+// D1：渲染层的启动打点（bootstrapStart、splashHidden、homeMounted、landingTimerFired、
+// latticeChunkLoaded、libraryReadStart/libraryReadEnd、discoverDataReady、wallPainted、
+// firstCover、firstHifiReady、firstPaint、firstContentfulPaint、longtask）。只收第一方窗口，
+// 一行一条写进 data/logs/startup-trace.log，不写控制台。
+ipcMain.on('startup-trace', createSenderGuardedHandler({
+  channel: 'startup-trace',
+  isTrusted: isFirstPartyWindowContents,
+  handler: (_event, entry) => {
+    if (!entry || typeof entry !== 'object' || typeof entry.name !== 'string') return;
+    const name = entry.name.slice(0, 64);
+    const detail = typeof entry.detail === 'string' ? entry.detail.slice(0, 200) : '';
+    startupTrace.mark('renderer', name, detail);
+  },
+  onUntrusted: () => undefined,
+}));
 
 // 「在文件夹中显示」：只认 artifacts 里的文件，不让这条通道变成任意路径的揭示器。
 ipcMain.handle('reveal-artifact', firstParty('reveal-artifact', async (_event, filePath) => {

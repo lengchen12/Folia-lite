@@ -5,7 +5,10 @@ import type { LibraryQueryPort } from '../library/core/shared/session.contract';
 import type { SmartPlaylistId } from '../types/localDiscover';
 import { DEFAULT_SMART_PLAYLIST_ID } from '../services/discover/smartPlaylists';
 import { dayKeyOf } from '../services/discover/seededDraw';
-import { getStoredString, setStoredString } from './storagePrimitives';
+import { getStoredString, readStoredString, setStoredString } from './storagePrimitives';
+import { parseSearchHash } from '../library/search/searchRoute';
+import { defaultSmartPlaylist } from './useSmartPlaylistSettingsStore';
+import { startupPageOf } from './useStartupPageStore';
 
 // src/stores/useAppViewStore.ts
 // Which surface the app is showing, and the unified panel's own open/tab state.
@@ -184,11 +187,29 @@ const resolve = <T,>(next: React.SetStateAction<T>, previous: T): T => (
     typeof next === 'function' ? (next as (prev: T) => T)(previous) : next
 );
 
+// 启动落点 (B1)：设置里的「启动进播放页」由 useAppNavigation 的导航 effect 按队列恢复情况改写初始历史记录，
+// 「启动页 = 探索/队列」则第一帧就直接进 Lattice——省掉先画一屏用不上的 home 墙、600ms 后再切走和迟到加载 chunk。
+// 地址上是首页搜索（#search/…）时仍是 home：搜索只认地址（M2-08 D）。
+const resolveInitialView = (): { view: AppView; latticeSource: LatticeSource; discoverPlaylist: SmartPlaylistId } => {
+    const openPlayerOnLaunch = readStoredString('open_player_on_launch') === 'true';
+    const startupPage = startupPageOf();
+    const searchRoute = typeof window === 'undefined' ? null : parseSearchHash(window.location.hash);
+    const startsOnLattice = !openPlayerOnLaunch && searchRoute === null
+        && (startupPage === 'explore' || startupPage === 'queue');
+    return {
+        view: startsOnLattice ? 'lattice' : 'home',
+        latticeSource: startupPage === 'explore' ? 'discover' : 'queue',
+        discoverPlaylist: startupPage === 'explore' ? defaultSmartPlaylist() : DEFAULT_SMART_PLAYLIST_ID,
+    };
+};
+
+const initialViewState = resolveInitialView();
+
 export const useAppViewStore = create<AppViewState>((set, get) => ({
-    view: 'home',
-    latticeSource: 'queue',
+    view: initialViewState.view,
+    latticeSource: initialViewState.latticeSource,
     latticeReturnTileId: null,
-    discoverPlaylist: DEFAULT_SMART_PLAYLIST_ID,
+    discoverPlaylist: initialViewState.discoverPlaylist,
     discoverNonce: readStoredNonce(),
     isLatticeLeftForPage: false,
     isPanelOpen: false,

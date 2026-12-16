@@ -27,6 +27,11 @@ export type HifiSourceResponderOptions = {
 
 /** 每块 8 MB：太小是往返次数多，太大是一次性占住渲染端更久。 */
 const STAGE_CHUNK_BYTES = 8 * 1024 * 1024;
+/**
+ * C5：起播/切歌后先等这么久再把整首搬进主进程。启动头几秒渲染端在画首屏、解封面，
+ * 搬运 25 MB 的切片会抢同一根线程；这期间 Range 请求照旧走逐块回送。
+ */
+const STAGE_DELAY_MS = 5_000;
 
 const isValidRange = (offset: number, length: number) => (
     Number.isSafeInteger(offset) && offset >= 0 && Number.isSafeInteger(length) && length >= 0
@@ -36,6 +41,8 @@ export const createHifiSourceResponder = ({ respond, stage }: HifiSourceResponde
     const sources = new Map<string, Blob>();
     /** sourceKey → 这次暂存是否还要继续（注销就置 false，正在跑的那一轮下一块就停）。 */
     const staging = new Map<string, boolean>();
+    /** sourceKey → 还没到时的那只延迟计时器。 */
+    const stageTimers = new Map<string, ReturnType<typeof setTimeout>>();
 
     const stageWholeFile = async (sourceKey: string, file: Blob) => {
         if (!stage) return;
@@ -83,14 +90,29 @@ export const createHifiSourceResponder = ({ respond, stage }: HifiSourceResponde
     return {
         register: (sourceKey, file) => {
             sources.set(sourceKey, file);
-            // 后台搬运，不 await：起播不等它，搬完之前仍然走逐块请求。
-            void stageWholeFile(sourceKey, file);
+            const pending = stageTimers.get(sourceKey);
+            if (pending !== undefined) clearTimeout(pending);
+            if (!stage) return;
+            // 后台搬运，不 await：起播不等它，搬完之前仍然走逐块请求；留出起播那几秒再开始。
+            const timer = setTimeout(() => {
+                stageTimers.delete(sourceKey);
+                if (sources.get(sourceKey) !== file) return;
+                void stageWholeFile(sourceKey, file);
+            }, STAGE_DELAY_MS);
+            stageTimers.set(sourceKey, timer);
         },
         unregister: (sourceKey) => {
+            const timer = stageTimers.get(sourceKey);
+            if (timer !== undefined) {
+                clearTimeout(timer);
+                stageTimers.delete(sourceKey);
+            }
             sources.delete(sourceKey);
             staging.set(sourceKey, false);
         },
         clear: () => {
+            for (const timer of stageTimers.values()) clearTimeout(timer);
+            stageTimers.clear();
             sources.clear();
             for (const key of staging.keys()) staging.set(key, false);
         },

@@ -9,7 +9,9 @@
 // 约束（同契约 R2 / T4）：
 //   - 只绑 127.0.0.1（APP_BIND_HOST），不暴露到局域网；
 //   - 不换端口：端口被占就带着 EADDRINUSE 抛上去，由 main.cjs 弹框退出；
-//   - 不缓存：每次启动都读磁盘上的 dist，覆盖升级后不会拿到旧页面；
+//   - 入口不缓存：index.html 每次启动都读磁盘上的最新文件，覆盖升级后不会拿到旧页面；
+//     带内容哈希的 assets/*（vite 产物 `[name]-[hash].js/css`）可以长缓存，启动时直接命中
+//     Chromium HTTP 缓存，省掉重新取 4 MB 级首屏脚本的网络+解析往返（冷启动 A1）；
 //   - 路径先归一化再落盘：`..%2f`、NUL、绝对路径一律 400；
 //   - 没有扩展名的路径回 index.html（前端路由），有扩展名的未知文件 404。
 //
@@ -85,6 +87,20 @@ function isFile(fsLike, target) {
 }
 
 /**
+ * vite 产物 `assets/[name]-[hash].js` / `assets/[name]-[hash][extname]`（含 folium-icons/）
+ * 文件名里带 8 位内容哈希，内容变了文件名一定变，可以放心 immutable 长缓存。
+ * dist 根下 public/ 拷来的文件（index.html、runtime-config.js、icon.svg、licenses/…）没有哈希，不能长缓存。
+ * @param {string} relativePath 相对于 distDir 的 posix 路径
+ */
+function isHashedAsset(relativePath) {
+    const normalized = relativePath.replace(/\\/gu, '/');
+    if (!normalized.startsWith('assets/')) return false;
+    const base = normalized.slice(normalized.lastIndexOf('/') + 1);
+    // 形如 index-abc12345.js / index-abc12345.css / font-abc12345.woff2
+    return /-[A-Za-z0-9_-]{8,}\.[A-Za-z0-9]+$/u.test(base);
+}
+
+/**
  * @param {{
  *   distDir: string,
  *   port?: number,
@@ -130,6 +146,7 @@ function createLocalAppServer({
             return;
         }
         let target = requested;
+        let isFallbackEntry = false;
         if (!isFile(fsLike, target)) {
             const hasExtension = path.extname(target) !== '';
             if (hasExtension) {
@@ -137,6 +154,7 @@ function createLocalAppServer({
                 return;
             }
             target = path.join(path.resolve(distDir), 'index.html');
+            isFallbackEntry = true;
             if (!isFile(fsLike, target)) {
                 sendText(res, 404, 'Not found');
                 return;
@@ -151,11 +169,14 @@ function createLocalAppServer({
             sendText(res, 404, 'Not found');
             return;
         }
+        const relativeTarget = path.relative(path.resolve(distDir), target).replace(/\\/gu, '/');
+        const cacheControl = !isFallbackEntry && isHashedAsset(relativeTarget)
+            ? 'public, max-age=31536000, immutable'
+            : 'no-store';
         res.writeHead(200, {
             'Content-Type': type,
             'Content-Length': String(size),
-            // 覆盖升级后必须立刻拿到新文件，所以一律不缓存。
-            'Cache-Control': 'no-store',
+            'Cache-Control': cacheControl,
             // 本地服务，但保持和线上一致的浏览器保护，免得某天渲染层依赖了宽松策略。
             'X-Content-Type-Options': 'nosniff',
         });
@@ -216,5 +237,6 @@ function createLocalAppServer({
 module.exports = {
     DEFAULT_MIME,
     createLocalAppServer,
+    isHashedAsset,
     resolveRequestPath,
 };

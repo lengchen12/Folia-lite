@@ -876,6 +876,8 @@ declare global {
       clearAppLogs: () => Promise<{ files: number; bytes: number }>;
       /** Fire-and-forget carrier for uncaught renderer failures, so they outlive the window. */
       reportRendererError?: (entry: { at: number; url: string; text: string }) => void;
+      /** D1 startup timeline mark; the main process appends it to data/logs/startup-trace.log. */
+      startupTrace?: (entry: { name: string; at: number; detail?: string }) => void;
       generateTheme: (lyricsText: string, options?: { isPureMusic?: boolean; songTitle?: string }) => Promise<any>;
       /** Word-segments lyric lines with the user's configured model. Resolves to one boundary array per line. */
       segmentLyrics: (lines: string[]) => Promise<string[][]>;

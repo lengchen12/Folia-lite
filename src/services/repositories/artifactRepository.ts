@@ -1,5 +1,6 @@
 import { appDatabase, type AppDatabase } from '../appDatabase';
 import type { LocalArtifact, LocalArtifactKind, NewLocalArtifact } from '../../types/localArtifact';
+import type { LocalSong } from '../../types';
 
 const now = (): number => Date.now();
 /** 分批读表的批大小：足够摊薄单批时间，又不至于为一件小事排太多轮。 */
@@ -10,7 +11,8 @@ export interface ArtifactRepository {
     get(id: string): Promise<LocalArtifact | undefined>;
     list(kind?: LocalArtifactKind): Promise<LocalArtifact[]>;
     forget(id: string): Promise<void>;
-    findOrphans(): Promise<string[]>;
+    /** `songs`：调用方已经读出来的曲库摘要行；给了就不再整张扫 `local_music`。 */
+    findOrphans(songs?: readonly LocalSong[]): Promise<string[]>;
     forgetOrphans(): Promise<string[]>;
 }
 
@@ -62,18 +64,23 @@ export const createArtifactRepository = (database: AppDatabase = appDatabase): A
         }
     };
 
-    const findOrphans = async (): Promise<string[]> => {
+    const findOrphans = async (songs?: readonly LocalSong[]): Promise<string[]> => {
         const referenced = new Set<string>();
-        await readInChunks(
-            (offset, limit) => database.local_music.offset(offset).limit(limit).toArray(),
-            songs => {
-                for (const song of songs) {
-                    if (song.localCoverAssetId) referenced.add(song.localCoverAssetId);
-                    if (song.localLyricsAssetId) referenced.add(song.localLyricsAssetId);
-                    if (song.localStemsAssetId) referenced.add(song.localStemsAssetId);
-                }
-            },
-        );
+        const visit = (list: readonly LocalSong[]) => {
+            for (const song of list) {
+                if (song.localCoverAssetId) referenced.add(song.localCoverAssetId);
+                if (song.localLyricsAssetId) referenced.add(song.localLyricsAssetId);
+                if (song.localStemsAssetId) referenced.add(song.localStemsAssetId);
+            }
+        };
+        if (songs) {
+            visit(songs);
+        } else {
+            await readInChunks(
+                (offset, limit) => database.local_music.offset(offset).limit(limit).toArray(),
+                visit,
+            );
+        }
         const orphans: string[] = [];
         await readInChunks(
             (offset, limit) => database.local_artifacts.offset(offset).limit(limit).toArray(),

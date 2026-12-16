@@ -115,6 +115,7 @@ export const STORAGE_KEYS = [
     'web:folia_hifi_stream_silence',
     'web:folia_hifi_volume_confirmed',
     'web:folia_last_seen_ponder_onboarding_version',
+    'web:folia_legacy_cover_migration_done_v1',
     'web:folia_local_folder_roots',
     'web:folia_local_music_last_row',
     'web:folia_media_cache_limit_gb',

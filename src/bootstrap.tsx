@@ -8,8 +8,12 @@ import { ErrorBoundary } from './components/system/ErrorBoundary';
 import i18n from './i18n/config';
 import AppSplashGate from './components/AppSplashGate';
 import RemoteControlApp from './components/remote/RemoteControlApp';
-import { migrateLegacyLocalCoverAssetsInBackground } from './services/localCoverAssetService';
+import {
+    deleteUnreferencedLocalCoverAssets,
+    migrateLegacyLocalCoverAssetsInBackground,
+} from './services/localCoverAssetService';
 import { sweepOrphanArtifacts } from './services/artifactHousekeeping';
+import { readLocalLibrary } from './services/db';
 import { seedAffinityFromLibrary } from './services/taste/affinityStore';
 import { ensureBuiltinPlaylists } from './services/builtinPlaylists';
 import { normalizeSongRatings } from './services/songRating';
@@ -18,9 +22,21 @@ import { installLibrarySuiteChromeCommands } from './library/app/installLibraryS
 import { installNativeDragGuard } from './utils/nativeDragGuard';
 import { prewarmSavedVisualizer, prewarmVisualizersWhenIdle } from './components/visualizer/prewarmVisualizers';
 import { isMainAppSurface, isRemoteControlSurface } from './utils/appSurface';
+import { startupPageOf } from './stores/useStartupPageStore';
+import { readStoredString, setStoredString } from './stores/storagePrimitives';
 // 副作用 import：store 在模块加载时就把 `<html data-reduce-motion>` 写好并保持同步。放在 bootstrap
 // 而不是 App 里，是因为下面按 URL 挂的根不止 App —— 远程控制窗口的进度辉光也读这个属性。
 import './stores/useMotionSettingsStore';
+
+// C3：老封面迁移只完整跑一次，跑完记在 localStorage（登记在 dedicatus/storageKeys.mjs）。
+const LEGACY_COVER_MIGRATION_DONE_KEY = 'folia_legacy_cover_migration_done_v1';
+const legacyCoverMigrationDone = (): boolean => {
+    return readStoredString(LEGACY_COVER_MIGRATION_DONE_KEY) === '1';
+};
+const markLegacyCoverMigrationDone = (): void => {
+    // 存不下就算了：下次启动再查一遍，没老数据时空跑一趟。
+    setStoredString(LEGACY_COVER_MIGRATION_DONE_KEY, '1');
+};
 
 // src/bootstrap.tsx
 // Mounts the React app after index.tsx installs runtime-level browser shims.
@@ -99,19 +115,30 @@ if (isMainApp) prewarmSavedVisualizer();
 // Covers written by older builds may still sit in IndexedDB as Blobs; move them into the Electron
 // store in the background, as startup did through the removed Web cover runtime.
 if (isMainApp) {
-    enqueueStartupIdleTask('legacy cover migration', () => migrateLegacyLocalCoverAssetsInBackground());
+    // C3：迁移真的跑完一次就记标记，以后的启动不必再排这趟活。
+    if (!legacyCoverMigrationDone()) {
+        enqueueStartupIdleTask('legacy cover migration', async () => {
+            const completed = await migrateLegacyLocalCoverAssetsInBackground();
+            if (completed) markLegacyCoverMigrationDone();
+        });
+    }
 }
 
 // 没有歌再引用的封面（删歌、删目录、重扫换过的老封面）会一直躺在 `local-cover-assets/` 里。
 // 这一趟要遍历整张 `local_music`：排进启动空闲队列，首屏和书墙首帧都不和它抢主线程。
 if (isMainApp) {
-    enqueueStartupIdleTask('orphan artifact sweep', () => sweepOrphanArtifacts()
-        .then(result => {
+    enqueueStartupIdleTask('orphan artifact sweep', async () => {
+        // C3：引用集合直接用已读在内存里的曲库摘要行，不再为了这一趟重建整张 `local_music`。
+        const library = await readLocalLibrary();
+        try {
+            const result = await sweepOrphanArtifacts(undefined, deleteUnreferencedLocalCoverAssets, library.ok ? library.songs : undefined);
             if (result.removed > 0) {
                 console.log(`[Storage] swept ${result.removed} of ${result.orphans} orphan artifacts`);
             }
-        })
-        .catch((error: unknown) => console.warn('[Storage] orphan sweep failed', error)));
+        } catch (error: unknown) {
+            console.warn('[Storage] orphan sweep failed', error);
+        }
+    });
 }
 
 // 曲库里的播放次数在喜爱度引擎之前就积着，拿它们播一次种，免得升级后每首歌都从 50 分重新开始。
@@ -122,6 +149,12 @@ if (isMainApp) {
             if (seeded > 0) console.log(`[Taste] seeded ${seeded} affinity rows from the library`);
         })
         .catch((error: unknown) => console.warn('[Taste] seeding the affinity rows failed', error)));
+}
+
+// B1：启动页选了探索 / 队列墙时第一帧就进 Lattice，先发起 chunk 下载，别等渲染到 Suspense 才去取。
+const startupPage = startupPageOf();
+if (isMainApp && (startupPage === 'explore' || startupPage === 'queue')) {
+    void import('./components/app/lattice/Lattice').catch(() => undefined);
 }
 
 renderApp();

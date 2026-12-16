@@ -21,7 +21,7 @@ describe('startupIdleQueue', () => {
         vi.restoreAllMocks();
     });
 
-    it('整体推迟 30 s，然后一条一条按顺序跑', async () => {
+    it('整体推迟 90 s，然后一条一条按顺序跑', async () => {
         const { enqueueStartupIdleTask, startStartupIdleQueue } = await loadQueue();
         const order: string[] = [];
         enqueueStartupIdleTask('first', () => {
@@ -32,7 +32,7 @@ describe('startupIdleQueue', () => {
         });
 
         startStartupIdleQueue();
-        await vi.advanceTimersByTimeAsync(29_000);
+        await vi.advanceTimersByTimeAsync(89_000);
         expect(order).toEqual([]);
 
         await vi.advanceTimersByTimeAsync(1_100);
@@ -54,7 +54,7 @@ describe('startupIdleQueue', () => {
         });
 
         startStartupIdleQueue();
-        await vi.advanceTimersByTimeAsync(31_000);
+        await vi.advanceTimersByTimeAsync(91_000);
         await vi.advanceTimersByTimeAsync(400);
 
         expect(order).toEqual(['fine']);
@@ -71,8 +71,8 @@ describe('startupIdleQueue', () => {
         enqueueStartupIdleTask('while playing', run);
 
         startStartupIdleQueue();
-        await vi.advanceTimersByTimeAsync(31_000);
-        // 30 s 到了，但首屏那会儿正在放歌：先不跑。
+        await vi.advanceTimersByTimeAsync(91_000);
+        // 90 s 到了，但首屏那会儿正在放歌：先不跑。
         expect(run).not.toHaveBeenCalled();
 
         usePlaybackStore.setState({ playerState: PlayerState.PAUSED });
@@ -89,7 +89,7 @@ describe('startupIdleQueue', () => {
         startStartupIdleQueue();
         startStartupIdleQueue();
 
-        await vi.advanceTimersByTimeAsync(31_000);
+        await vi.advanceTimersByTimeAsync(91_000);
         expect(run).toHaveBeenCalledTimes(1);
     });
 });

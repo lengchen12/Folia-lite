@@ -17,7 +17,7 @@ import {
 const MIGRATION_BATCH_SIZE = 20;
 const ASSET_WRITE_CONCURRENCY = 3;
 const pendingPayloads = new Map<string, Blob>();
-let migrationPromise: Promise<void> | null = null;
+let migrationPromise: Promise<boolean> | null = null;
 let migrationAbortController: AbortController | null = null;
 
 type LegacyLocalSongRecord = LocalSong & { embeddedCover?: Blob };
@@ -259,7 +259,7 @@ const migrateLegacySongRecords = async (
 };
 
 // Migrates bounded batches and leaves every failed Blob untouched for the next startup.
-export const migrateLegacyLocalCoverAssetsInBackground = (): Promise<void> => {
+export const migrateLegacyLocalCoverAssetsInBackground = (): Promise<boolean> => {
   if (migrationPromise) return migrationPromise;
   const controller = new AbortController();
   migrationAbortController = controller;
@@ -281,10 +281,13 @@ export const migrateLegacyLocalCoverAssetsInBackground = (): Promise<void> => {
       window.dispatchEvent(new CustomEvent('folia-local-music-updated'));
     }
   })();
-  const tracked = run.catch(error => {
+  // 返回是否完整跑完（没有中止也没有失败）：bootstrap 只在完整跑完后记「已迁移」标记，
+  // 下次启动才不用再查一遍老数据（C3：一次性标记）。
+  const tracked = run.then(() => !controller.signal.aborted).catch(error => {
     if (!controller.signal.aborted) {
       console.warn('[LocalCoverAsset] Background migration stopped; it will retry on the next startup', error);
     }
+    return false;
   }).finally(() => {
     if (migrationAbortController === controller) migrationAbortController = null;
     if (migrationPromise === tracked) migrationPromise = null;

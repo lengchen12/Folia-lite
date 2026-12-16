@@ -1,4 +1,4 @@
-import Dexie, { type Table } from 'dexie';
+import Dexie, { type Table, type Transaction } from 'dexie';
 import type { LocalPlaylist, LocalSong } from '../types';
 import type { LocalLibraryAssignment, LocalLibraryEntity } from '../types/localLibrary';
 import type { LocalArtifact } from '../types/localArtifact';
@@ -9,6 +9,7 @@ import type { ArtistPhoto, ArtistProfile } from '../types/artistInfo';
 import type { YearReviewRecord } from '../types/yearReview';
 import { migrateLegacyLocalSongRecords } from './localLibraryV8Migration';
 import { getLocalSongAlbumContextKey } from '../utils/localLibraryNames';
+import { stripSongPayloads } from './localSongSummary';
 
 // src/services/appDatabase.ts
 // Owns the complete typed Dexie schema for local songs, entities, and content-addressed cover assets.
@@ -36,6 +37,8 @@ export class AppDatabase extends Dexie {
   media_cache!: Table<StoredCacheEntry, string>;
   metadata_cache!: Table<StoredCacheEntry, string>;
   local_music!: Table<LocalSong, string>;
+  /** 与 local_music 同步维护的「剥掉歌词正文」副本：首屏只读这张表，正文按曲读 local_music。 */
+  local_music_summaries!: Table<LocalSong, string>;
   local_playlists!: Table<LocalPlaylist, string>;
   play_events!: Table<PlayEvent, string>;
   play_daily!: Table<PlayDaily, string>;
@@ -49,6 +52,9 @@ export class AppDatabase extends Dexie {
   artist_profiles!: Table<ArtistProfile, string>;
   artist_photos!: Table<ArtistPhoto, string>;
   year_reviews!: Table<YearReviewRecord, string>;
+
+  /** local_music 每被写一次（含 bulk 与 modify）就 +1：会话级摘要缓存据此判断是否作废。 */
+  localMusicRevision = 0;
 
   constructor(name = APP_DATABASE_NAME) {
     super(name);
@@ -309,6 +315,84 @@ export class AppDatabase extends Dexie {
       year_reviews: 'id, year, generatedAt',
     });
 
+    // 1.8：首屏列表只读摘要表。local_music 的歌词正文是重载荷，整表读会把每首歌的正文都克隆进内存；
+    // 摘要表在同一个写事务里由下面的钩子维护（显式包事务的写点与直接写 local_music 的都一样）。
+    this.version(1.8).stores({
+      session: '',
+      api_cache: 'key',
+      user_cache: 'key',
+      media_cache: 'key',
+      metadata_cache: 'key',
+      local_music: 'id, localCoverAssetId, localLyricsAssetId, localStemsAssetId, albumContextKey, playCount, lastPlayedAt',
+      local_music_summaries: 'id',
+      local_playlists: 'id, kind, updatedAt',
+      play_events: 'id, songId, startedAt, day, endReason, [songId+startedAt]',
+      play_daily: 'id, day, songId, [day+songId]',
+      local_music_tombstones: 'id, identityKey, deletedAt',
+      theme_registry: 'fingerprint',
+      local_library_entities: 'id, kind, *normalizedAliases, mergedInto, needsReview, createdAt',
+      local_library_assignments: 'songId, *artistEntityIds, albumEntityId, artistOrigin, albumOrigin',
+      local_cover_assets: 'id',
+      local_artifacts: 'id, kind',
+      song_affinity: 'songId, recent, history, updatedDay, mutedUntil',
+      artist_profiles: 'id, updatedAt',
+      artist_photos: 'id, entityId, createdAt, [entityId+createdAt]',
+      year_reviews: 'id, year, generatedAt',
+    }).upgrade(async transaction => {
+      const songs = await transaction.table<LocalSong, string>('local_music').toArray();
+      if (songs.length === 0) return;
+      await transaction.table<LocalSong, string>('local_music_summaries').bulkPut(songs.map(stripSongPayloads));
+    });
+
+    // 摘要必须在写 local_music 的同一个事务里更新，否则正文与摘要会有一刻不一致。钩子里往另一张表写，
+    // 要求那张表在当前事务的 store 范围内；这里把摘要表自动加进每个写 local_music 的读写事务，
+    // 这样任何一处直接写 local_music 的代码（含测试）都不必记得多包一层事务。
+    const SUMMARY_TABLE = 'local_music_summaries';
+    const LIVE_SONG_TABLE = 'local_music';
+    this.use({
+      stack: 'dbcore',
+      name: 'local-song-summaries-scope',
+      create: downlevel => ({
+        ...downlevel,
+        transaction: (stores, mode, options) => {
+          const hasSummaryTable = downlevel.schema.tables.some(table => table.name === SUMMARY_TABLE);
+          const needsSummary = mode === 'readwrite'
+            && hasSummaryTable
+            && stores.includes(LIVE_SONG_TABLE)
+            && !stores.includes(SUMMARY_TABLE);
+          return downlevel.transaction(needsSummary ? [...stores, SUMMARY_TABLE] : stores, mode, options);
+        },
+      }),
+    });
+
+    const summaryTableIn = (transaction: Transaction): Table<LocalSong, string> | null => {
+      const storeNames = transaction.idbtrans.objectStoreNames;
+      if (!Array.from(storeNames).includes(SUMMARY_TABLE)) return null;
+      return transaction.table<LocalSong, string>(SUMMARY_TABLE);
+    };
+
+    const writeSongSummary = (transaction: Transaction, song: LocalSong): void => {
+      const summaries = summaryTableIn(transaction);
+      if (!summaries) return;
+      this.localMusicRevision += 1;
+      void summaries.put(stripSongPayloads(song)).catch(() => undefined);
+    };
+
+    this.local_music.hook('creating', (_primKey, obj, transaction) => {
+      writeSongSummary(transaction, obj);
+    });
+
+    this.local_music.hook('updating', (modifications, _primKey, obj, transaction) => {
+      writeSongSummary(transaction, applySongModifications(obj, modifications));
+    });
+
+    this.local_music.hook('deleting', (primKey, _obj, transaction) => {
+      const summaries = summaryTableIn(transaction);
+      if (!summaries) return;
+      this.localMusicRevision += 1;
+      void summaries.delete(primKey).catch(() => undefined);
+    });
+
     this.on('versionchange', event => {
       this.close();
       if (typeof window !== 'undefined') {
@@ -320,5 +404,26 @@ export class AppDatabase extends Dexie {
     });
   }
 }
+
+// Dexie 的 updating 钩子给的是「改动」而不是更新后的整行：嵌套对象用点号 keyPath，值为 undefined 表示删键。
+// 只在经过的中间对象上做浅拷贝，现有行不会被改到。
+const applySongModifications = (song: LocalSong, modifications: object): LocalSong => {
+  const merged: Record<string, unknown> = { ...song };
+  for (const [keyPath, value] of Object.entries(modifications)) {
+    const keys = keyPath.split('.');
+    let target = merged;
+    for (let index = 0; index < keys.length - 1; index += 1) {
+      const key = keys[index];
+      const source = target[key];
+      const next: Record<string, unknown> = source && typeof source === 'object' ? { ...(source as Record<string, unknown>) } : {};
+      target[key] = next;
+      target = next;
+    }
+    const leaf = keys[keys.length - 1];
+    if (value === undefined) Reflect.deleteProperty(target, leaf);
+    else target[leaf] = value;
+  }
+  return merged as unknown as LocalSong;
+};
 
 export const appDatabase = new AppDatabase();

@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { MOTION_MS } from '../../motion/tokens';
 import { COVER_MAX_SIZE, COVER_SIZE_STEPS, getSizedCoverUrl, resolveCoverSizeStep } from '../../utils/coverUrl';
+import { markStartupOnce } from '../../services/debug/startupTrace';
 
 // src/components/wall/useWallPosterArtwork.ts
 // Picks which variant of a cover one poster paints. The wall draws the same list (the play queue,
@@ -92,6 +93,7 @@ const decodeVariant = (url: string): Promise<boolean> => {
         }))
         .then(() => {
             remember(decodedVariants, url);
+            markStartupOnce('firstCover');
             return true;
         })
         .catch(() => {

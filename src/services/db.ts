@@ -1,6 +1,7 @@
 import type { LocalLibrarySnapshot, LocalSong } from '../types';
 import type { MigrationResult } from '../utils/lyrics/renderHints';
 import { appDatabase } from './appDatabase';
+import { markStartupOnce } from './debug/startupTrace';
 import type { SessionData } from './dbTypes';
 import {
   assignImportedSongs,
@@ -204,6 +205,8 @@ export const saveLocalSongs = async (songs: LocalSong[]): Promise<void> => {
 let localLibraryInitOnce: Promise<void> | null = null;
 // 并发读曲库共用同一次读：启动期 useLocalLibrary 与会话恢复都会在首帧后马上要一遍。
 let localSongsInFlight: Promise<LocalLibraryRead> | null = null;
+// 会话级摘要缓存：曲库行只在 local_music 变化时才要重读（localMusicRevision 每次写入 +1）。
+let localSongsCache: { revision: number; songs: LocalSong[] } | null = null;
 
 const ensureLocalLibraryInitializedOnce = (): Promise<void> => {
   if (!localLibraryInitOnce) {
@@ -219,6 +222,7 @@ const ensureLocalLibraryInitializedOnce = (): Promise<void> => {
 export const invalidateLocalLibraryInitialization = (): void => {
   localLibraryInitOnce = null;
   localSongsInFlight = null;
+  localSongsCache = null;
 };
 
 export type LocalLibraryRead = {
@@ -232,8 +236,12 @@ export type LocalLibraryRead = {
 };
 
 export const readLocalLibrary = async (): Promise<LocalLibraryRead> => {
+  if (localSongsCache && localSongsCache.revision === appDatabase.localMusicRevision) {
+    return { songs: structuredClone(localSongsCache.songs), ok: true };
+  }
   if (!localSongsInFlight) {
     localSongsInFlight = (async () => {
+      markStartupOnce('libraryReadStart');
       // 归属补全失败不该让整份曲库读不出来：它只是把缺归属的行补上，行本身还在。修不成也照读，
       // 下次读会重试（`ensureLocalLibraryInitializedOnce` 在失败时已经把一次性标记清掉了）。
       try {
@@ -241,9 +249,16 @@ export const readLocalLibrary = async (): Promise<LocalLibraryRead> => {
       } catch (error) {
         console.error('[DB] Failed to repair the library assignments', error);
       }
+      const revisionBefore = appDatabase.localMusicRevision;
       try {
-        return { songs: await readLocalSongSummaries(), ok: true };
+        const songs = await readLocalSongSummaries();
+        markStartupOnce('libraryReadEnd');
+        if (appDatabase.localMusicRevision === revisionBefore) {
+          localSongsCache = { revision: revisionBefore, songs };
+        }
+        return { songs: structuredClone(songs), ok: true };
       } catch (error) {
+        markStartupOnce('libraryReadEnd', 'failed');
         console.error('[DB] Failed to get local songs', error);
         return { songs: [], ok: false };
       }

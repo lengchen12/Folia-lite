@@ -3,6 +3,7 @@ import { isBlob } from '../../utils/blobGuards';
 import { getLocalSongAlbumContextKey } from '../../utils/localLibraryNames';
 import { migrateLocalSongsRenderHints, migrateMatchedLyricsCarrierRenderHints } from '../../utils/lyrics/storageMigration';
 import { appDatabase } from '../appDatabase';
+import { stripSongPayloads } from '../localSongSummary';
 import { putCacheEntry, readCacheEntry } from './cacheRepository';
 
 // src/services/repositories/localSongRepository.ts
@@ -133,24 +134,31 @@ export const readLocalSong = async (id: string): Promise<LocalSong | undefined> 
     return (await migrateStoredLocalSongs([storedSong]))[0];
 };
 
-/** 首屏只需要「列表能画出来」的字段：歌词正文按曲读，别把整张表的正文克隆进内存。 */
-const stripSongPayloads = (song: LocalSong): LocalSong => {
-    const light = { ...song };
-    delete light.localLyricsContent;
-    delete light.localSidecarLyricsContent;
-    delete light.localTranslationLyricsContent;
-    delete light.embeddedLyricsContent;
-    delete light.embeddedTranslationLyricsContent;
-    return light;
+const rebuildLocalSongSummaries = async (): Promise<void> => {
+    await appDatabase.transaction('rw', [appDatabase.local_music, appDatabase.local_music_summaries], async () => {
+        const songs = await appDatabase.local_music.toArray();
+        await appDatabase.local_music_summaries.clear();
+        if (songs.length > 0) await appDatabase.local_music_summaries.bulkPut(songs.map(stripSongPayloads));
+    });
 };
 
-export const readLocalSongSummaries = async (): Promise<LocalSong[]> => (
-    (await readLocalSongs()).map(stripSongPayloads)
-);
+// 首屏只需要「列表能画出来」的字段：读摘要表（不含歌词正文），别再整表克隆 local_music。
+// 摘要由 appDatabase 的钩子在同一写事务里维护；行数对不上（clear() 这类不逐行触发钩子的操作，
+// 或异常中断）就整表重建一次。
+export const readLocalSongSummaries = async (): Promise<LocalSong[]> => {
+    if ((await readStorageRulesVersion()) !== STORAGE_RULES_VERSION) {
+        await readLocalSongs();
+    }
+    const [storedCount, summaryCount] = await Promise.all([
+        appDatabase.local_music.count(),
+        appDatabase.local_music_summaries.count(),
+    ]);
+    if (storedCount !== summaryCount) await rebuildLocalSongSummaries();
+    return appDatabase.local_music_summaries.toArray();
+};
 
 export const removeLocalSongs = async (ids: string[]): Promise<void> => {
     if (ids.length > 0) {
         await appDatabase.local_music.bulkDelete(ids);
     }
 };
-

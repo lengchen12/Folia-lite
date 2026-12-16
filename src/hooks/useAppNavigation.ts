@@ -29,6 +29,7 @@ import type { SmartPlaylistId } from '../types/localDiscover';
 import { usePlaybackStore } from '../stores/usePlaybackStore';
 import { resolvePlaybackSurface, usePlaybackEntryViewStore, type PlaybackEntryView } from '../stores/usePlaybackEntryViewStore';
 import { setStatusMessage } from '../stores/useStatusMessageStore';
+import { startupPageOf, type StartupPage } from '../stores/useStartupPageStore';
 import i18n from '../i18n/config';
 
 // src/hooks/useAppNavigation.ts
@@ -124,11 +125,39 @@ export const isStartupLatticeDeferred = ({
 // startup view is chosen; a deferred Lattice launch waits at most this long for it.
 const STARTUP_LATTICE_RESTORE_WINDOW_MS = 10000;
 
-const getStartupView = (): ViewState => resolveStartupView({
+export type StartupLanding = { view: ViewState; latticeSource: LatticeSource };
+
+/**
+ * 一次启动该落在哪个视图（B1）：先看「启动进播放页」（队列恢复完后可能从 player 换成 lattice 队列墙），
+ * 否则看「启动页 = 探索/队列」——第一帧直接进 Lattice，不再先画 home 墙等 600ms。
+ * FM 里队列墙打不开，退回 home；探索页不是队列，不受影响。
+ */
+export const resolveStartupLanding = ({
+    openPlayerOnLaunch,
+    playbackEntryView,
+    isFmMode,
+    queueLength,
+    startupPage,
+}: {
+    openPlayerOnLaunch: boolean;
+    playbackEntryView: PlaybackEntryView;
+    isFmMode: boolean;
+    queueLength: number;
+    startupPage: StartupPage;
+}): StartupLanding => {
+    const view = resolveStartupView({ openPlayerOnLaunch, playbackEntryView, isFmMode, queueLength });
+    if (view !== 'home') return { view, latticeSource: 'queue' };
+    if (startupPage === 'explore') return { view: 'lattice', latticeSource: 'discover' };
+    if (startupPage === 'queue' && !isFmMode) return { view: 'lattice', latticeSource: 'queue' };
+    return { view: 'home', latticeSource: 'queue' };
+};
+
+const getStartupLanding = (): StartupLanding => resolveStartupLanding({
     openPlayerOnLaunch: localStorage.getItem(OPEN_PLAYER_ON_LAUNCH_KEY) === 'true',
     playbackEntryView: usePlaybackEntryViewStore.getState().playbackEntryView,
     isFmMode: usePlaybackStore.getState().isFmMode,
     queueLength: usePlaybackStore.getState().playQueue.length,
+    startupPage: startupPageOf(),
 });
 
 const LOCAL_MUSIC_LAST_ROW_KEY = 'folia_local_music_last_row';
@@ -258,8 +287,16 @@ export function useAppNavigation() {
         // 刷新在一张搜索结果上（地址带 #search/…）时要留在这条地址上：先读它，再让下面的 replaceState 别把它抹掉。
         // 搜索是首页的一个状态，所以这种启动一律落在 home，而不是设置里选的「启动进播放页」。
         const startupSearchRoute = parseSearchHash(window.location.hash);
-        const initialView: ViewState = startupSearchRoute ? 'home' : getStartupView();
-        const initialState = buildHistoryState(initialView);
+        const startupLanding: StartupLanding = startupSearchRoute
+            ? { view: 'home', latticeSource: 'queue' }
+            : getStartupLanding();
+        const initialView: ViewState = startupLanding.view;
+        const initialState: NavigationHistoryState = {
+            ...buildHistoryState(initialView),
+            ...(initialView === 'lattice' && startupLanding.latticeSource !== 'queue'
+                ? { latticeSource: startupLanding.latticeSource }
+                : {}),
+        };
         window.history.replaceState(
             initialState,
             '',
@@ -319,7 +356,13 @@ export function useAppNavigation() {
             finishCollectionTraversal();
             const state = event.state as NavigationHistoryState | null;
             if (!state) {
-                const fallbackState = buildHistoryState(getStartupView());
+                const fallbackLanding = getStartupLanding();
+                const fallbackState: NavigationHistoryState = {
+                    ...buildHistoryState(fallbackLanding.view),
+                    ...(fallbackLanding.view === 'lattice' && fallbackLanding.latticeSource !== 'queue'
+                        ? { latticeSource: fallbackLanding.latticeSource }
+                        : {}),
+                };
                 window.history.replaceState(fallbackState, '', fallbackState.view === 'player' ? '#player' : fallbackState.view === 'lattice' ? '#lattice' : '#home');
                 historyJournal.reset(fallbackState);
                 restoreHistoryState(fallbackState);

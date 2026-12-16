@@ -14,6 +14,7 @@ import {
     type HifiEngine,
 } from './hifiEngineRules';
 import { createHifiSourceResponder } from './hifiSourceResponder';
+import { markStartupOnce } from '../debug/startupTrace';
 
 // src/services/hifi/hifiEngine.ts
 // 渲染端的 HiFi 引擎客户端：包住 window.electron.hifi，把主进程推来的状态写进 useHifiEngineStore，把时钟、错误和状态
@@ -140,7 +141,11 @@ export const createHifiEngine = (
         return runtime;
     };
 
-    const refreshRuntime = async () => keepRuntime(await invoke('runtime status', null, api => api.getRuntimeStatus()));
+    const refreshRuntime = async () => {
+        const runtime = keepRuntime(await invoke('runtime status', null, api => api.getRuntimeStatus()));
+        if (runtime?.available) markStartupOnce('firstHifiReady', 'runtime');
+        return runtime;
+    };
 
     /**
      * 把设置推给主进程。和上一次发出的一样就跳过；手动 mpv 路径变了，等主进程收下后重新取运行时状态，
@@ -184,6 +189,7 @@ export const createHifiEngine = (
         const fields = { trackKey: request.trackKey, sourceKind: request.source.kind };
         if (result.ok) {
             acceptState(result.state);
+            markStartupOnce('firstHifiReady', 'load');
             console.info('[HiFi] load ready', fields);
             return result;
         }

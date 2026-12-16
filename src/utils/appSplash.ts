@@ -1,5 +1,6 @@
 // src/utils/appSplash.ts
 // 控制 index.html 内联的首屏加载遮罩：React 挂载后淡出，动画结束再从 DOM 摘掉。
+import { markStartupOnce } from '../services/debug/startupTrace';
 
 const SPLASH_ELEMENT_ID = 'app-splash';
 // 与 index.html 中 #app-splash 的 transition 时长保持一致。
@@ -12,5 +13,9 @@ export const hideAppSplash = (): void => {
         return;
     }
     splash.classList.add('is-hiding');
-    window.setTimeout(() => splash.remove(), FADE_OUT_MS);
+    window.setTimeout(() => {
+        splash.remove();
+        // D1：遮罩真正从 DOM 摘掉 = 首屏不再被挡；在淡出结束那一刻记。
+        markStartupOnce('splashHidden');
+    }, FADE_OUT_MS);
 };

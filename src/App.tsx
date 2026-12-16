@@ -19,10 +19,15 @@ import PlaylistImportReportHost from './components/app/overlays/PlaylistImportRe
 // Lazy so animejs (~38KB gz) stays out of the bootstrap chunk: this overlay only ever draws when the
 // animation switch is on AND the mode is automix, both off by default, so it is mounted only then.
 const AutomixTransitionAnimation = lazy(() => import('./components/app/overlays/AutomixTransitionAnimation'));
-const loadLattice = () => import('./components/app/lattice/Lattice');
+const loadLattice = () => import('./components/app/lattice/Lattice').then((module) => {
+    // D1：Lattice 这一块（墙 / 列表）真正到位。
+    markStartupOnce('latticeChunkLoaded');
+    return module;
+});
 const Lattice = lazy(loadLattice);
 import { useVisualizerAroundWall, wallExitCompleted, WALL_LAYER } from './components/app/lattice/wallLayer';
 import { useMorphKeepsHost } from './components/collectionFlight';
+import { markStartupOnce } from './services/debug/startupTrace';
 import LegacyModelsPrompt from './components/modal/LegacyModelsPrompt';
 import LyricExportDialogHost from './components/panelTab/LyricExportDialogHost';
 import HistoryDayPanel from './components/app/overlays/history-day/HistoryDayPanel';
@@ -632,7 +637,7 @@ export default function App() {
     } = useAppNavigation();
 
     // 启动时的默认主页：一次启动只落一次，之后手动切走的页面不再被拽回来。
-    useStartupPageLanding(navigateToLattice);
+    useStartupPageLanding();
     const reduceLatticeMotion = useReducedMotionFor('lattice');
     const visualizerAroundWall = useVisualizerAroundWall();
     useDoubleTabSearch();

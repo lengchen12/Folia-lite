@@ -5,6 +5,7 @@
 // 这一层不做任何「读」的决策：谁喜欢什么由 affinityModel 算，这里只负责取、算、放。
 
 import { appDatabase } from '../appDatabase';
+import { readLocalSongSummaries } from '../repositories/localSongRepository';
 import { dayOf } from '../history/historyDay';
 import type { PlayEvent } from '../../types/localHistory';
 import type { SongAffinity } from '../../types/taste';
@@ -283,13 +284,18 @@ export const seedAffinityFromLibrary = async (): Promise<number> => {
     }
     let seeded = 0;
     try {
-        const rows = await appDatabase.local_music.toArray();
+        // C3：只读摘要行（不带歌词正文），已有分数的歌不覆盖。
+        const rows = await readLocalSongSummaries();
+        const existing = new Set(await appDatabase.song_affinity.toCollection().primaryKeys());
         const at = Date.now();
         const today = todayOf(at);
         const pending: SongAffinity[] = [];
         for (const song of rows) {
             const plays = song.playCount ?? 0;
             if (plays < SEED_MIN_PLAYS) {
+                continue;
+            }
+            if (existing.has(song.id)) {
                 continue;
             }
             const completed = song.completedCount ?? 0;

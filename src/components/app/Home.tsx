@@ -1,4 +1,4 @@
-import React, { useMemo } from 'react';
+import React, { useEffect, useMemo } from 'react';
 import GridViewOverlayHost from '../../library/app/GridViewOverlayHost';
 import { resolveLibrarySurface } from '../../library/registry';
 import { useLibrarySuiteStore } from '../../library/core/suite/useLibrarySuiteStore';
@@ -7,6 +7,7 @@ import { useLibraryHomeResources } from '../../library/app/useLibraryHomeResourc
 import { createLibraryPlaybackPort } from '../../library/app/createLibraryPlaybackPort';
 import type { HomeViewModel } from './home/buildHomeModel';
 import { countRender } from '../../dev/renderCount';
+import { markStartupOnce } from '../../services/debug/startupTrace';
 
 // App-level entry for the home surface backed by a view model.
 // 首页 surface 经 Library registry 解析：选中的 suite 实现了首页就用它，否则回退默认 suite（网格的 Grid3D）。
@@ -26,6 +27,10 @@ const Home: React.FC<AppHomeProps> = ({ model, isHomeFullyHidden, isInteractive 
     // 首页资源（在线收藏专辑、电台 feed、Navidrome 概览、文件夹树、导入与打开等首页动作）：首页一份，任何 suite 的
     // 首页都订阅同一份，换 suite 不重新请求；首页整个藏起或卸载时才作废（回来重新读）。
     const homeResources = useLibraryHomeResources(model.surfaceProps, { active: !isHomeFullyHidden });
+    // D1：首页第一次真的可见（非隐藏）。
+    useEffect(() => {
+        if (!isHomeFullyHidden) markStartupOnce('homeMounted');
+    }, [isHomeFullyHidden]);
     // 首页的播放端口（资料库卡片上的歌单选择器用它）。
     const playback = useMemo(() => createLibraryPlaybackPort(model.surfaceProps), [model.surfaceProps]);
     if (isHomeFullyHidden) {

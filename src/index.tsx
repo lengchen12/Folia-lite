@@ -6,9 +6,13 @@ import { installRendererErrorOverlay } from './dev/rendererErrorOverlay';
 import { installMemorySampleFeed } from './services/debug/memorySamples';
 import { applyMotionCssVariables } from './motion/tokens';
 import { installLayoutBand } from './utils/layoutBand';
+import { installStartupTraceObservers, markStartupOnce } from './services/debug/startupTrace';
 // import { installCoverSizeAudit } from './services/debug/coverSizeSamples';
 // @ts-ignore
 globalThis.Buffer = Buffer;
+// D1：启动时间线从模块求值就开始计——first-paint / first-contentful-paint / longtask 也在观察范围内。
+installStartupTraceObservers();
+markStartupOnce('bootstrapStart');
 // First, so the debug overlay's console tab has the startup lines too - they are where a failure
 // to reach a library or restore a session shows up.
 installConsoleLogCapture();

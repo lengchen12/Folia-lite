@@ -35,6 +35,8 @@ import { clearShadowSpectrum, setShadowSpectrum } from './shadowSpectrumSource';
 // breath instead of the previous song's spectrum.
 
 export function useShadowSpectrumSync(isHifiActive: boolean): void {
+    // C5：启动头几秒先不搬 25 MB 的音频给二次解码谱：首屏、封面、首轮库读先吃这口线程。
+    const STARTUP_SPECTRUM_DEFER_MS = 5_000;
     // The store keeps the playback snapshot; `localRef` is only declared on UnifiedSong.
     const song = usePlaybackStore<(SongResult & { localRef?: { songId: string } }) | null>(state => state.currentSong);
 
@@ -54,10 +56,26 @@ export function useShadowSpectrumSync(isHifiActive: boolean): void {
         // 卸载后别再落盘：读的时候过一次函数调用，TS 不会把布尔收窄成字面量 false。
         const cancelled = { current: false };
         const isCancelled = () => cancelled.current;
+        let cancelDefer: (() => void) | undefined;
         clearShadowSpectrum();
         resetSpectrumStatus(songId);
 
         void (async () => {
+            const deferDelay = typeof performance === 'undefined' ? 0 : STARTUP_SPECTRUM_DEFER_MS - performance.now();
+            if (deferDelay > 0) {
+                await new Promise<void>(resolve => {
+                    const timer = window.setTimeout(() => {
+                        cancelDefer = undefined;
+                        resolve();
+                    }, deferDelay);
+                    cancelDefer = () => {
+                        window.clearTimeout(timer);
+                        cancelDefer = undefined;
+                        resolve();
+                    };
+                });
+                if (isCancelled()) return;
+            }
             const local = await getLocalSong(songId);
             if (isCancelled() || !local) return;
             const file = await getFileFromLocalSong(local);
@@ -100,6 +118,7 @@ export function useShadowSpectrumSync(isHifiActive: boolean): void {
 
         return () => {
             cancelled.current = true;
+            cancelDefer?.();
             clearShadowSpectrum();
         };
     }, [isHifiActive, song?.localRef?.songId]);
