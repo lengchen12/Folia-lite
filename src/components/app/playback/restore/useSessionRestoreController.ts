@@ -15,6 +15,7 @@ import { useAudioSettingsStore } from '../../../../stores/useAudioSettingsStore'
 import { isRestoredSongPlayable } from '../playableSong';
 import { releaseUnclaimedHifiTrack } from '../../../../services/hifi/hifiPlayback';
 import { startMachineQueue } from '../../../../player/startQueue';
+import { markStartupRestoreQueueDecided, markStartupRestoreSettled } from '../../../../services/startup/startupReadiness';
 
 // src/components/app/playback/restore/useSessionRestoreController.ts
 
@@ -33,6 +34,8 @@ type UseSessionRestoreControllerParams = {
     loadLocalSongs: () => Promise<void>;
     loadLocalPlaylists: () => Promise<void>;
     canRestoreSession?: boolean;
+    /** 窗口交接收到的会话还在检查（'checking'）：此时不是「跳过恢复」，别提前打恢复落定。 */
+    restorePending?: boolean;
     /**
      * The autoplay intent the audio bridge spends when a source lands. Restore normally leaves it
      * alone so the session comes back paused; the lab switch below is the only thing that arms it.
@@ -51,6 +54,7 @@ export function useSessionRestoreController({
     loadLocalSongs,
     loadLocalPlaylists,
     canRestoreSession = true,
+    restorePending = false,
     shouldAutoPlayRef,
 }: UseSessionRestoreControllerParams) {
     const audioQuality = useAudioSettingsStore(state => state.audioQuality);
@@ -74,6 +78,11 @@ export function useSessionRestoreController({
 
     useEffect(() => {
         if (!canRestoreSession) {
+            // 交接还在检查时不算跳过；检查完不需要恢复（或已由交接恢复）才发「已落定」。
+            if (!restorePending) {
+                markStartupRestoreQueueDecided(usePlaybackStore.getState().playQueue.length > 0);
+                markStartupRestoreSettled('skipped');
+            }
             return;
         }
 
@@ -83,6 +92,13 @@ export function useSessionRestoreController({
         hasInitializedRef.current = true;
 
         const restoreSession = async () => {
+            let queueDecisionSent = false;
+            const emitQueueDecided = () => {
+                if (queueDecisionSent) return;
+                queueDecisionSent = true;
+                markStartupRestoreQueueDecided(usePlaybackStore.getState().playQueue.length > 0);
+            };
+            let restoreOutcome = 'none';
             // A mod may replace the whole queue while the session is read (from its `activate`): its queue
             // then stands over the remembered one, and is what gets saved and fetched around. The song
             // itself is restored all the same.
@@ -108,6 +124,7 @@ export function useSessionRestoreController({
                 if (lastQueue) lastQueue = lastQueue.map(normalizePlaybackSongSource);
 
                 if (!lastSong) {
+                    restoreOutcome = 'no-song';
                     // Nothing to resume: the listener may have asked for a queue to be built on
                     // launch. It is a machine queue, so it is not written back (see below).
                     const startupMode = useAudioSettingsStore.getState().startupQueueMode;
@@ -118,14 +135,20 @@ export function useSessionRestoreController({
                 }
 
                 // Leave unsupported sessions cached for a build that registers their provider.
-                if (!isRestoredSongPlayable(lastSong)) return;
+                if (!isRestoredSongPlayable(lastSong)) {
+                    restoreOutcome = 'unsupported';
+                    return;
+                }
                 lastQueue = lastQueue?.filter(song => isRestoredSongPlayable(song)) ?? null;
 
                 // 快照先上屏，再去读曲库。屏幕上等的是「现在放的是哪首」——胶囊、它的封面、媒体键、
                 // 主题、歌词——而下面读的是整张表（记录里带歌词），冷启动要一秒以上，dev 里更长。
                 // 这也是 currentSong.ts 定下的规矩：恢复在第一次等待之前就让那首成为当前曲，读完再用
                 // replaceShownSong 换成记录本身，界面不重挂（key 没变）。已经有人点了歌，就让给它。
-                if (askedSongKeyRef.current !== null) return;
+                if (askedSongKeyRef.current !== null) {
+                    restoreOutcome = 'asked';
+                    return;
+                }
                 const shownSnapshot = lastSong;
                 // 队列也一起先摆上去：墙和队列面板画的都是它，而它一样只在等这次读表。歌与队都是快照，
                 // 读完表之后下面的 setPlayQueue(rememberedQueue) 会用记录换掉同一批 key。
@@ -145,7 +168,10 @@ export function useSessionRestoreController({
                         getLocalSongs(),
                         getLocalLibraryCatalogSnapshot(),
                     ]);
-                    if (!stillWanted()) return;
+                    if (!stillWanted()) {
+                        restoreOutcome = 'stale';
+                        return;
+                    }
                     const songsById = new Map(localSongs.map(song => [song.id, song]));
                     const rebuild = (cached: SongResult): SongResult | null => {
                         const songId = (cached as any).localRef?.songId || (cached as any).localData?.id;
@@ -159,6 +185,7 @@ export function useSessionRestoreController({
                     // 记录没了（这首歌在两个会话之间被删）：卡上刚画出来的是快照，得把它撤掉，否则会
                     // 留下一张点不开的卡。
                     if (!rebuiltSong || signedOut(rebuiltSong)) {
+                        restoreOutcome = 'missing';
                         replaceShownSong(shownSnapshot, null);
                         return;
                     }
@@ -175,15 +202,22 @@ export function useSessionRestoreController({
                 }
 
                 // 读表期间有人点了歌：这份快照已经过期，别再改它。
-                if (!stillWanted()) return;
+                if (!stillWanted()) {
+                    restoreOutcome = 'stale';
+                    return;
+                }
                 if (signedOut(lastSong)) {
+                    restoreOutcome = 'signed-out';
                     replaceShownSong(shownSnapshot, null);
                     return;
                 }
                 lastQueue = lastQueue && keepSongsOfProvidersStanding(lastQueue, providerDropsAtStart);
 
                 // A song asked for while the remembered one was being read stands: the restore gives up.
-                if (!stillWanted()) return;
+                if (!stillWanted()) {
+                    restoreOutcome = 'stale';
+                    return;
+                }
 
                 // The active platform stays as it was: the song plays through its own platform, and the queue may
                 // hold songs of several.
@@ -197,6 +231,7 @@ export function useSessionRestoreController({
                 } else {
                     setPlayQueue(rememberedQueue);
                 }
+                emitQueueDecided();
 
                 // Read at restore time rather than subscribed: this effect runs once, and the
                 // switch only ever has to answer for this one launch.
@@ -229,17 +264,24 @@ export function useSessionRestoreController({
 
                 // A song was asked for meanwhile, another one or this same one: the intent to play
                 // and what is fetched next are that play's.
-                if (outcome === 'stale' || !stillWanted() || askedSongKeyRef.current !== getPlaybackSongKey(lastSong)) return;
+                if (outcome === 'stale' || !stillWanted() || askedSongKeyRef.current !== getPlaybackSongKey(lastSong)) {
+                    restoreOutcome = 'stale';
+                    return;
+                }
                 if (outcome === 'failed') {
                     // No source ever landed (the restore failed, or threw), so the intent was never
                     // spent. Left standing it would fire on whatever the listener plays next, which
                     // they did not ask for.
                     shouldAutoPlayRef.current = false;
                 }
+                restoreOutcome = outcome;
 
             } catch (error) {
+                restoreOutcome = 'failed';
                 console.error('Session restore failed', error);
             } finally {
+                emitQueueDecided();
+                markStartupRestoreSettled(restoreOutcome);
                 // Nothing to restore (no song remembered, a song already asked for, the file gone from the
                 // library, a Stage session): a track an earlier window left playing in mpv is nobody's now.
                 if (!handedToSourceRestore) releaseUnclaimedHifiTrack('nothing to restore');
@@ -247,5 +289,5 @@ export function useSessionRestoreController({
         };
 
         void restoreSession();
-    }, [canRestoreSession]);
+    }, [canRestoreSession, restorePending]);
 }

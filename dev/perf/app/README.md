@@ -248,7 +248,7 @@ The clock starts at **the creation of the app's process, as Windows dates it**
 | `firstPaint` | the window has something in it for the first time: the splash screen's background | the browser's `paint` entry |
 | `firstScreen` | **the app's first screen**: React has put its first render into `#root` | a MutationObserver in the probe |
 | `firstContentfulPaint` | the first frame with text or a picture in it | the browser's `paint` entry |
-| `splashGone` | the splash screen is removed from the page (it fades for 320 ms after the first screen) | the probe |
+| `splashGone` | the splash screen is removed from the page (it fades for 320 ms after the landing surface is ready; ≥600 ms visible in normal motion) | the probe |
 | `picturesIn` | the last of the pictures that are inside the window has finished loading (pictures elsewhere in the page are not asked) | `load` events, in the probe |
 | `homeUsable` | **the first page can be used**: the window holds at least as many pictures as the first page of this profile shows when it is whole, every one of them has loaded, and there has been no main-thread task over 50 ms for one second; the time given is the later of the last picture and the end of the last such task, not the end of the quiet second | the probe |
 

@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState, type CSSProperties } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore, type CSSProperties } from 'react';
 import { useTranslation } from 'react-i18next';
 import type { MotionValue } from 'framer-motion';
 import { PlayerState, type SongResult, type LyricData } from '../../../types';
@@ -42,6 +42,11 @@ import { useReducedMotionFor } from '../../../hooks/useReducedMotionFor';
 import { isFlightBackArmed, planPageFromWall } from './wallFlight';
 import { beginWallTrip, WallTripLog } from './wallTripLog';
 import { LATTICE_WALL_ATTR } from '../../collectionFlight';
+import {
+    markStartupSurfaceReady,
+    snapshotStartupReadiness,
+    subscribeStartupReadiness,
+} from '../../../services/startup/startupReadiness';
 
 // The wall's display layer. It renders the play queue and never mutates it; opened as the smart
 // playlist page (`latticeSource === 'discover'` in useAppViewStore) it renders that page's sections
@@ -110,8 +115,33 @@ export default function Lattice({
     // Set by the way the wall was opened, and the same for as long as it is up.
     const latticeSource = useAppViewStore(state => state.latticeSource);
     const isDiscover = latticeSource === 'discover';
+    const readiness = useSyncExternalStore(
+        subscribeStartupReadiness,
+        snapshotStartupReadiness,
+        snapshotStartupReadiness,
+    );
     // 智能歌单页：分块与卡片都来自 useDiscoverWall，这里只把它们摆上墙。
     const discover = useDiscoverWall({ isOn: isDiscover });
+    // 启动门（discover 落地面）：真库到货 / 快照顶首屏 / 读库失败空墙都算，loading 结束后的那一帧打点。
+    useEffect(() => {
+        if (!isDiscover || discover.loading) return undefined;
+        if (typeof window === 'undefined' || typeof window.requestAnimationFrame !== 'function') {
+            markStartupSurfaceReady('discover');
+            return undefined;
+        }
+        const frame = window.requestAnimationFrame(() => markStartupSurfaceReady('discover'));
+        return () => window.cancelAnimationFrame(frame);
+    }, [isDiscover, discover.loading, discover.sections.length]);
+    // 启动门（queue 落地面）：恢复流程已给队列结论，队列墙已按当前队列画出一帧。
+    useEffect(() => {
+        if (isDiscover || !readiness.restoreQueueKnown) return undefined;
+        if (typeof window === 'undefined' || typeof window.requestAnimationFrame !== 'function') {
+            markStartupSurfaceReady('queue');
+            return undefined;
+        }
+        const frame = window.requestAnimationFrame(() => markStartupSurfaceReady('queue'));
+        return () => window.cancelAnimationFrame(frame);
+    }, [isDiscover, readiness.restoreQueueKnown, queue]);
     const entries = useExploreWall({
         isOn: isDiscover,
         currentSong,

@@ -17,6 +17,7 @@ import { usePlaybackStore } from '../stores/usePlaybackStore';
 import { setStatusMessage } from '../stores/useStatusMessageStore';
 import { isLocalPlaybackSong } from '../utils/appPlaybackGuards';
 import { useTranslation } from 'react-i18next';
+import { markStartupLibraryLoaded } from '../services/startup/startupReadiness';
 
 export type LocalLibraryController = {
     localSongs: LocalSong[];
@@ -65,7 +66,9 @@ export const useLocalLibrary = (): LocalLibraryController => {
     const loadLocalSongs = useCallback(async () => {
         try {
             applyLibraryRows((await readLocalLibrary()).songs);
+            markStartupLibraryLoaded('ok');
         } catch (error) {
+            markStartupLibraryLoaded('error');
             console.error('[Library] failed to load local songs:', error);
         }
     }, [applyLibraryRows]);

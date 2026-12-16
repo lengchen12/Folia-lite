@@ -748,6 +748,7 @@ export default function App() {
         loadLocalSongs,
         loadLocalPlaylists,
         canRestoreSession: windowPlaybackHandoffRestoreStatus === 'none',
+        restorePending: windowPlaybackHandoffRestoreStatus === 'checking',
         shouldAutoPlayRef: shouldAutoPlay,
     });
 

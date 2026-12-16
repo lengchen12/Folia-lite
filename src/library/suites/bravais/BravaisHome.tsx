@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect } from 'react';
+import React, { useCallback, useEffect, useSyncExternalStore } from 'react';
 import type { LibraryHomeSurfaceProps } from '../../core/suite/suite.contract';
 import type { LibraryHomeTabKey } from '../../core/home/homeModel.contract';
 import { useLibraryHomeSources } from '../../core/home/useLibraryHomeSources';
@@ -14,6 +14,12 @@ import { applyBravaisSearchRoute, closeBravaisSearchState } from './bravaisSearc
 import { useBravaisHomeChrome } from './useBravaisHomeChrome';
 import { BravaisHomeLocal } from './BravaisHomeSources';
 import BravaisSearch from './BravaisSearch';
+import {
+    markStartupHomeRowApplied,
+    markStartupSurfaceReady,
+    snapshotStartupReadiness,
+    subscribeStartupReadiness,
+} from '../../../services/startup/startupReadiness';
 
 // src/library/suites/bravais/BravaisHome.tsx
 // 首页 surface（B9，设计稿 §10.5）：只有一个本地页签，铺墙。绑定来自 core（来源与页签、首页资源与动作），
@@ -83,8 +89,25 @@ const BravaisHome: React.FC<LibraryHomeSurfaceProps> = (props) => {
             : { ...previous, activeRow: row as typeof previous.activeRow }));
         const initial = takeBravaisHomeRowRequest();
         if (initial !== null) apply(initial);
-        return subscribeBravaisHomeRowRequest(apply);
+        const unsubscribe = subscribeBravaisHomeRowRequest(apply);
+        markStartupHomeRowApplied();
+        return unsubscribe;
     }, [setLocalMusicState]);
+    // 启动门（home 落地面）：曲库首读完成 + 已接收启动行请求 + 首页墙真的画了一帧。
+    const readiness = useSyncExternalStore(
+        subscribeStartupReadiness,
+        snapshotStartupReadiness,
+        snapshotStartupReadiness,
+    );
+    useEffect(() => {
+        if (!readiness.libraryLoaded || !readiness.homeRowApplied) return undefined;
+        if (typeof window === 'undefined' || typeof window.requestAnimationFrame !== 'function') {
+            markStartupSurfaceReady('home');
+            return undefined;
+        }
+        const frame = window.requestAnimationFrame(() => markStartupSurfaceReady('home'));
+        return () => window.cancelAnimationFrame(frame);
+    }, [readiness.libraryLoaded, readiness.homeRowApplied, localMusicState.activeRow]);
     const common = {
         chrome,
         directoryKey,

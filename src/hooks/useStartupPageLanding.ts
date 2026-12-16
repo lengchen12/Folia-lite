@@ -20,9 +20,6 @@ const HOME_ROW_OF: Partial<Record<StartupPage, HomeSectionRow>> = {
     history: 4,
 };
 
-/** Late enough that the home surface is mounted (it consumes a pending row request on mount). */
-const LANDING_DELAY_MS = 600;
-
 export const useStartupPageLanding = () => {
     const landed = useRef(false);
     useEffect(() => {
@@ -30,19 +27,17 @@ export const useStartupPageLanding = () => {
             return undefined;
         }
         landed.current = true;
-        const target = startupPageOf();
-        const row = HOME_ROW_OF[target];
+        const row = HOME_ROW_OF[startupPageOf()];
         if (row === undefined) {
             return undefined;
         }
-        const timer = window.setTimeout(() => {
-            markStartupOnce('landingTimerFired');
-            // 会话已经把人送进播放页（启动时继续播放 / 播放视图入口）就别再挪走。
-            if (useAppViewStore.getState().view === 'player') {
-                return;
-            }
-            requestHomeSection(row);
-        }, LANDING_DELAY_MS);
-        return () => window.clearTimeout(timer);
+        // 播放页 / 墙不进首页行（启动进播放页、探索/队列墙由导航的初始落点决定）。
+        if (useAppViewStore.getState().view !== 'home') {
+            return undefined;
+        }
+        // 请求走「待办 + 订阅」：首页还没挂时存着，挂上就消费；已挂时直接切行。
+        markStartupOnce('landingRequested');
+        requestHomeSection(row);
+        return undefined;
     }, []);
 };

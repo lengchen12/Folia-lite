@@ -174,7 +174,8 @@ test('the bravais back button at the home root only shows with a song and return
         const song = { id: 5001, name: 'Back Seed', artists: [{ id: 1, name: 'Seed Artist' }], album: { id: 1, name: 'Seed Album' }, durationMs: 180_000 };
         usePlaybackStore.setState({ playQueue: [song], currentSong: song });
     });
-    await expect(back).toHaveAccessibleName('Back to the player');
+    // 返回按钮与首页菜单共用 libraryBravaisHome.backToPlayer；8690ad067 把两者文案改为「歌词可视化」。
+    await expect(back).toHaveAccessibleName('Lyrics view');
     await page.mouse.move(700, 500);
     await page.mouse.move(60, 60);
     await expect(back).toHaveClass(/\bis-revealed\b/);
