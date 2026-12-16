@@ -1,4 +1,4 @@
-﻿import { existsSync, readFileSync, readdirSync } from 'node:fs';
+import { existsSync, readFileSync, readdirSync } from 'node:fs';
 import path from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { libraryLayerOf } from '../../../dev/mcp/ts-code-map/libraryLayers.mjs';
@@ -178,6 +178,11 @@ describe('store contract', () => {
             // The explore feed's own memory across sessions (section order, collections taken
             // out): a module of the store's, not another store, kept beside it in src/stores/.
             // Nothing else imports it, and it imports no store besides storagePrimitives.
+            // Startup landing (B): the view store resolves its initial page at module load so the
+            // first frame lands on the right screen. It reads the startup page selection and the
+            // default smart playlist through their pure storage-backed getters, and neither store
+            // imports the view store back — the graph stays acyclic.
+            useAppViewStore: ['useSmartPlaylistSettingsStore', 'useStartupPageStore'],
         };
         const INFRASTRUCTURE = new Set([
             'storagePrimitives', 'useStatusMessageStore', 'visualizerSettingsPersistence', 'motionSignals',

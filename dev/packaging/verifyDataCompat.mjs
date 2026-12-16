@@ -11,7 +11,7 @@
  * `verify:upgrade` 只验文件没被改；这条验的是**数据本身仍然可用**。
  */
 
-import { spawn } from 'node:child_process';
+import { spawn, spawnSync } from 'node:child_process';
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -32,21 +32,25 @@ const hasFixture = fs.existsSync(path.join(fixtureDir, 'session', 'IndexedDB'));
 const dataDir = path.resolve(readArg('--data') ?? (hasFixture ? fixtureDir : path.join(REPO, 'data')));
 const minSongs = Number(readArg('--min-songs') ?? 1);
 const saveFixture = readArg('--save-fixture');
-const zipArg = args.find(arg => arg.toLowerCase().endsWith('.zip'));
+const archiveArg = args.find(arg => /\.(7z|zip)$/iu.test(arg));
 
 const problem = message => { console.error(`[data-compat] ✗ ${message}`); process.exitCode = 1; };
 const note = message => console.log(`[data-compat] ${message}`);
 
-function newestZip() {
+/** 最新的包：先找 .7z（默认产物），没有再找 .zip。 */
+function newestArchive() {
     const dir = path.join(REPO, 'release');
     if (!fs.existsSync(dir)) return null;
-    return fs.readdirSync(dir).filter(name => name.toLowerCase().endsWith('.zip'))
-        .map(name => path.join(dir, name)).sort((a, b) => fs.statSync(b).mtimeMs - fs.statSync(a).mtimeMs)[0] ?? null;
+    const archives = fs.readdirSync(dir)
+        .filter(name => /\.(7z|zip)$/iu.test(name))
+        .map(name => path.join(dir, name))
+        .sort((a, b) => fs.statSync(b).mtimeMs - fs.statSync(a).mtimeMs);
+    return archives.find(name => name.toLowerCase().endsWith('.7z')) ?? archives[0] ?? null;
 }
 
-const zipPath = zipArg ? path.resolve(zipArg) : newestZip();
-if (!zipPath || !fs.existsSync(zipPath)) {
-    console.error('[data-compat] 找不到 zip；先跑 node dev/packaging/buildPortable.mjs');
+const archivePath = archiveArg ? path.resolve(archiveArg) : newestArchive();
+if (!archivePath || !fs.existsSync(archivePath)) {
+    console.error('[data-compat] 找不到发布包；先跑 node dev/packaging/buildPortable.mjs');
     process.exit(2);
 }
 if (!fs.existsSync(dataDir)) {
@@ -54,19 +58,31 @@ if (!fs.existsSync(dataDir)) {
     process.exit(2);
 }
 
-note(`zip: ${zipPath}`);
+note(`包: ${archivePath}`);
 note(`data: ${dataDir}`);
-const files = unzipSync(fs.readFileSync(zipPath));
-const exeName = Object.keys(files).find(name => name.toLowerCase().endsWith('.exe') && !name.includes('/'));
-if (!exeName) { console.error('[data-compat] zip 根没有 exe'); process.exit(2); }
-
+const isSevenZip = archivePath.toLowerCase().endsWith('.7z');
+const sevenZipBinary = process.env.SEVEN_ZIP || path.join(REPO, 'node_modules', 'electron-winstaller', 'vendor', '7z.exe');
 const work = path.join(REPO, '.tmp', 'data-compat');
 fs.rmSync(work, { recursive: true, force: true });
-for (const [name, content] of Object.entries(files)) {
-    const target = path.join(work, name);
-    fs.mkdirSync(path.dirname(target), { recursive: true });
-    fs.writeFileSync(target, content);
+fs.mkdirSync(work, { recursive: true });
+if (isSevenZip) {
+    const result = spawnSync(sevenZipBinary, ['x', `-o${work}`, '-y', archivePath], { encoding: 'utf8' });
+    if (result.error || result.status !== 0) {
+        console.error(result.stdout ?? '');
+        console.error(result.stderr ?? '');
+        console.error(`[data-compat] 7z 解包失败（${sevenZipBinary}）`);
+        process.exit(2);
+    }
+} else {
+    const files = unzipSync(fs.readFileSync(archivePath));
+    for (const [name, content] of Object.entries(files)) {
+        const target = path.join(work, name);
+        fs.mkdirSync(path.dirname(target), { recursive: true });
+        fs.writeFileSync(target, content);
+    }
 }
+const exeName = fs.readdirSync(work).find(name => name.toLowerCase().endsWith('.exe'));
+if (!exeName) { console.error('[data-compat] 包根没有 exe'); process.exit(2); }
 
 // 只搬「旧数据里真正承载状态」的东西：设置 + 浏览器的库与 localStorage。
 // 缓存、封面、日志不参与兼容性，搬它们只会让这一步变慢。
