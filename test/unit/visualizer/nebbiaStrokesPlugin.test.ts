@@ -1,6 +1,7 @@
 import fs from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
+import { gunzipSync } from 'node:zlib';
 import { describe, expect, it, vi } from 'vitest';
 import { bundleFiles, buildStrokeData, CHANGE_NOTICE, nebbiaStrokesPlugin, readCache } from '../../../dev/nebbia/nebbiaStrokesPlugin.mjs';
 
@@ -64,9 +65,9 @@ describe('bundleFiles', () => {
             'licenses/nebbia-strokes/ARPHICPL.TXT',
             'licenses/nebbia-strokes/COPYING.txt',
             'licenses/nebbia-strokes/NOTICE.txt',
-            'nebbia-strokes.json',
+            'nebbia-strokes.json.gz',
         ]);
-        const json = JSON.parse(files.get('nebbia-strokes.json')!.toString('utf8'));
+        const json = JSON.parse(gunzipSync(files.get('nebbia-strokes.json.gz')!).toString('utf8'));
         expect(json[' notice']).toBe(CHANGE_NOTICE);
         expect(json['一']).toEqual([[[100, 500], [900, 500]]]);
         expect(CHANGE_NOTICE).toMatch(/Modified on \d{4}-\d{2}-\d{2}/);

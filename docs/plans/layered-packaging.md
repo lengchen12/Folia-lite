@@ -21,7 +21,7 @@
 
 **runtime 层**（随完整包装卸）：`Folia.exe`、`dxcompiler.dll`、`dxil.dll`、`ffmpeg.dll`、`EGL.dll`、`GLESv2.dll`、`libEGL.dll`、`libGLESv2.dll`、`vk_swiftshader.dll`、`vk_swiftshader_icd.json`、`vulkan-1.dll`、`v8_context_snapshot.bin`、`snapshot_blob.bin`、`icudtl.dat`、`resources.pak`、`locales/*`（4 个）、`version`、`LICENSE.electron.txt`、`LICENSES.chromium.html`（当前已改为链接）、`data/README.txt`、`data/components/models/README.txt`。
 
-**app 层**（每次发版替换）：`resources/app.asar`、`resources/app.asar.unpacked/**`（sherpa 23.4 MB + koffi）、`resources/folia-wallpaper-helper.exe`、`resources/thumbar/`（4 张）、`resources/icon.png`、`resources/miao.png`、`resources/trayTemplate.png`、`resources/trayTemplate@2x.png`、`README.txt`、`README-upgrade.txt`。
+**app 层**（每次发版替换）：`resources/app.asar`、`resources/app.asar.unpacked/**`（koffi）、`resources/folia-wallpaper-helper.exe`、`resources/thumbar/`（4 张）、`resources/icon.png`、`resources/trayIcon.png`、`resources/trayIcon@2x.png`、`README.txt`、`README-upgrade.txt`。
 
 `classifyPackagedFile(relPath)` 返回 `'runtime' | 'app'`，单测要求：47 个已知文件每个恰好归一层；app 必须含 asar / unpacked / helper / thumbar / pngs；runtime 必须含 exe / version / locales / dll / pak / data 占位。
 

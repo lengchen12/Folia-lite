@@ -18,7 +18,7 @@ import hifi from '../../../docs/help/08-hifi.md?raw';
 import metadata from '../../../docs/help/09-metadata.md?raw';
 import audio from '../../../docs/help/10-audio.md?raw';
 import yearReview from '../../../docs/help/11-year-review.md?raw';
-import hifiBadges from '../../../docs/help/images/hifi-badges.png';
+import hifiBadges from '../../../docs/help/images/hifi-badges.webp';
 
 import { firstHeading } from './markdown';
 
@@ -122,7 +122,7 @@ export const TUTORIAL_CHAPTERS: readonly TutorialChapter[] = CHAPTERS.map(chapte
 
 /** Image files the articles reference, resolved to bundled asset URLs. */
 export const TUTORIAL_IMAGES: Readonly<Record<string, string>> = {
-    'images/hifi-badges.png': hifiBadges,
+    'images/hifi-badges.webp': hifiBadges,
 };
 
 export const tutorialChapterById = (id: TutorialChapterId | null): TutorialChapter | null =>

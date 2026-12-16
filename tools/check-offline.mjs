@@ -57,7 +57,7 @@ const ALLOW = [
     ['electron/safeNetFetch.cjs', 'fetch(', '主进程出网兜底：http(s) 以外的协议仍交给 Electron 自己的 fetch，代用户访问既有出网面', 2],
     ['electron/safeNetFetch.cjs', 'net.request(', '主进程出网兜底：用 net.request 重建 fetch，状态码越界只让这一次请求失败而不崩主进程', 1],
     ['src/components/obs/ObsBrowserSourceApp.tsx', 'new EventSource(', '连本机回环的 OBS 源', 1],
-    ['src/components/visualizer/nebbia/nebbiaStrokes.ts', 'fetch(', '读同源静态资源 nebbia-strokes.json', 1],
+    ['src/components/visualizer/nebbia/nebbiaStrokes.ts', 'fetch(', '读同源静态资源 nebbia-strokes.json.gz', 1],
     ['src/components/visualizer/tempera/VisualizerTempera.tsx', 'fetch(', '只取 OBS 内联注入的 blob/data 资产', 1],
     ['src/components/visualizer/tune/runtime.ts', 'fetch(', '读同源静态资源：tune 自带的位图字体 fusion-pixel-10px.fpx（?url 打包，不出网）', 1],
     ['src/hooks/useLocalCoverPreloader.ts', 'fetch(', '只预取 folia-cover:// 封面（先过 isLocalCoverAssetUrl）', 1],

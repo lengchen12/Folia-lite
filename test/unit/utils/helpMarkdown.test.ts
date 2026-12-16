@@ -64,9 +64,9 @@ describe('parseMarkdown', () => {
     });
 
     it('reads a quote and an image, and keeps the image path relative', () => {
-        const blocks = parseMarkdown('> 一句提醒\n\n![七档信号牌](images/hifi-badges.png)\n');
+        const blocks = parseMarkdown('> 一句提醒\n\n![七档信号牌](images/hifi-badges.webp)\n');
         expect(blocks[0]).toEqual({ kind: 'quote', text: '一句提醒' });
-        expect(blocks[1]).toEqual({ kind: 'image', alt: '七档信号牌', src: 'images/hifi-badges.png' });
+        expect(blocks[1]).toEqual({ kind: 'image', alt: '七档信号牌', src: 'images/hifi-badges.webp' });
     });
 
     it('keeps a line it does not understand as text rather than dropping it', () => {

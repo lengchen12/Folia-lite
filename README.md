@@ -25,10 +25,10 @@
 
 | | |
 |---|---|
-| <img src="docs/screenshots/wall.jpg" width="100%" alt="首页卡片墙"> **首页卡片墙**：海报按 1×2 / 2×1 / 2×2 拼进 16×10 的场地、1×1 填缝；中间是「再过一会」待机面板，左下角常驻播放条。 | <img src="docs/screenshots/wall-nav.jpg" width="100%" alt="首页分组导航"> **同一面墙的分组导航**：专辑 / 歌单 / 歌手各有一组，换组只是把墙上的条目换掉，不离开这面墙。 |
-| <img src="docs/screenshots/history-board.jpg" width="100%" alt="听觉档案"> **听觉档案**：热力图、时段、连听天数与常听榜单；记录按事件存，重扫曲库、移动或改名都不丢。 | <img src="docs/screenshots/today-picks.jpg" width="100%" alt="今日推荐"> **今日推荐**：按当天口味抽 20 首，配一段只说这批歌的导语，可播放也可铺成列表。 |
-| <img src="docs/screenshots/player.jpg" width="100%" alt="播放页"> **播放页**：23 套可视化任换，逐字歌词随节拍推进，字幕下方还有一条跟着频谱走的细条。 | <img src="docs/screenshots/liked-playlist.jpg" width="100%" alt="喜欢歌单"> **喜欢歌单**：点过红心的都在这里，播放、加入队列、批量移除都在同一条栏里。 |
-| <img src="docs/screenshots/floating-card.jpg" width="100%" alt="浮窗卡片"> **浮窗卡片**：在墙上点开，封面浮起来，歌名与「加入队列」贴在卡上，不打断浏览。 | <img src="docs/screenshots/year-review.jpg" width="100%" alt="年度回顾"> **年度回顾**：这一年的一首歌、第一次与最后一次播放，以及它为什么被反复按下。 |
+| <img src="docs/screenshots/.webp" width="100%" alt="首页卡片墙"> **首页卡片墙**：海报按 1×2 / 2×1 / 2×2 拼进 16×10 的场地、1×1 填缝；中间是「再过一会」待机面板，左下角常驻播放条。 | <img src="docs/screenshots/.webp" width="100%" alt="首页分组导航"> **同一面墙的分组导航**：专辑 / 歌单 / 歌手各有一组，换组只是把墙上的条目换掉，不离开这面墙。 |
+| <img src="docs/screenshots/.webp" width="100%" alt="听觉档案"> **听觉档案**：热力图、时段、连听天数与常听榜单；记录按事件存，重扫曲库、移动或改名都不丢。 | <img src="docs/screenshots/.webp" width="100%" alt="今日推荐"> **今日推荐**：按当天口味抽 20 首，配一段只说这批歌的导语，可播放也可铺成列表。 |
+| <img src="docs/screenshots/.webp" width="100%" alt="播放页"> **播放页**：23 套可视化任换，逐字歌词随节拍推进，字幕下方还有一条跟着频谱走的细条。 | <img src="docs/screenshots/.webp" width="100%" alt="喜欢歌单"> **喜欢歌单**：点过红心的都在这里，播放、加入队列、批量移除都在同一条栏里。 |
+| <img src="docs/screenshots/.webp" width="100%" alt="浮窗卡片"> **浮窗卡片**：在墙上点开，封面浮起来，歌名与「加入队列」贴在卡上，不打断浏览。 | <img src="docs/screenshots/.webp" width="100%" alt="年度回顾"> **年度回顾**：这一年的一首歌、第一次与最后一次播放，以及它为什么被反复按下。 |
 
 ## 适合的人群
 
@@ -134,7 +134,7 @@
 - 主进程 spawn mpv，参数固定 `--ao=wasapi`、`--audio-exclusive=yes`；不设 `--audio-samplerate` / `--audio-format`，让 mpv 按源格式开输出（44.1 kHz / 16 bit FLAC → WASAPI 44100 Hz s16 stereo）。
 - 独占时绕过 Windows 混音器：别的程序在这块设备上没有声音，系统媒体控制也不可用；音量交给系统硬件音量或 DAC，软件音量默认关闭。
 
-![七档信号牌](docs/help/images/hifi-badges.png)
+![七档信号牌](docs/help/images/hifi-badges.webp)
 
 ## 运行与构建
 

@@ -2,9 +2,10 @@ import { createHash } from 'node:crypto';
 import fs from 'node:fs/promises';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { gzipSync } from 'node:zlib';
 
 // dev/nebbia/nebbiaStrokesPlugin.mjs
-// 构建时生成雾笺的笔顺数据 nebbia-strokes.json（运行时由 src/components/visualizer/nebbia/nebbiaStrokes.ts 读）：
+// 构建时生成雾笺的笔顺数据 nebbia-strokes.json.gz（gzip 压缩；运行时由 src/components/visualizer/nebbia/nebbiaStrokes.ts 解压读）：
 // 从钉死 commit 的 AnimCJK 下载 graphics 数据，抽出每个字的笔画中线，和 AnimCJK 的授权文本一起输出到构建产物根目录。
 // 用到的 graphics 文本文件按 AnimCJK 的 COPYING 只有 Arphic Public License（可选 LGPL 的只是假名等 SVG），不进仓库，每次构建现下（有缓存）。
 // 下载失败只警告、不让构建失败：没有这个文件时运行时退回字体骨架追踪。设 FOLIA_NEBBIA_STROKES=off 跳过。
@@ -25,12 +26,14 @@ const LICENSES = [
     { file: 'licenses/APL/english/ARPHICPL.TXT', out: 'ARPHICPL.TXT', sha256: '3a5e90c0957524a89e48203febcd4492ca4393678abaa7e5b4d70f3ff32b386d' },
 ];
 
-export const STROKES_FILE = 'nebbia-strokes.json';
+export const STROKES_FILE = 'nebbia-strokes.json.gz';
+// 缓存里存未压缩的 JSON（readCache 与测试按这个名字读），只有产物与开发服务器响应是 gzip。
+const CACHE_STROKES_FILE = 'nebbia-strokes.json';
 export const LICENSE_DIR = 'licenses/nebbia-strokes';
 
 // 改了生成方式就加一（旧缓存作废），同时把 CHANGED_ON 改成那天：APL 第 2(a) 条要写明怎么改、什么时候改的
-const FORMAT_VERSION = 2;
-const CHANGED_ON = '2026-10-30';
+const FORMAT_VERSION = 3;
+const CHANGED_ON = '2026-12-16';
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..');
 const CACHE_DIR = path.join(ROOT, 'node_modules', '.cache', 'folia-nebbia-strokes', `${ANIMCJK_COMMIT.slice(0, 12)}-v${FORMAT_VERSION}`);
 const DOWNLOAD_TIMEOUT_MS = 180_000;
@@ -40,10 +43,11 @@ export const CHANGE_NOTICE = `Modified on ${CHANGED_ON} by the Folia project fro
     + `<https://github.com/parsimonhi/animCJK> commit ${ANIMCJK_COMMIT} (graphicsJaKana.txt, graphicsZhHans.txt, graphicsJa.txt): `
     + 'only the "medians" of each character are kept, outlines and other fields are dropped; y is flipped to point down '
     + "(y' = 900 - y, a 1024 grid); strokes outside the grid (kana animation helpers) are removed; a character in more than "
-    + 'one file is taken from the first of them in the order above. Distributed under the Arphic Public License, see '
+    + 'one file is taken from the first of them in the order above; the JSON is stored gzip-compressed (.json.gz). '
+    + 'Distributed under the Arphic Public License, see '
     + `${LICENSE_DIR}/ARPHICPL.TXT and COPYING.txt.`;
 
-const NOTICE = `nebbia-strokes.json - stroke medians for Folia's 雾笺 (Nebbia) lyric style
+const NOTICE = `nebbia-strokes.json.gz - gzip-compressed stroke medians for Folia's 雾笺 (Nebbia) lyric style
 
 Derived from AnimCJK <https://github.com/parsimonhi/animCJK>, commit ${ANIMCJK_COMMIT}.
 AnimCJK - Copyright 2016-2026 - FM&SH. Its graphics data derive from the Arphic PL KaitiM
@@ -103,7 +107,7 @@ export const readCache = async (dir) => {
     try {
         const licenses = [];
         for (const item of LICENSES) licenses.push([item.out, await fs.readFile(path.join(dir, item.out))]);
-        return { strokes: JSON.parse(await fs.readFile(path.join(dir, STROKES_FILE), 'utf8')), licenses };
+        return { strokes: JSON.parse(await fs.readFile(path.join(dir, CACHE_STROKES_FILE), 'utf8')), licenses };
     } catch {
         return null;
     }
@@ -113,7 +117,7 @@ export const readCache = async (dir) => {
 const loadSources = async () => {
     const cached = await readCache(CACHE_DIR);
     if (cached) return cached;
-    const strokesCache = path.join(CACHE_DIR, STROKES_FILE);
+    const strokesCache = path.join(CACHE_DIR, CACHE_STROKES_FILE);
     const graphics = [];
     for (const item of GRAPHICS) graphics.push((await fetchPinned(item)).toString('utf8'));
     const licenses = [];
@@ -130,7 +134,7 @@ const loadSources = async () => {
  * @param {{ strokes: Record<string, unknown>, licenses: [string, Buffer][] }} sources
  */
 export const bundleFiles = ({ strokes, licenses }) => new Map([
-    [STROKES_FILE, Buffer.from(JSON.stringify({ ' notice': CHANGE_NOTICE, ...strokes }))],
+    [STROKES_FILE, gzipSync(Buffer.from(JSON.stringify({ ' notice': CHANGE_NOTICE, ...strokes })), { level: 9 })],
     [`${LICENSE_DIR}/NOTICE.txt`, Buffer.from(NOTICE)],
     ...licenses.map(([out, buffer]) => [`${LICENSE_DIR}/${out}`, buffer]),
 ]);
@@ -171,7 +175,7 @@ export function nebbiaStrokesPlugin() {
                 try {
                     const buffer = (await generateOnce()).get(name);
                     if (!buffer) return next();
-                    res.setHeader('Content-Type', name.endsWith('.json') ? 'application/json' : 'text/plain; charset=utf-8');
+                    res.setHeader('Content-Type', name.endsWith('.gz') ? 'application/gzip' : 'text/plain; charset=utf-8');
                     res.end(buffer);
                 } catch (error) {
                     warn(server.config.logger, error);

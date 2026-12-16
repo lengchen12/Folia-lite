@@ -7,7 +7,7 @@
         "buildResources": "build"
     },
     "electronDist": "node_modules/electron/dist",
-    "electronLanguages": ["en-US", "zh-CN", "vi", "id"],
+    "electronLanguages": ["en-US", "zh-CN", "id"],
     "asar": true,
     "files": [
         "dist/**/*",
@@ -27,7 +27,8 @@
         "!**/node_modules/**/*.def",
         "!**/node_modules/**/doc/**",
         "!**/node_modules/**/docs/**",
-        "!**/node_modules/**/*.md"
+        "!**/node_modules/**/*.md",
+        "!**/node_modules/sherpa-onnx-win-x64/**"
     ],
     "extraFiles": [
         {
@@ -41,16 +42,12 @@
             "to": "icon.png"
         },
         {
-            "from": "build/trayTemplate.png",
-            "to": "trayTemplate.png"
+            "from": "build/trayIcon.png",
+            "to": "trayIcon.png"
         },
         {
-            "from": "build/trayTemplate@2x.png",
-            "to": "trayTemplate@2x.png"
-        },
-        {
-            "from": "build/miao.png",
-            "to": "miao.png"
+            "from": "build/trayIcon@2x.png",
+            "to": "trayIcon@2x.png"
         },
         {
             "from": "build/thumbar",
