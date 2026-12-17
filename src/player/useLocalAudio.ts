@@ -8,7 +8,7 @@
 
 import { useCallback, useEffect, useRef } from 'react';
 import type { RefObject } from 'react';
-import { PlayerState, type SongResult } from '../types';
+import { PlayerState, type LocalSong, type SongResult } from '../types';
 import { getLocalSong } from '../services/db';
 import { classifyAudioFile } from '../services/formatSupport';
 import { currentTime as currentTimeSignal } from '../stores/motionSignals';
@@ -16,6 +16,9 @@ import { usePlaybackStore } from '../stores/usePlaybackStore';
 import { isLocalPlaybackSong } from '../utils/appPlaybackGuards';
 import { loadLocalSongAudio } from '../components/app/playback/source/songAudioSource';
 import { makeSongCurrent } from '../components/app/playback/currentSong';
+import { markPlayStart } from '../services/debug/playStartTrace';
+import { takePrefetchedSongSource } from './songSourcePrefetch';
+import type { PrefetchedSongSource, PrefetchedSongSourceHandle } from './songSourcePrefetch';
 
 /**
  * How a start attempt ended. `superseded` is not a failure: a later start took the element while
@@ -39,6 +42,14 @@ type UseLocalAudioParams = {
     onNotice?: (message: string) => void;
 };
 
+/** 取走的预取若因被打断而用不上，它落地时把 blob URL 回收掉，别漏。 */
+const discardPrefetchedSource = (handle: PrefetchedSongSourceHandle | null): void => {
+    if (!handle) return;
+    void handle.loaded.then((source) => {
+        if (source) URL.revokeObjectURL(source.blobUrl);
+    }).catch(() => undefined);
+};
+
 /**
  * Waits until React has written `src` on the deck for this URL. The deck attribute is rendered
  * from `audioSrc`, so publishing the source is enough - but the commit lands a frame or two later,
@@ -47,14 +58,34 @@ type UseLocalAudioParams = {
  * falls back to writing the attribute itself.
  */
 export const whenDeckCarriesSource = async (element: HTMLAudioElement, url: string): Promise<boolean> => {
-    // Timers, not `requestAnimationFrame`: a minimised or occluded window pauses rAF, and waiting on
-    // a frame that never comes would hang `playSong` with no audio and no error.
-    const deadline = Date.now() + 600;
-    while (Date.now() < deadline) {
-        if (element.getAttribute('src') === url || element.currentSrc === url) return true;
-        await new Promise<void>((resolve) => setTimeout(resolve, 16));
-    }
-    if (element.getAttribute('src') === url || element.currentSrc === url) return true;
+    const carries = () => element.getAttribute('src') === url || element.currentSrc === url;
+    if (carries()) return true;
+    // The deck's `src` attribute is rendered by React: the commit writes the attribute, and a
+    // MutationObserver hears it right away instead of the caller sampling every 16 ms. A deadline
+    // stays as the fallback for an element React does not render at all.
+    const committed = await new Promise<boolean>((resolve) => {
+        let settled = false;
+        let timer = 0;
+        let observer: MutationObserver | null = null;
+        const finish = (value: boolean) => {
+            if (settled) return;
+            settled = true;
+            observer?.disconnect();
+            element.removeEventListener('loadstart', check);
+            element.removeEventListener('loadedmetadata', check);
+            window.clearTimeout(timer);
+            resolve(value);
+        };
+        const check = () => {
+            if (carries()) finish(true);
+        };
+        observer = new MutationObserver(check);
+        observer.observe(element, { attributes: true, attributeFilter: ['src'] });
+        element.addEventListener('loadstart', check);
+        element.addEventListener('loadedmetadata', check);
+        timer = window.setTimeout(() => finish(carries()), 600);
+    });
+    if (committed || carries()) return true;
     element.src = url;
     return false;
 };
@@ -76,19 +107,43 @@ export const playDeckUntilRunning = async (element: HTMLAudioElement): Promise<v
             lastError = caught;
             continue;
         }
-        for (let tick = 0; tick < 3; tick += 1) {
-            await new Promise<void>((resolve) => setTimeout(resolve, 16));
-            if (element.paused) break;
-            if (tick === 2) return;
-        }
+        // The commit can reset the element a frame after play() resolved. Hear the `pause` it
+        // causes (retry right away) and otherwise confirm after a short window that it is running.
+        if (await staysRunning(element, RUN_CONFIRM_MS)) return;
     }
     if (lastError) {
-        throw lastError instanceof Error
-            ? lastError
-            : new Error(typeof lastError === 'string' ? lastError : 'Playback failed');
+        // 浏览器的 `play()` 拒绝可能是 DOMException；某些环境里它不 `instanceof Error`，
+        // 但带着 name/message，要保持原样（调用方按 `name === 'AbortError'` 分辨）。
+        const errorLike = typeof lastError === 'object'
+            && typeof (lastError as { name?: unknown }).name === 'string'
+            && typeof (lastError as { message?: unknown }).message === 'string';
+        if (lastError instanceof Error) throw lastError;
+        if (errorLike) throw lastError as Error;
+        throw new Error(typeof lastError === 'string' ? lastError : 'Playback failed');
     }
     throw new DOMException('The deck was reset before playback started.', 'AbortError');
 };
+
+/** How long a resolved play() is watched before it counts as running. */
+const RUN_CONFIRM_MS = 32;
+
+const staysRunning = (element: HTMLAudioElement, confirmMs: number): Promise<boolean> => new Promise((resolve) => {
+    if (element.paused) {
+        resolve(false);
+        return;
+    }
+    let settled = false;
+    const finish = (running: boolean) => {
+        if (settled) return;
+        settled = true;
+        element.removeEventListener('pause', onPause);
+        window.clearTimeout(timer);
+        resolve(running);
+    };
+    const onPause = () => finish(false);
+    element.addEventListener('pause', onPause);
+    const timer = window.setTimeout(() => finish(!element.paused), confirmMs);
+});
 
 export const useLocalAudio = ({ audioRef, blobUrlRef: sharedBlobUrlRef, onNotice }: UseLocalAudioParams): LocalAudioController => {
     const setPlayerState = usePlaybackStore(state => state.setPlayerState);
@@ -117,20 +172,40 @@ export const useLocalAudio = ({ audioRef, blobUrlRef: sharedBlobUrlRef, onNotice
 
         const loadId = loadIdRef.current + 1;
         loadIdRef.current = loadId;
+        markPlayStart('start');
 
-        const localSong = await getLocalSong(song.localRef.songId);
+        // The next song's source may already have been prefetched while the current one played
+        // (`prefetchSongSource`). Take it only when it is this song's; otherwise read it normally.
+        const prefetched = takePrefetchedSongSource(song);
+        let localSong: LocalSong | null = prefetched ? await prefetched.localSong : null;
+        // 预取失败（取消/读取失败）回退到正常读取，不让预取挡路。
+        if (!localSong) localSong = (await getLocalSong(song.localRef.songId)) ?? null;
         // 读一首歌的记录期间，`stop()` 或下一次 `playSong` 可能已经接手：这时这一趟的结论
         // （「文件不在了」「是 HiFi 格式」「读不出来」）说的都是上一首歌，报出去就是错怪。
-        if (loadIdRef.current !== loadId) return 'superseded';
+        if (loadIdRef.current !== loadId) {
+            discardPrefetchedSource(prefetched);
+            return 'superseded';
+        }
         if (!localSong) {
             onNotice?.('That file is no longer in the library.');
             return 'failed';
         }
+        markPlayStart('local-song');
         // The element only decodes the formats Chromium ships. Handing it an APE or a DSF would end
         // in a codec error the listener cannot act on, so say what is really wrong instead.
         if (classifyAudioFile(localSong.fileName) === 'hifi-only') return 'needs-hifi';
 
-        const loaded = await loadLocalSongAudio(localSong);
+        let loaded: PrefetchedSongSource | null = null;
+        if (prefetched) {
+            loaded = await prefetched.loaded;
+            if (loadIdRef.current !== loadId) {
+                if (loaded) URL.revokeObjectURL(loaded.blobUrl);
+                return 'superseded';
+            }
+        }
+        if (!loaded) {
+            loaded = await loadLocalSongAudio(localSong);
+        }
         // A later start (or `stop`) took the element while this one was reading; it is not this
         // song's fault, and its blob URL must go.
         if (loadIdRef.current !== loadId) {
@@ -141,6 +216,7 @@ export const useLocalAudio = ({ audioRef, blobUrlRef: sharedBlobUrlRef, onNotice
             onNotice?.('That file could not be read. It may have moved.');
             return 'failed';
         }
+        markPlayStart('source');
 
         retireBlobUrl();
         blobUrlRef.current = loaded.blobUrl;
@@ -152,11 +228,16 @@ export const useLocalAudio = ({ audioRef, blobUrlRef: sharedBlobUrlRef, onNotice
         // engine failing the moment the stem mixer forced the route over. Publish the source and let
         // the commit write it; only fall back to writing it ourselves if no commit arrives.
         usePlaybackStore.getState().setAudioSrc(loaded.blobUrl);
+        markPlayStart('src-published');
         await whenDeckCarriesSource(element, loaded.blobUrl);
+        markPlayStart('src-committed');
         element.currentTime = Math.max(0, options?.resumeAt ?? 0);
         try {
+            markPlayStart('play-begin');
             await playDeckUntilRunning(element);
+            markPlayStart('running');
             setPlayerState(PlayerState.PLAYING);
+            markPlayStart('playing');
             return 'ok';
         } catch (error) {
             // 被后来的开始/停止打断时 `play()` 会以 AbortError 拒绝，这不是「系统拒绝播放」。

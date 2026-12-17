@@ -35,10 +35,9 @@ describe('visualizer lyrics behind the library wall', () => {
 });
 
 describe('visualizer blur behind the library wall', () => {
-    const blur = (currentView: string, backdropBlur: boolean, keepsHomeForHandoff = false, isSettingsModalOpen = false) => {
+    const blur = (currentView: string, backdropBlur: boolean, keepsHomeForHandoff = false) => {
         const { shouldRevealHomeSurface } = buildHomeSurfacePresentation({
             currentView,
-            isSettingsModalOpen,
             isPanelOpen: false,
             keepsHomeForHandoff,
         });
@@ -49,8 +48,8 @@ describe('visualizer blur behind the library wall', () => {
         expect(blur('home', true)).toBe(true);
         expect(blur('home', false)).toBe(false);
         expect(blur('player', true)).toBe(false);
-        // 设置弹窗盖着首页：墙仍显示在遮罩下面，模糊留着。
-        expect(blur('home', true, false, true)).toBe(true);
+        // 设置弹窗盖着首页时首页层照常显示（由 inert 管交互），模糊留着。
+        expect(blur('home', true)).toBe(true);
         // 进 Lattice 的交接期间首页墙还露着（窗还开着）：模糊留着。
         expect(blur('lattice', true, true)).toBe(true);
         expect(blur('lattice', true, false)).toBe(false);

@@ -1,4 +1,4 @@
-﻿import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { getCommandPaletteCommandDisabledReason, isCommandPaletteCommandEnabled, rankCommands, COMMAND_PALETTE_COMMANDS } from './commandRegistry';
 import { OPEN_HOTKEY_INDEX, openHotkeyStroke } from './commands';
 import { findCommandsByTrigger } from './search/commandSearchIndex';
@@ -30,14 +30,18 @@ import { effectiveKeyCode, hasOpenSheet, isCommandPaletteBacktick, isCommandPale
 export { isTextEntryTarget };
 
 type UseCommandPaletteParams = {
-    isBlocked: boolean;
     context: CommandPaletteContext;
 };
 
 export const useCommandPalette = ({
-    isBlocked,
     context,
 }: UseCommandPaletteParams) => {
+    // Asked at event / call time instead of subscribed: a settings-store write must not re-render
+    // App (and the whole home tree) just to flip this flag.
+    const isBlocked = useCallback(
+        () => useSettingsModalStore.getState().settingsModalState.isOpen,
+        [],
+    );
     // The palette used to refuse to open anywhere but the player. That gate is gone: a command
     // decides for itself whether it applies, through `isAvailable` and `context.scope`.
     //
@@ -211,7 +215,7 @@ export const useCommandPalette = ({
     useFloatingPanelHost({ id: 'palette', open: isOpen, onClose: close });
 
     const open = useCallback(() => {
-        if (isBlocked) {
+        if (isBlocked()) {
             return;
         }
         slotSuggestionTracker.openSession('user');
@@ -246,7 +250,7 @@ export const useCommandPalette = ({
     // Opens the palette straight into one command, used by the per-command openHotkey entries.
     // `source` says who asked: a button outside the palette opening its surface is 'external'.
     const openCommand = useCallback((command: CommandPaletteCommand, source: PaletteSessionSource = 'user') => {
-        if (isBlocked || isExecuting) {
+        if (isBlocked() || isExecuting) {
             return;
         }
 
@@ -271,7 +275,7 @@ export const useCommandPalette = ({
         if (!command) {
             return false;
         }
-        return command.surface ? !isBlocked && !isExecuting : true;
+        return command.surface ? !isBlocked() && !isExecuting : true;
     }, [enabledCommands, isBlocked, isExecuting]);
 
     /** Opens surface commands in the palette and directly executes commands without a surface. */
@@ -560,7 +564,7 @@ export const useCommandPalette = ({
                 && event.key.toLowerCase() === customShortcutLetter
                 && isCommandPaletteCommandEnabled(customShortcutCommand, context)
             ) {
-                if (isBlocked) {
+                if (isBlocked()) {
                     return;
                 }
 
@@ -572,7 +576,7 @@ export const useCommandPalette = ({
             // Works everywhere, because it carries a modifier.
             // Software-injected shortcuts may provide the key without a physical key code.
             if (isCommandPaletteShortcut(event) || isCommandPaletteBacktick(event)) {
-                if (isBlocked) {
+                if (isBlocked()) {
                     return;
                 }
 
@@ -656,7 +660,7 @@ export const useCommandPalette = ({
                 : undefined;
             if (hotkeyCommand) {
                 const needsIdleFocus = !hotkeyCommand.openHotkey?.ctrl;
-                if (isBlocked || (needsIdleFocus && !ownsBareKeys) || (needsIdleFocus && isTextEntryTarget(event.target))) {
+                if (isBlocked() || (needsIdleFocus && !ownsBareKeys) || (needsIdleFocus && isTextEntryTarget(event.target))) {
                     return;
                 }
 
@@ -674,7 +678,7 @@ export const useCommandPalette = ({
             if (isTextEntryTarget(event.target)) {
                 return;
             }
-            if (!ownsBareKeys || isBlocked) {
+            if (!ownsBareKeys || isBlocked()) {
                 return;
             }
 

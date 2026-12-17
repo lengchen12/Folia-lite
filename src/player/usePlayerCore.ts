@@ -17,6 +17,7 @@ const MAX_FAILED_SKIPS = 3;
 import { useCallback, useEffect, useMemo, useRef } from 'react';
 import type { RefObject } from 'react';
 import type { LyricData, LocalSong, SongResult } from '../types';
+import { PlayerState } from '../types';
 import { getLocalSong, saveLocalSong } from '../services/db';
 import { ensureLocalSongCoverAsset } from '../services/localMusicService';
 import { getPreferredLocalSongCoverUrl } from '../services/localCoverAssetUrl';
@@ -45,6 +46,7 @@ import { useQueue } from './useQueue';
 import { loopOfPlayMode, nextPlayMode, type PlayMode } from './sequencing';
 import { useLocalAudio } from './useLocalAudio';
 import { useLocalLibrary } from './useLocalLibrary';
+import { cancelPrefetchedSongSource, prefetchSongSource, prefetchedSongSourceId } from './songSourcePrefetch';
 import type { LoopMode } from './sequencing';
 import { usePlayerChromeSettingsStore } from '../stores/usePlayerChromeSettingsStore';
 
@@ -97,6 +99,43 @@ export const usePlayerCore = (params: PlayerCoreParams) => {
     queueRef.current = queue;
 
     const audio = useLocalAudio({ audioRef, blobUrlRef });
+    const playerState = usePlaybackStore(state => state.playerState);
+
+    // 预取「下一首」的源：当前歌在放时，用空闲时间把下一首的曲库记录、文件句柄、blob URL 与封面
+    // 备好，换歌时 `playSong` 直接取用。目标是队列按「下一首」算出的那一首（不动游标）；
+    // 队列变了、目标变了、切到 HiFi 或卸载都会丢弃旧预取并回收 URL。
+    const peekNextSong = queue.peekNext;
+    useEffect(() => {
+        if (!currentSong || playerState !== PlayerState.PLAYING) return undefined;
+        const nextSong = peekNextSong();
+        if (!nextSong || !isLocalPlaybackSong(nextSong)) {
+            cancelPrefetchedSongSource();
+            return undefined;
+        }
+        if (prefetchedSongSourceId() !== nextSong.localRef.songId) cancelPrefetchedSongSource();
+        let idleId: number | null = null;
+        let timer: number | null = null;
+        const start = () => prefetchSongSource(nextSong);
+        if (typeof window.requestIdleCallback === 'function') {
+            idleId = window.requestIdleCallback(start, { timeout: 800 });
+        } else {
+            timer = window.setTimeout(start, 300);
+        }
+        return () => {
+            if (idleId !== null) window.cancelIdleCallback(idleId);
+            if (timer !== null) window.clearTimeout(timer);
+        };
+    }, [currentSong, playerState, peekNextSong]);
+
+    // 曲库重新读过（歌被移除、记录变了）时，旧记录的预取不再可信。
+    const prefetchLibraryRef = useRef(library.localSongs);
+    useEffect(() => {
+        if (prefetchLibraryRef.current === library.localSongs) return;
+        prefetchLibraryRef.current = library.localSongs;
+        cancelPrefetchedSongSource();
+    }, [library.localSongs]);
+
+    useEffect(() => () => cancelPrefetchedSongSource(), []);
 
     /**
      * Starts a song on the route it would take: through mpv when HiFi is on and usable, through the
@@ -230,6 +269,8 @@ export const usePlayerCore = (params: PlayerCoreParams) => {
         if (useHifiSettingsStore.getState().enabled || decision.reason === 'hifi') await whenHifiRuntimeKnown();
         if (superseded()) return;
         if (hifiRouteFor('local', songKey) === 'hifi') {
+            // HiFi 路线不经过 `playSong`，网页引擎的预取用不上。
+            cancelPrefetchedSongSource();
             const localSong = await getLocalSong(song.localRef.songId);
             const source = localSong ? await loadLocalSongHifiSource(localSong) : null;
             if (superseded()) return;

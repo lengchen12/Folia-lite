@@ -476,6 +476,12 @@ export const useBravaisSeam = ({
             swap(Boolean(element) && fromNone && reducedTransitions);
             return undefined;
         }
+        // 进搜索不等转出半圈：首帧要等它放完（量得 224 ms → 148 ms → 现在直接换，
+        // 搜索层自己的淡入/滑入照旧）。搜索的打开时间预算 ≤100 ms，等这半圈就超了。
+        if (targetVariant === 'search') {
+            swap(false);
+            return undefined;
+        }
         inAnimationRef.current?.cancel();
         inAnimationRef.current = null;
         // 换内容只靠「转出段放完」这一个事件推进。窗口不可见 / 被遮挡 / 元素零尺寸时，Web Animation 的 finish
@@ -487,11 +493,12 @@ export const useBravaisSeam = ({
             swapped = true;
             swap(true);
         };
+        const flipOutMs = reducedTransitions ? BRAVAIS_REDUCED_FADE_MS / 2 : BRAVAIS_SEAM_FLIP_OUT_MS;
         const out = playSeamFlipOut(element, rendered.axis === 'y' ? 'x' : 'y', reducedTransitions);
         outAnimationRef.current = out;
         out.onfinish = settle;
         out.oncancel = settle;
-        const guard = window.setTimeout(settle, (reducedTransitions ? BRAVAIS_REDUCED_FADE_MS / 2 : BRAVAIS_SEAM_FLIP_OUT_MS) + 120);
+        const guard = window.setTimeout(settle, flipOutMs + 120);
         return () => {
             window.clearTimeout(guard);
             if (!swapped) {

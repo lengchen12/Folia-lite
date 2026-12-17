@@ -78,12 +78,23 @@
 .bravais-root.is-lights-out:not([data-bravais-look='clear']):not(.has-clear-seam) { --bravais-seam-dim: 0.6; }
 .bravais-root.is-lights-out:is([data-bravais-look='clear'], .has-clear-seam) { --bravais-seam-fade: 0.4; }
 
-.bravais-seam:is(:hover, :has(:focus-visible), :has([data-bravais-seam-menu]), [data-folia-keyboard-window]),
-.bravais-seam:is([data-bravais-seam='form'], [data-bravais-seam='login'], [data-bravais-seam='confirm'], [data-bravais-seam='search']),
+/* 豁免（悬停 / 聚焦 / 菜单 / 表单）直接盖 ::before、::after 与内容层的 opacity，**不再改
+   --bravais-seam-tint / -dim / -fade**：这三个自定义属性会被整条缝继承，在 :hover 选择器里改一次
+   就会让缝里 1200+ 个元素重算样式（悬停一次 17–20 ms 的主线程任务）。直接盖 opacity 与改 var 后
+   的最终值完全相同（tint = 0 时 ::before 的 calc 与 ::after 的 max 都归零，fade = 1 即内容不压暗）。 */
+.bravais-seam:is(:hover, :has(:focus-visible), :has([data-bravais-seam-menu]))::before,
+.bravais-seam:is([data-bravais-seam='form'], [data-bravais-seam='login'], [data-bravais-seam='confirm'], [data-bravais-seam='search'])::before,
+.bravais-seam-tab:is(:hover, :focus-visible)::before,
+.bravais-seam:is(:hover, :has(:focus-visible), :has([data-bravais-seam-menu]))::after,
+.bravais-seam:is([data-bravais-seam='form'], [data-bravais-seam='login'], [data-bravais-seam='confirm'], [data-bravais-seam='search'])::after,
+.bravais-seam-tab:is(:hover, :focus-visible)::after {
+    opacity: 0;
+}
+
+.bravais-seam:is(:hover, :has(:focus-visible), :has([data-bravais-seam-menu])) .bravais-seam-body,
+.bravais-seam:is([data-bravais-seam='form'], [data-bravais-seam='login'], [data-bravais-seam='confirm'], [data-bravais-seam='search']) .bravais-seam-body,
 .bravais-seam-tab:is(:hover, :focus-visible) {
-    --bravais-seam-tint: 0;
-    --bravais-seam-dim: 0;
-    --bravais-seam-fade: 1;
+    opacity: 1;
 }
 
 .bravais-seam-tab { isolation: isolate; }

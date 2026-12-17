@@ -3,7 +3,7 @@ import { createPortal } from 'react-dom';
 import { useGlassBadge } from './glassDebug';
 import { useShallow } from 'zustand/react/shallow';
 import { useImmersiveGlassStore } from '../../stores/useImmersiveGlassStore';
-import { getDisplacementMap } from './displacementCache';
+import { getDisplacementMapAsync } from './displacementCache';
 import { useGlassBudget } from './glassBudget';
 import { GlassFilterDefs } from './GlassFilterDefs';
 import {
@@ -153,19 +153,25 @@ export function useGlassSurface({
         hostBlocked: host.blocked,
     });
 
-    useLayoutEffect(() => {
+    useEffect(() => {
         if (!material.on || size.width < 12 || size.height < 12) {
             setMapUrl(null);
             return;
         }
-        setMapUrl(getDisplacementMap({
+        let cancelled = false;
+        void getDisplacementMapAsync({
             width: size.width,
             height: size.height,
             radius: material.radius,
             bevel: material.bevel,
             warp: settings.warp * material.warpScale,
             mapScale: material.mapScale,
-        }));
+        }).then((url) => {
+            if (!cancelled) setMapUrl(url);
+        });
+        return () => {
+            cancelled = true;
+        };
     }, [material.on, material.bevel, material.mapScale, material.radius, settings.warp, material.warpScale, size.width, size.height]);
 
     // 记住最近一次成功的图：尺寸变化时先把旧图撑住，等新图好了再换。

@@ -36,6 +36,8 @@ export type QueueController = {
     enqueue: (songs: SongResult[], options?: { next?: boolean }) => void;
     /** The next press: always walks the order, whatever the mode says about finishing songs. */
     next: () => SongResult | null;
+    /** The song a "next" press would start, without moving the cursor or the current song. */
+    peekNext: () => SongResult | null;
     /**
      * Steps the cursor on the way a finished song does, reporting what the queue decided: the song to
      * start (which may be the same one under the single-song modes), or `ended` when nothing follows.
@@ -147,6 +149,16 @@ export const useQueue = (): QueueController => {
         return song;
     }, [mode, moveTo, playingIndex, queue, syncCursor]);
 
+    const peekNext = useCallback(() => {
+        const cursor = cursorRef.current.order.length !== queue.length
+            ? reorderForQueue(cursorRef.current, queue.length, playingIndex, isShuffleMode(mode))
+            : cursorRef.current;
+        const result = stepForwardManual(cursor, mode);
+        if (result.ended) return null;
+        const at = currentIndex(result.cursor);
+        return at === null ? null : queue[at] ?? null;
+    }, [mode, playingIndex, queue]);
+
     const previous = useCallback(() => {
         if (cursorRef.current.order.length !== queue.length) {
             syncCursor(queue, playingIndex, isShuffleMode(mode));
@@ -201,6 +213,7 @@ export const useQueue = (): QueueController => {
         play,
         enqueue,
         next,
+        peekNext,
         advance,
         previous,
         remove,

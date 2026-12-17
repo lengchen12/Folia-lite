@@ -7,7 +7,6 @@ import { shouldMountPlayerVisualizer } from '../../../src/components/app/present
 
 type Case = {
     currentView: string;
-    isSettingsModalOpen?: boolean;
     isPanelOpen?: boolean;
     hasLatticeExited?: boolean;
     libraryOccludesPlayer: boolean;
@@ -17,13 +16,12 @@ type Case = {
 /** 走 App 的真实组装：shouldRevealHomeSurface 来自 buildHomeSurfacePresentation。 */
 const mounts = ({
     currentView,
-    isSettingsModalOpen = false,
     isPanelOpen = false,
     hasLatticeExited = true,
     libraryOccludesPlayer,
     hasLibraryOcclusionSettled,
 }: Case) => {
-    const { shouldRevealHomeSurface } = buildHomeSurfacePresentation({ currentView, isSettingsModalOpen, isPanelOpen });
+    const { shouldRevealHomeSurface } = buildHomeSurfacePresentation({ currentView, isPanelOpen });
     return shouldMountPlayerVisualizer({
         currentView,
         hasLatticeExited,
@@ -59,10 +57,10 @@ describe('shouldMountPlayerVisualizer', () => {
     // 2026-10-09：设置弹窗盖着首页时墙仍显示在半透明遮罩下面，透出来的是墙不是播放页：实色墙照旧遮挡，不重挂。
     it('stays unmounted under the settings dialog over a solid home', () => {
         const occluded = { libraryOccludesPlayer: true, hasLibraryOcclusionSettled: true };
-        expect(mounts({ currentView: 'home', isSettingsModalOpen: true, ...occluded })).toBe(false);
-        expect(mounts({ currentView: 'home', isSettingsModalOpen: true, libraryOccludesPlayer: false, hasLibraryOcclusionSettled: false })).toBe(true);
+        expect(mounts({ currentView: 'home', ...occluded })).toBe(false);
+        expect(mounts({ currentView: 'home', libraryOccludesPlayer: false, hasLibraryOcclusionSettled: false })).toBe(true);
         // 播放页上打开设置不受影响。
-        expect(mounts({ currentView: 'player', isSettingsModalOpen: true, ...occluded })).toBe(true);
+        expect(mounts({ currentView: 'player', ...occluded })).toBe(true);
     });
 
     it('keeps the Lattice rule unchanged whatever the library reports', () => {
@@ -81,15 +79,12 @@ describe('shouldMountPlayerVisualizer', () => {
     it('matches the previous condition whenever no stage occludes', () => {
         for (const currentView of ['home', 'player', 'lattice', 'search']) {
             for (const hasLatticeExited of [false, true]) {
-                for (const isSettingsModalOpen of [false, true]) {
-                    expect(mounts({
-                        currentView,
-                        hasLatticeExited,
-                        isSettingsModalOpen,
-                        libraryOccludesPlayer: false,
-                        hasLibraryOcclusionSettled: false,
-                    })).toBe(currentView !== 'lattice' && hasLatticeExited);
-                }
+                expect(mounts({
+                    currentView,
+                    hasLatticeExited,
+                    libraryOccludesPlayer: false,
+                    hasLibraryOcclusionSettled: false,
+                })).toBe(currentView !== 'lattice' && hasLatticeExited);
             }
         }
     });

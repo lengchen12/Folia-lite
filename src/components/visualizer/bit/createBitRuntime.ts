@@ -1,5 +1,6 @@
 import type { MotionValue } from 'framer-motion';
 import type { AudioBands, Line, LyricRenderScale } from '../../../types';
+import { readCanvasPixelCap } from '../renderQuality/useCanvasPixelCap';
 import { resolveLyricPixelRatio } from '../../../utils/lyricRenderQuality';
 import { createBitCity, stepBitCity, type BitCity } from './bitCity';
 import { BIT_PALETTES } from './bitPalette';
@@ -167,7 +168,7 @@ export const createBitRuntime = (options: BitRuntimeOptions): BitRuntime => {
         if (dirty && props.isPreviewMode) previewHoldUntil = ts + PREVIEW_HOLD_MS;
         const previewHold = props.isPreviewMode && ts < previewHoldUntil;
         if (cssW > 0 && cssH > 0 && (moving || dirty || previewHold)) {
-            const dpr = resolveLyricPixelRatio(Math.min(window.devicePixelRatio || 1, 1.5), props.renderScale);
+            const dpr = resolveLyricPixelRatio(Math.min(window.devicePixelRatio || 1, 1.5), props.renderScale, readCanvasPixelCap());
             const w = Math.max(2, Math.round(cssW * dpr));
             const h = Math.max(2, Math.round(cssH * dpr));
             if (w !== pixelW || h !== pixelH) {

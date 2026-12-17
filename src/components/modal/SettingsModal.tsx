@@ -292,6 +292,24 @@ const SettingsModal: React.FC<SettingsModalProps> = ({
     const [, setAuthorClickCount] = useState(0);
     const [meowEasterEgg, setMeowEasterEgg] = useState<{ id: number; } | null>(null);
     const shouldCloseModalOnSubviewBack = initialSubview !== null;
+    // 首帧只出壳（侧栏 + 标题栏），页面内容（默认帮助页约 1900 个元素）等壳画完再挂：
+    // 一次挂完时样式计算 + 布局全压在一个提交任务里（实测 2007 个元素，冷启动 >50 ms）。
+    const [contentReady, setContentReady] = useState(false);
+
+    useEffect(() => {
+        let cancelled = false;
+        let secondFrame = 0;
+        const firstFrame = requestAnimationFrame(() => {
+            secondFrame = requestAnimationFrame(() => {
+                if (!cancelled) setContentReady(true);
+            });
+        });
+        return () => {
+            cancelled = true;
+            cancelAnimationFrame(firstFrame);
+            cancelAnimationFrame(secondFrame);
+        };
+    }, []);
 
     useEffect(() => {
         setActiveTab(initialTab);
@@ -677,7 +695,7 @@ const SettingsModal: React.FC<SettingsModalProps> = ({
     );
     // 这几个处理器是异步的，而设置页的 props 只等一个 void：包一层把 Promise 消化在本地，
     // 免得页面上收到一个没人 catch 的返回值（错了也已经在 store 里写进状态提示）。
-    const onToggleTransparentBackground = (enabled: boolean) => { resolvedToggleTransparentPlayerBackground(enabled); };
+    const onToggleTransparentBackground = (enabled: boolean) => { void resolvedToggleTransparentPlayerBackground(enabled); };
     const onChooseCacheDirectoryClick = () => { void handleChooseCacheDirectory(); };
     const onClearCache = (category: CacheCategory) => { void handleClear(category); };
     const onClearBrowserCacheClick = () => { void handleClearBrowserCache(); };
@@ -836,7 +854,7 @@ const SettingsModal: React.FC<SettingsModalProps> = ({
                         ref={contentScrollRef}
                         className="relative min-h-0 flex-1 overflow-y-auto px-4 pb-12 md:px-8 md:pb-16 [&::-webkit-scrollbar-thumb]:rounded-full [&::-webkit-scrollbar-thumb]:border-4 [&::-webkit-scrollbar-thumb]:border-solid [&::-webkit-scrollbar-thumb]:border-transparent [&::-webkit-scrollbar-thumb]:bg-[var(--st-fill2)] [&::-webkit-scrollbar-thumb]:bg-clip-content [&::-webkit-scrollbar-track]:bg-transparent [&::-webkit-scrollbar]:w-3"
                     >
-                        {isSearching ? (
+                        {!contentReady ? null : isSearching ? (
                             <SettingsSearchResults hits={searchHits} onSelect={handleSelectSearchHit} />
                         ) : activeTab === 'help' ? (
                             <SettingsPageContext.Provider value={pageContext}>

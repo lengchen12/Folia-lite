@@ -3,6 +3,8 @@ import { afterEach, describe, expect, it } from 'vitest';
 import { readStoredLyricRenderQuality } from '@/stores/visualizerSettingsPersistence';
 import { useVisualizerSettingsStore } from '@/stores/useVisualizerSettingsStore';
 import {
+    AUTO_CANVAS_DPR_CAP,
+    AUTO_CANVAS_DPR_MID_CAP,
     CANVAS_DPR_CAP_STORAGE_KEY,
     DEFAULT_CANVAS_DPR_CAP,
     DEFAULT_LYRIC_RENDER_QUALITY,
@@ -92,11 +94,12 @@ describe('lyric render quality', () => {
         expect(formatCanvasDprCap(1.25)).toBe('1.25×');
     });
 
-    it('caps the device pixel ratio: auto only above 1.5, a chosen multiple always', () => {
+    it('caps the device pixel ratio: auto segmented above 1.25, a chosen multiple always', () => {
         expect(resolveCanvasPixelCap('auto', 1)).toBe(Number.POSITIVE_INFINITY);
         expect(resolveCanvasPixelCap('auto', 1.25)).toBe(Number.POSITIVE_INFINITY);
-        expect(resolveCanvasPixelCap('auto', 1.5)).toBe(Number.POSITIVE_INFINITY);
-        expect(resolveCanvasPixelCap('auto', 2)).toBe(1.5);
+        expect(resolveCanvasPixelCap('auto', 1.5)).toBe(AUTO_CANVAS_DPR_MID_CAP);
+        expect(resolveCanvasPixelCap('auto', 1.75)).toBe(AUTO_CANVAS_DPR_CAP);
+        expect(resolveCanvasPixelCap('auto', 2)).toBe(AUTO_CANVAS_DPR_CAP);
         expect(resolveCanvasPixelCap(1, 2)).toBe(1);
         expect(resolveCanvasPixelCap(1.5, 3)).toBe(1.5);
         // 设备像素比读不到时按 1 算。
@@ -104,8 +107,17 @@ describe('lyric render quality', () => {
     });
 
     it('caps the base before multiplying, so a capped screen stays capped above 1×', () => {
+        // 默认 1× 也受封顶：min(base, cap)。
+        expect(resolveLyricPixelRatio(2, 1, 1.5)).toBe(1.5);
+        expect(resolveLyricPixelRatio(1.5, 1, 1.25)).toBe(1.25);
+        expect(resolveLyricPixelRatio(1.25, 1, 1.25)).toBe(1.25);
+        expect(resolveLyricPixelRatio(1.25, 1, 1.5)).toBe(1.25);
+        // 不封顶（Infinity）时 1× 保持原样。
+        expect(resolveLyricPixelRatio(2, 1, Number.POSITIVE_INFINITY)).toBe(2);
         // 200% 屏（dpr 2）+ 上限 1.5 + 2× 分辨：base 先封到 1.5，再乘 2，仍受 3 的总上限。
         expect(resolveLyricPixelRatio(2, 2, 1.5)).toBe(3);
+        // 1.25 上限 + 2×：1.25 × 2 = 2.5，低于总上限 3。
+        expect(resolveLyricPixelRatio(2, 2, 1.25)).toBe(2.5);
         // 上限等于 base 时等同于不封。
         expect(resolveLyricPixelRatio(1, 2, 1)).toBe(2);
         // 上限比 base 大：不影响。

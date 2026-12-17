@@ -4,7 +4,7 @@ import { installBaseState, openApp } from './helpers/appFixtures';
 // test/ui/settingsKeepsLibrary.spec.ts
 // 设置弹窗盖在资料库首页上时资料库原地留着（2026-10-09，用户要求）：
 // - 首页外壳、当前 suite 的 surface / stage 都挂着，并且在设置的半透明遮罩下面照常显示（不淡出、不 visibility: hidden）；
-// - 只是不可交互：首页层不接指针，墙 / 网格的按键让给设置；
+// - 只是不可交互：首页层整层 inert（不接指针也不进焦点），墙不重渲染；墙的按键由 data-folia-keyboard-window 让给设置；
 // - 关掉设置后原样回来：同一个 DOM 节点、没有重新请求首页数据；网格的当前卡不变；bravais 的墙没有重新入场
 //   （stage 根节点从没挂上 data-bravais-settling），相机与聚焦的磁贴原地不变，实色墙下的 visualizer 整个过程都不挂。
 // 首页层的显示 / 交互规则在 buildHomeSurfacePresentation，visualizer 的遮挡规则在 playerVisualizerMount（单测各有覆盖）。
@@ -54,6 +54,7 @@ const homeLayerState = (page: Page) => homeLayer(page).evaluate((layer) => {
         visibility: getComputedStyle(layer).visibility,
         display: getComputedStyle(layer).display,
         pointerEvents: getComputedStyle(layer).pointerEvents,
+        inert: layer.hasAttribute('inert'),
         opacity: Number(getComputedStyle(fade).opacity),
     };
 });
@@ -119,13 +120,15 @@ test('the bravais wall stays mounted under the settings dialog: no re-entry, sam
     await setSettingsOpen(page, true);
     await expect(settingsDialog(page)).toBeVisible();
     await page.waitForTimeout(600);
-    expect(await homeLayerState(page)).toEqual({ visibility: 'visible', display: 'block', pointerEvents: 'none', opacity: 1 });
+    expect(await homeLayerState(page)).toEqual({ visibility: 'visible', display: 'block', pointerEvents: 'auto', inert: true, opacity: 1 });
     await expect(stage(page)).toBeVisible();
-    // 不可交互：stage 不再是 active，墙的按键让给设置。
-    await expect(stage(page)).not.toHaveAttribute('data-bravais-active', /.*/);
+    // 不可交互由首页层 inert 承担（整层不接指针、不进焦点）；stage 不因设置重渲染，保持 active。
+    await expect(settingsDialog(page)).toHaveAttribute('data-folia-keyboard-window', 'true');
+    await expect(stage(page)).toHaveAttribute('data-bravais-active', 'true');
     await setSettingsOpen(page, false);
     await expect(settingsDialog(page)).toHaveCount(0);
     await expect(stage(page)).toHaveAttribute('data-bravais-active', 'true');
+    expect(await homeLayerState(page)).toEqual({ visibility: 'visible', display: 'block', pointerEvents: 'auto', inert: false, opacity: 1 });
     await page.waitForTimeout(800);
     const samples = await stopSampling(page);
     expect(samples).toEqual({ minOpacity: 1, settling: false, detached: false });

@@ -327,17 +327,44 @@ export const encodeDisplacementField = (
     field: DisplacementField,
     { scale = 1, createCanvas }: EncodeOptions = {},
 ): EncodedDisplacement => {
-    const ratio = clamp(scale, 0.1, 1);
-    const outWidth = Math.max(1, Math.round(field.width * ratio));
-    const outHeight = Math.max(1, Math.round(field.height * ratio));
+    const pixels = buildDisplacementImageData(field, scale);
     const make = createCanvas ?? defaultCreateCanvas;
-    const canvas = make(outWidth, outHeight);
+    const canvas = make(pixels.width, pixels.height);
     const context = canvas.getContext('2d');
     if (!context) {
         throw new Error('glassDisplacement: 2d context unavailable');
     }
 
-    const image = context.createImageData(outWidth, outHeight);
+    const image = context.createImageData(pixels.width, pixels.height);
+    image.data.set(pixels.data);
+
+    context.putImageData(image, 0, 0);
+    // toDataURL 必须绑着 canvas 调：抽出来单独调用会抛 "Illegal invocation"（Chromium 的原生方法校验）。
+    const toDataUrl = canvas.toDataURL
+        ? canvas.toDataURL.bind(canvas)
+        : (type?: string) => `data:${type ?? 'image/png'};base64,`;
+    return { dataUrl: toDataUrl('image/png'), width: pixels.width, height: pixels.height };
+};
+
+export interface DisplacementImageData {
+    width: number;
+    height: number;
+    /** RGBA，长度 width * height * 4；可直接写进 ImageData。 */
+    data: Uint8ClampedArray;
+}
+
+/**
+ * 把位移场编码成 RGBA 像素（与 canvas 解耦，Worker 里可直接用它 + OffscreenCanvas）。
+ * `scale < 1` 时按块平均降采样。
+ */
+export const buildDisplacementImageData = (
+    field: DisplacementField,
+    scale = 1,
+): DisplacementImageData => {
+    const ratio = clamp(scale, 0.1, 1);
+    const outWidth = Math.max(1, Math.round(field.width * ratio));
+    const outHeight = Math.max(1, Math.round(field.height * ratio));
+    const data = new Uint8ClampedArray(outWidth * outHeight * 4);
     const blockX = field.width / outWidth;
     const blockY = field.height / outHeight;
 
@@ -361,19 +388,14 @@ export const encodeDisplacementField = (
             const dxValue = count > 0 ? sumX / count : 0;
             const dyValue = count > 0 ? sumY / count : 0;
             const offset = (y * outWidth + x) * 4;
-            image.data[offset] = Math.round(clamp(128 + dxValue * 127, 0, 255));
-            image.data[offset + 1] = Math.round(clamp(128 + dyValue * 127, 0, 255));
-            image.data[offset + 2] = 128;
-            image.data[offset + 3] = 255;
+            data[offset] = Math.round(clamp(128 + dxValue * 127, 0, 255));
+            data[offset + 1] = Math.round(clamp(128 + dyValue * 127, 0, 255));
+            data[offset + 2] = 128;
+            data[offset + 3] = 255;
         }
     }
 
-    context.putImageData(image, 0, 0);
-    // toDataURL 必须绑着 canvas 调：抽出来单独调用会抛 "Illegal invocation"（Chromium 的原生方法校验）。
-    const toDataUrl = canvas.toDataURL
-        ? canvas.toDataURL.bind(canvas)
-        : (type?: string) => `data:${type ?? 'image/png'};base64,`;
-    return { dataUrl: toDataUrl('image/png'), width: outWidth, height: outHeight };
+    return { width: outWidth, height: outHeight, data };
 };
 
 /** 位移场 → data URL 的一步到位封装，组件里用这个。 */

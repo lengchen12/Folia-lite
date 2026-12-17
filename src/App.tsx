@@ -7,11 +7,10 @@ import { useCommandPalette } from './components/command-palette/useCommandPalett
 import { useCommandPaletteContext } from './hooks/useCommandPaletteContext';
 import { useReducedMotionFor } from './hooks/useReducedMotionFor';
 import AppShell from './components/app/AppShell';
-import Home from './components/app/Home';
 import PlayerPanel from './components/app/PlayerPanel';
 import ThemeQuickEditorHost from './components/panelTab/ThemeQuickEditor';
 import AppDialogs from './components/app/dialogs/AppDialogs';
-import { useSettingsDialogModel } from './components/app/dialogs/useSettingsDialogModel';
+import type { SettingsDialogDeps } from './components/app/dialogs/buildSettingsDialogModel';
 import AppOverlays from './components/app/overlays/AppOverlays';
 import { useTransitionCuePreview } from './components/app/overlays/useTransitionCuePreview';
 import AddToPlaylistHost from './components/app/overlays/AddToPlaylistHost';
@@ -40,7 +39,7 @@ import { PlaybackEntryViewPrompt } from './components/modal/playback-entry-view/
 import { LatticeFmNotice } from './components/modal/playback-entry-view/LatticeFmNotice';
 import { useStartupExperienceGate } from './hooks/useStartupExperienceGate';
 import { useStartupPageLanding } from './hooks/useStartupPageLanding';
-import { useAppDialogsModel } from './components/app/dialogs/useAppDialogsModel';
+import HomeMountLayer from './components/app/HomeMountLayer';
 import { useHomeModel } from './components/app/home/useHomeModel';
 import { createLyricFilterPatternSaver } from './components/app/home/createLyricFilterPatternSaver';
 import { nextLyricStaffAbsorbMode, nextLyricStaffPolicy } from './utils/lyrics/staffCreditsPolicy';
@@ -250,9 +249,6 @@ export default function App() {
 
     // Auto-close the player panel when leaving the player view
     // (Effect moved to after useAppNavigation where currentView is defined)
-    const { settingsModalState } = useSettingsModalStore(useShallow(state => ({
-        settingsModalState: state.settingsModalState,
-    })));
     const automixEnabled = useAutomixSettingsStore(state => state.automixEnabled);
     const transitionMode = useAutomixSettingsStore(state => state.transitionMode);
     const crossfadeMaxSec = useAutomixSettingsStore(state => state.crossfadeMaxSec);
@@ -297,14 +293,17 @@ export default function App() {
         loadNavidromeFavorites();
     }, [loadNavidromeFavorites]);
 
-    const prevSettingsOpenRef = useRef(false);
     useEffect(() => {
-        const isOpen = settingsModalState.isOpen;
-        if (!isOpen && prevSettingsOpenRef.current && navidromeEnabled) {
-            loadNavidromeFavorites();
-        }
-        prevSettingsOpenRef.current = isOpen;
-    }, [settingsModalState.isOpen, navidromeEnabled, loadNavidromeFavorites]);
+        // Read the store imperatively: App must not re-render when settings opens.
+        let wasOpen = useSettingsModalStore.getState().settingsModalState.isOpen;
+        return useSettingsModalStore.subscribe((state) => {
+            const isOpen = state.settingsModalState.isOpen;
+            if (!isOpen && wasOpen && navidromeEnabled) {
+                loadNavidromeFavorites();
+            }
+            wasOpen = isOpen;
+        });
+    }, [navidromeEnabled, loadNavidromeFavorites]);
 
     // Player State
     useEffect(() => {
@@ -1270,7 +1269,6 @@ export default function App() {
         && isPlayerChromeHidden;
     // 独立隐藏指针：空闲一段就自己藏起来，控制栏保持显示。与控制栏的自动隐藏互不依赖，谁满足谁藏。
     const idleCursorHidden = useIdleCursorHide(isPlayerView && hideCursorWhenIdle && !isMainWindowClickThroughEnabled);
-    const isSettingsModalOpen = settingsModalState.isOpen;
     const canGenerateAITheme = Boolean((lyrics?.lines.length ?? 0) > 0 || currentSong?.isPureMusic);
     const generateCurrentSongTheme = useCallback(() => {
         void generateAITheme(lyrics, currentSong);
@@ -1394,7 +1392,6 @@ export default function App() {
         canUseTransitionPerformance,
     }, lyricSegmentationActions);
     const commandPalette = useCommandPalette({
-        isBlocked: isSettingsModalOpen,
         context: commandPaletteContext,
     });
     // The FM tab reuses the palette's picker, through the mode command that fits what FM plays.
@@ -1774,7 +1771,7 @@ export default function App() {
         setVolume: handleSetVolume,
         toggleMute: handleToggleMute,
     });
-    const settingsDialog = useSettingsDialogModel({
+    const settingsDialogDeps = useMemo<SettingsDialogDeps>(() => ({
         themeController,
         themeParkInitialTheme: themeParkSeedTheme,
         loadLyricFilterPreview: loadCurrentSongLyricPreview,
@@ -1782,10 +1779,15 @@ export default function App() {
         onAudioOutputDeviceChange: handleAudioOutputDeviceChange,
         onReplayGainModeChange: handleChangeReplayGainMode,
         onToggleTransparentPlayerBackground: toggleTransparentModeWithHandoff,
-    });
-    const appDialogsModel = useAppDialogsModel({
-        settingsDialog,
-    });
+    }), [
+        themeController,
+        themeParkSeedTheme,
+        loadCurrentSongLyricPreview,
+        handleSaveLyricFilterPattern,
+        handleAudioOutputDeviceChange,
+        handleChangeReplayGainMode,
+        toggleTransparentModeWithHandoff,
+    ]);
 
     useEffect(() => {
         isNowPlayingControlDisabledRef.current = isNowPlayingControlDisabled;
@@ -1813,7 +1815,6 @@ export default function App() {
     }, [hasHomeWallPeer]);
     const { shouldKeepHomeMounted, shouldShowHomeSurface, shouldRevealHomeSurface } = buildHomeSurfacePresentation({
         currentView,
-        isSettingsModalOpen,
         isPanelOpen,
         keepsHomeForHandoff: wallHandoff.keepsHome,
     });
@@ -2185,37 +2186,16 @@ export default function App() {
         >
 
             {/* Home Mount Point */}
-            <div
-                className="absolute inset-0 z-10"
-                data-wall-handoff-layer="home"
-                style={{
-                    pointerEvents: shouldShowHomeSurface && !wallHandoff.active ? 'auto' : 'none',
-                    visibility: isHomeSurfaceRevealed ? 'visible' : 'hidden',
-                    transition: isHomeSurfaceRevealed
-                        ? 'visibility 0s linear 0s'
-                        : 'visibility 0s linear 0.25s',
-                    display: isHomeFullyHidden && !wallHandoff.keepsHome ? 'none' : 'block',
-                }}
-            >
-                <motion.div
-                    className="absolute inset-0"
-                    initial={false}
-                    animate={{ opacity: isHomeSurfaceRevealed ? 1 : 0 }}
-                    // 交接期间不跑整层淡入淡出：进 Lattice 时首页墙保持完全显示，回来时下面的墙要立刻是实的。
-                    // Come up from the wall (it has not left the screen yet), Home is shown at
-                    // once too: the wall is over it, and is what fades. A fade of both at a time
-                    // lets what is under them through.
-                    transition={{ duration: wallHandoff.active || !visualizerAroundWall.hasWallLeft ? 0 : 0.25, ease: 'easeInOut' }}
-                >
-                    {currentView === 'home' || currentView === 'player' || wallHandoff.keepsHome || holdsHomeForFlight ? (
-                        <Home
-                            model={homeModel}
-                            isHomeFullyHidden={isHomeFullyHidden && !wallHandoff.keepsHome}
-                            isInteractive={shouldShowHomeSurface}
-                        />
-                    ) : null}
-                </motion.div>
-            </div>
+            <HomeMountLayer
+                model={homeModel}
+                isHomeFullyHidden={isHomeFullyHidden && !wallHandoff.keepsHome}
+                isInteractive={shouldShowHomeSurface}
+                isVisible={isHomeSurfaceRevealed}
+                wallHandoffActive={wallHandoff.active}
+                keepsHome={wallHandoff.keepsHome}
+                hasWallLeft={visualizerAroundWall.hasWallLeft}
+                shouldRenderHome={currentView === 'home' || currentView === 'player' || wallHandoff.keepsHome || holdsHomeForFlight}
+            />
 
             <AnimatePresence
                 initial={false}
@@ -2406,7 +2386,7 @@ export default function App() {
                 onQueryCommit={commandPalette.commitQuery}
             />
 
-            <AppDialogs model={appDialogsModel} />
+            <AppDialogs settingsDeps={settingsDialogDeps} />
             <PlaybackEntryViewPrompt theme={theme} />
             <LatticeFmNotice />
             {/* With 自动 AI 分词 on, segments a song that has no saved split by itself (issue #960). */}

@@ -3,17 +3,23 @@ import { createPortal } from 'react-dom';
 import { AnimatePresence } from 'framer-motion';
 import SettingsModal from '../../modal/SettingsModal';
 import ConfirmDialog from '../../shared/ConfirmDialog';
-import type { AppDialogsModel } from './buildAppDialogsModel';
+import type { SettingsDialogDeps } from './buildSettingsDialogModel';
+import { useSettingsDialogModel } from './useSettingsDialogModel';
+import { useAppDialogsModel } from './useAppDialogsModel';
 import { StatusToast } from './StatusToast';
 import { countRender } from '../../../dev/renderCount';
 
 // Centralized app-level dialog and toast renderer for the player shell.
 type AppDialogsProps = {
-    model: AppDialogsModel;
+    settingsDeps: SettingsDialogDeps;
 };
 
-const AppDialogs: React.FC<AppDialogsProps> = ({ model }) => {
+const AppDialogs: React.FC<AppDialogsProps> = ({ settingsDeps }) => {
     countRender('AppDialogs');
+    // These read their stores here instead of App.tsx: opening settings (or a song change that
+    // touches the dialog model) re-renders this small host, not App's tree.
+    const settingsDialogProps = useSettingsDialogModel(settingsDeps);
+    const model = useAppDialogsModel({ settingsDialog: settingsDialogProps });
     const { statusToast, settingsDialog, wallpaperEntryConfirmDialog } = model;
     // The settings window is the largest tree the app mounts at a click. Read deferred, it is
     // rendered in slices between frames rather than in the click's own task, which held every frame

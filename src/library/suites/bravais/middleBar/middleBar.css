@@ -2327,16 +2327,25 @@
 }
 
 /* 裁切不止发生在 .bravais-seam 上：.mb-root 与书脊自己也 overflow:hidden（为了裁封面），
-   悬停那一刻三处一起放开，提示才画得出去。 */
-body:has([data-tip]:hover) .bravais-seam,
-body:has([data-tip]:hover) .bravais-seam-content,
-body:has([data-tip]:hover) .mb-root,
-body:has([data-tip]:hover) .mb-spine,
-body:has([data-tip]:hover) .mb-shell {
+   悬停（或键盘聚焦）那一刻三处一起放开，提示才画得出去。
+   以前写成 `body:has([data-tip]:hover) .xxx`：任何带 data-tip 的按钮一悬停，body 的 :has 匹配变化
+   会把整页的样式失效范围放大到 1000+ 个元素（悬停一次多出十几毫秒样式重算 + 2 ms 布局）。
+   改成每个容器自己的 `:has`：只碰真正装着那个按钮的容器。 */
+.bravais-seam:has([data-tip]:hover),
+.bravais-seam:has([data-tip]:focus-visible),
+.bravais-seam-content:has([data-tip]:hover),
+.bravais-seam-content:has([data-tip]:focus-visible),
+.mb-root:has([data-tip]:hover),
+.mb-root:has([data-tip]:focus-visible),
+.mb-spine:has([data-tip]:hover),
+.mb-spine:has([data-tip]:focus-visible),
+.mb-shell:has([data-tip]:hover),
+.mb-shell:has([data-tip]:focus-visible) {
     overflow: visible;
 }
 
-body:has([data-tip]:hover) .bravais-seam {
+.bravais-seam:has([data-tip]:hover),
+.bravais-seam:has([data-tip]:focus-visible) {
     z-index: 40;
 }
 

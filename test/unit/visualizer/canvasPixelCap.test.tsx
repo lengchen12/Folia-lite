@@ -5,7 +5,7 @@ import React, { act } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { readCanvasPixelCap, useCanvasPixelCap } from '@/components/visualizer/renderQuality/useCanvasPixelCap';
-import { AUTO_CANVAS_DPR_CAP, CANVAS_DPR_CAP_STORAGE_KEY } from '@/utils/lyricRenderQuality';
+import { AUTO_CANVAS_DPR_CAP, AUTO_CANVAS_DPR_MID_CAP, CANVAS_DPR_CAP_STORAGE_KEY } from '@/utils/lyricRenderQuality';
 import { useVisualizerSettingsStore } from '@/stores/useVisualizerSettingsStore';
 
 const setDevicePixelRatio = (value: number) => {
@@ -48,9 +48,11 @@ afterEach(() => {
 });
 
 describe('canvas pixel cap', () => {
-    it('reads the current cap against the live device pixel ratio, auto only above 1.5', () => {
+    it('reads the current cap against the live device pixel ratio, auto segmented above 1.25', () => {
         setDevicePixelRatio(2);
         expect(readCanvasPixelCap()).toBe(AUTO_CANVAS_DPR_CAP);
+        setDevicePixelRatio(1.5);
+        expect(readCanvasPixelCap()).toBe(AUTO_CANVAS_DPR_MID_CAP);
         setDevicePixelRatio(1.25);
         expect(readCanvasPixelCap()).toBe(Infinity);
 
