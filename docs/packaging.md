@@ -191,14 +191,13 @@ Folia\                      ← 用户解压到这里
 - 这就是「把开发版 `data/` 粘进打包版」能直接用的原因：两边数据的 origin（`http://localhost:3000`）与目录
   形状完全一致。
 
-## 版本号（2026-12-09 起）
+## 版本号（2026-12-17 起）
 
-`package.json` 的 `version` 是 `A.B.C-N` 两段式：
+`package.json` 的 `version` 是 `A.B.C-YYMMDD` 两段式：
 
 - **`A.B.C` 是上游 folia-major 的 release 版本号**，本项目追平到哪个上游 release，就写哪个号；
-- **`-N` 是本项目自己的版本号**：追平上游后的第 N 次发布。例：`0.8.2-0.1` = 追平上游 0.8.2 后的第一个本地发布。
-- 发布号变化规则：`A` 用于「追平上游的大更新」；`B` 用于「追平上游的功能批次」；`C` 用于「修复错误」。
-  本地 `-N` 只在本项目重新出包时递增，不跟着上游走。
+- **`-YYMMDD` 是发版当日的日期**（两位年、月、日），例：`0.8.4-261217` = 上游 0.8.4 在 2026-12-17 出的包。
+  同一天多次出包沿用同一版本号；跨天出包用当天日期。
 
 每次出包只改这三处：`package.json` 的 `version`、`package-lock.json` 顶部的 `version` 与
 `packages[""].version`、`docs/release-notes-<版本>.md`。`__APP_VERSION__` 由 vite 定义从 `package.json`
