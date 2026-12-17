@@ -3,14 +3,18 @@ import { useTranslation } from 'react-i18next';
 import { ChevronLeft, ChevronRight, Image as ImageIcon, Ruler } from 'lucide-react';
 import {
     METADATA_ISSUE_FILTERS,
+    METADATA_GROUP_PAGE_SIZE,
     METADATA_PAGE_SIZE,
     clampMetadataPage,
     fileSizeLabel,
+    isGroupedIssueFilter,
     metadataIssueCounts,
     metadataPageCount,
     metadataPageRows,
     orderedIssues,
+    selectIssueGroups,
     selectIssueRows,
+    type MetadataIssueGroup,
     type MetadataIssueFilter,
     type MetadataRow,
 } from '../../services/metadata/metadataWorkspace';
@@ -26,6 +30,9 @@ import { Bar, Btn, Hint, Select } from './ui';
 //
 // 分页和总览完全一致（METADATA_PAGE_SIZE 行一页、页码夹回有效范围、换筛选回第一页）：
 // 两个分区说的是同一批歌，翻页的手感不该有两套。
+//
+// 关系型问题（同一专辑的封面不一致 / 歌手名多种写法 / 疑似重复）按「一组相关的歌」展示，
+// 按组翻页（METADATA_GROUP_PAGE_SIZE 组一页）；其余问题是单首歌自己的毛病，逐首列出。
 type IssuesSectionProps = {
     rows: MetadataRow[];
     loading: boolean;
@@ -51,15 +58,82 @@ const IssuesSection: React.FC<IssuesSectionProps> = ({ rows, loading, measuring,
         if (id === 'duplicate' || id === 'artist-variant') return t(`metadataWorkspace.issue-${id}-filter`);
         return t(`metadataWorkspace.issue-${id}`);
     };
+    const groupMeta = (group: MetadataIssueGroup): string => {
+        if (group.kind === 'album-cover-mismatch') {
+            return t('metadataWorkspace.groupMetaAlbumCover', { n: group.rows.length, c: group.distinctCount ?? 0 });
+        }
+        if (group.kind === 'artist-variant') {
+            return t('metadataWorkspace.groupMetaArtistVariant', { n: group.rows.length, c: group.distinctCount ?? 0 });
+        }
+        return t('metadataWorkspace.groupMetaDuplicate', { n: group.rows.length });
+    };
+    const grouped = isGroupedIssueFilter(filter);
     const visible = useMemo(() => selectIssueRows(rows, filter, 'issues'), [rows, filter]);
+    const groups = useMemo(() => (grouped ? selectIssueGroups(rows, filter, 'issues') : []), [rows, filter, grouped]);
 
-    const pageCount = metadataPageCount(visible.length);
-    const safePage = clampMetadataPage(page, visible.length);
-    const pageRows = useMemo(() => metadataPageRows(visible, safePage), [visible, safePage]);
+    const pageSize = grouped ? METADATA_GROUP_PAGE_SIZE : METADATA_PAGE_SIZE;
+    const itemCount = grouped ? groups.length : visible.length;
+    const pageCount = metadataPageCount(itemCount, pageSize);
+    const safePage = clampMetadataPage(page, itemCount, pageSize);
+    const pageRows = useMemo(() => (grouped ? [] : metadataPageRows(visible, safePage, pageSize)), [grouped, visible, safePage, pageSize]);
+    const pageGroups = useMemo(() => (grouped ? metadataPageRows(groups, safePage, pageSize) : []), [grouped, groups, safePage, pageSize]);
 
-    // 换筛选就回第一页；行数变少时把页码夹回有效范围。
+    // 换筛选就回第一页；行数/组数变少时把页码夹回有效范围。
     useEffect(() => { setPage(1); }, [filter]);
-    useEffect(() => { setPage(current => clampMetadataPage(current, visible.length)); }, [visible.length]);
+    useEffect(() => { setPage(current => clampMetadataPage(current, itemCount, pageSize)); }, [itemCount, pageSize]);
+
+    const renderRow = (row: MetadataRow, stretch: boolean) => (
+        <div
+            key={row.songId}
+            data-metadata-issue-row={row.songId}
+            className={`flex min-h-[46px] items-center gap-3 rounded-lg px-2 hover:bg-[var(--st-fill1)] ${stretch ? 'flex-1' : 'shrink-0'}`}
+        >
+            <span className="flex h-[38px] w-[38px] shrink-0 items-center justify-center overflow-hidden rounded-md bg-[var(--st-fill2)]">
+                {row.coverUrl ? (
+                    <img src={row.coverUrl} alt="" className="h-full w-full object-cover" loading="lazy" decoding="async" />
+                ) : (
+                    <ImageIcon size={15} className="text-[color:var(--st-t3)]" />
+                )}
+            </span>
+            <span className="flex min-w-0 flex-1 flex-col gap-1">
+                <span className="flex min-w-0 items-baseline gap-2">
+                    <span className="truncate text-[12.5px] leading-4 text-[color:var(--st-t1)]" title={row.title}>
+                        {row.title}
+                    </span>
+                    <span className="truncate text-[11px] leading-4 text-[color:var(--st-t3)]">
+                        {row.artistDisplay || t('metadataWorkspace.noArtist')}
+                        {row.album ? ` · ${row.album}` : ''}
+                        {row.year ? ` · ${row.year}` : ''}
+                        {row.format ? ` · ${row.format}` : ''}
+                        {row.bitrateKbps !== null ? ` · ${row.bitrateKbps} kbps` : ''}
+                        {row.fileSizeBytes ? ` · ${fileSizeLabel(row.fileSizeBytes)}` : ''}
+                        {row.genres.length > 0 ? ` · ${row.genres.join(', ')}` : ''}
+                    </span>
+                </span>
+                <span className="flex flex-wrap gap-1">
+                    {row.instrumentalGenre && (
+                        <span
+                            data-metadata-instrumental={row.instrumentalGenre}
+                            title={t('metadataWorkspace.instrumentalGenreHint', { genre: row.instrumentalGenre })}
+                            className="rounded-full bg-[var(--st-fill2)] px-1.5 py-[1px] text-[10.5px] leading-4 text-[color:var(--st-t2)]"
+                        >
+                            {t('metadataWorkspace.instrumentalGenreTag')}
+                        </span>
+                    )}
+                    {orderedIssues(row).map(kind => (
+                        <span
+                            key={kind}
+                            data-metadata-issue={kind}
+                            title={kind === 'artist-variant' && row.artistVariants.length > 0 ? [row.artistDisplay, ...row.artistVariants].join(' / ') : undefined}
+                            className="rounded-full bg-[var(--st-fill2)] px-1.5 py-[1px] text-[10.5px] leading-4 text-[color:var(--st-warn)]"
+                        >
+                            {issueLabel(kind, row)}
+                        </span>
+                    ))}
+                </span>
+            </span>
+        </div>
+    );
 
     return (
         <div className="flex min-h-0 flex-1 flex-col gap-2">
@@ -88,65 +162,38 @@ const IssuesSection: React.FC<IssuesSectionProps> = ({ rows, loading, measuring,
                 </div>
             </Bar>
 
-            <div className="flex min-h-0 flex-1 flex-col pr-1" data-metadata-issue-rows={visible.length}>
-                {visible.length === 0 ? (
+            <div
+                className={`flex min-h-0 flex-1 flex-col pr-1 ${grouped ? 'gap-2 overflow-y-auto' : ''}`}
+                data-metadata-issue-rows={visible.length}
+                data-metadata-issue-grouped={grouped ? 'true' : 'false'}
+                data-metadata-issue-groups={grouped ? groups.length : 0}
+            >
+                {itemCount === 0 ? (
                     <div className="flex h-full items-center justify-center">
                         <Hint>{loading ? t('metadataWorkspace.loading') : t('metadataWorkspace.issuesEmpty')}</Hint>
                     </div>
+                ) : grouped ? (
+                    pageGroups.map(group => (
+                        <div
+                            key={group.id}
+                            data-metadata-issue-group={group.id}
+                            data-metadata-issue-group-kind={group.kind}
+                            className="flex shrink-0 flex-col gap-0.5 rounded-xl bg-[var(--st-fill)] p-1.5 shadow-[inset_0_0_0_1px_var(--st-line)]"
+                        >
+                            <div className="flex items-baseline gap-2 px-2 pb-0.5 pt-1">
+                                <span className="min-w-0 flex-1 truncate text-[12px] font-medium leading-4 text-[color:var(--st-t1)]" title={group.title}>
+                                    {group.title}
+                                </span>
+                                <span className="shrink-0 text-[11px] leading-4 text-[color:var(--st-t3)]">{groupMeta(group)}</span>
+                            </div>
+                            <div className="flex flex-col gap-0.5">
+                                {group.rows.map(row => renderRow(row, false))}
+                            </div>
+                        </div>
+                    ))
                 ) : (
                     <div className="flex min-h-0 flex-1 flex-col gap-1">
-                        {pageRows.map(row => (
-                            <div
-                                key={row.songId}
-                                data-metadata-issue-row={row.songId}
-                                className="flex min-h-[46px] flex-1 items-center gap-3 rounded-lg px-2 hover:bg-[var(--st-fill1)]"
-                            >
-                                <span className="flex h-[38px] w-[38px] shrink-0 items-center justify-center overflow-hidden rounded-md bg-[var(--st-fill2)]">
-                                    {row.coverUrl ? (
-                                        <img src={row.coverUrl} alt="" className="h-full w-full object-cover" loading="lazy" decoding="async" />
-                                    ) : (
-                                        <ImageIcon size={15} className="text-[color:var(--st-t3)]" />
-                                    )}
-                                </span>
-                                <span className="flex min-w-0 flex-1 flex-col gap-1">
-                                    <span className="flex min-w-0 items-baseline gap-2">
-                                        <span className="truncate text-[12.5px] leading-4 text-[color:var(--st-t1)]" title={row.title}>
-                                            {row.title}
-                                        </span>
-                                        <span className="truncate text-[11px] leading-4 text-[color:var(--st-t3)]">
-                                            {row.artistDisplay || t('metadataWorkspace.noArtist')}
-                                            {row.album ? ` · ${row.album}` : ''}
-                                            {row.year ? ` · ${row.year}` : ''}
-                                            {row.format ? ` · ${row.format}` : ''}
-                                            {row.bitrateKbps !== null ? ` · ${row.bitrateKbps} kbps` : ''}
-                                            {row.fileSizeBytes ? ` · ${fileSizeLabel(row.fileSizeBytes)}` : ''}
-                                            {row.genres.length > 0 ? ` · ${row.genres.join(', ')}` : ''}
-                                        </span>
-                                    </span>
-                                    <span className="flex flex-wrap gap-1">
-                                        {row.instrumentalGenre && (
-                                            <span
-                                                data-metadata-instrumental={row.instrumentalGenre}
-                                                title={t('metadataWorkspace.instrumentalGenreHint', { genre: row.instrumentalGenre })}
-                                                className="rounded-full bg-[var(--st-fill2)] px-1.5 py-[1px] text-[10.5px] leading-4 text-[color:var(--st-t2)]"
-                                            >
-                                                {t('metadataWorkspace.instrumentalGenreTag')}
-                                            </span>
-                                        )}
-                                        {orderedIssues(row).map(kind => (
-                                            <span
-                                                key={kind}
-                                                data-metadata-issue={kind}
-                                                title={kind === 'artist-variant' && row.artistVariants.length > 0 ? [row.artistDisplay, ...row.artistVariants].join(' / ') : undefined}
-                                                className="rounded-full bg-[var(--st-fill2)] px-1.5 py-[1px] text-[10.5px] leading-4 text-[color:var(--st-warn)]"
-                                            >
-                                                {issueLabel(kind, row)}
-                                            </span>
-                                        ))}
-                                    </span>
-                                </span>
-                            </div>
-                        ))}
+                        {pageRows.map(row => renderRow(row, true))}
                     </div>
                 )}
             </div>
@@ -154,7 +201,7 @@ const IssuesSection: React.FC<IssuesSectionProps> = ({ rows, loading, measuring,
             <div className="flex shrink-0 items-center gap-2" data-metadata-pager="">
                 <Btn
                     testId="issue-page-prev"
-                    onClick={() => setPage(current => clampMetadataPage(current - 1, visible.length))}
+                    onClick={() => setPage(current => clampMetadataPage(current - 1, itemCount, pageSize))}
                     disabled={safePage <= 1}
                 >
                     <ChevronLeft size={13} />
@@ -165,14 +212,16 @@ const IssuesSection: React.FC<IssuesSectionProps> = ({ rows, loading, measuring,
                 </span>
                 <Btn
                     testId="issue-page-next"
-                    onClick={() => setPage(current => clampMetadataPage(current + 1, visible.length))}
+                    onClick={() => setPage(current => clampMetadataPage(current + 1, itemCount, pageSize))}
                     disabled={safePage >= pageCount}
                 >
                     {t('metadataWorkspace.pageNext')}
                     <ChevronRight size={13} />
                 </Btn>
                 <span className="ml-auto text-[11px] text-[color:var(--st-t3)]">
-                    {t('metadataWorkspace.pageSize', { n: METADATA_PAGE_SIZE })}
+                    {grouped
+                        ? t('metadataWorkspace.groupPageSize', { n: METADATA_GROUP_PAGE_SIZE })
+                        : t('metadataWorkspace.pageSize', { n: METADATA_PAGE_SIZE })}
                 </span>
             </div>
         </div>

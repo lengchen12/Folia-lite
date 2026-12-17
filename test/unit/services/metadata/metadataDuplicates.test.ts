@@ -1,11 +1,17 @@
 import { describe, expect, it } from 'vitest';
 import type { LocalSong } from '../../../../src/types';
 import {
+    METADATA_GROUP_PAGE_SIZE,
     annotateAlbumCoverMismatch,
     annotateArtistVariants,
     annotateDuplicates,
+    clampMetadataPage,
     fileSizeLabel,
     formatOf,
+    isGroupedIssueFilter,
+    metadataPageCount,
+    metadataPageRows,
+    selectIssueGroups,
     type MetadataRow,
 } from '../../../../src/services/metadata/metadataWorkspace';
 
@@ -176,5 +182,104 @@ describe('annotateAlbumCoverMismatch', () => {
             row({ songId: 'b', album: 'Greatest Hits', artists: ['ABBA'], coverAssetId: 'cover-2' }),
         ]);
         expect(rows.some(item => item.issues.includes('album-cover-mismatch'))).toBe(false);
+    });
+});
+
+describe('isGroupedIssueFilter', () => {
+    it('只有关系型的三个问题分组，其余仍是逐首列出', () => {
+        expect(isGroupedIssueFilter('album-cover-mismatch')).toBe(true);
+        expect(isGroupedIssueFilter('artist-variant')).toBe(true);
+        expect(isGroupedIssueFilter('duplicate')).toBe(true);
+        expect(isGroupedIssueFilter('no-cover')).toBe(false);
+        expect(isGroupedIssueFilter('key-missing')).toBe(false);
+        expect(isGroupedIssueFilter('all')).toBe(false);
+    });
+});
+
+describe('selectIssueGroups', () => {
+    it('同一专辑的封面不一致：同专辑合成一组，跨专辑不串组', () => {
+        const rows = annotateAlbumCoverMismatch([
+            row({ songId: 'a', album: 'Abbey Road', artistDisplay: 'The Beatles', coverAssetId: 'cover-1' }),
+            row({ songId: 'b', album: 'abbey road!', artistDisplay: 'The Beatles', coverAssetId: 'cover-2' }),
+            row({ songId: 'c', album: 'Abbey Road', artistDisplay: 'The Beatles', coverAssetId: 'cover-1' }),
+            row({ songId: 'x', album: 'Other Album', artistDisplay: 'Someone', coverAssetId: 'cover-3' }),
+            row({ songId: 'y', album: 'Other Album', artistDisplay: 'Someone', coverAssetId: 'cover-4' }),
+        ]);
+        const groups = selectIssueGroups(rows, 'album-cover-mismatch');
+        expect(groups).toHaveLength(2);
+        const [ars, other] = groups;
+        expect(ars.rows.map(item => item.songId).sort()).toEqual(['a', 'b', 'c']);
+        expect(ars.title).toBe('Abbey Road · The Beatles');
+        expect(ars.distinctCount).toBe(2);
+        expect(other.rows.map(item => item.songId).sort()).toEqual(['x', 'y']);
+        expect(other.title).toBe('Other Album · Someone');
+        // 组之间歌多的在前。
+        expect(groups[0].rows.length).toBeGreaterThanOrEqual(groups[1].rows.length);
+    });
+
+    it('歌手名多种写法：互为变体的几首歌合成一组，不同歌手各自成组或不成组', () => {
+        const rows = annotateArtistVariants([
+            row({ songId: 'a', artists: ['Beyond'], artistDisplay: 'Beyond' }),
+            row({ songId: 'b', artists: ['beyond'], artistDisplay: 'beyond' }),
+            row({ songId: 'c', artists: ['BEYOND'], artistDisplay: 'BEYOND' }),
+            row({ songId: 'x', artists: ['G.E.M. 邓紫棋'], artistDisplay: 'G.E.M. 邓紫棋' }),
+            row({ songId: 'y', artists: ['邓紫棋'], artistDisplay: '邓紫棋' }),
+            row({ songId: 'z', artists: ['Adele'], artistDisplay: 'Adele' }),
+        ]);
+        const groups = selectIssueGroups(rows, 'artist-variant');
+        expect(groups).toHaveLength(2);
+        const beyondGroup = groups.find(group => group.rows.some(item => item.songId === 'a'));
+        expect(beyondGroup?.rows.map(item => item.songId).sort()).toEqual(['a', 'b', 'c']);
+        expect(beyondGroup?.distinctCount).toBe(3);
+        expect(beyondGroup?.title.split(' / ').sort()).toEqual(['BEYOND', 'Beyond', 'beyond']);
+        const gemGroup = groups.find(group => group.rows.some(item => item.songId === 'x'));
+        expect(gemGroup?.rows.map(item => item.songId).sort()).toEqual(['x', 'y']);
+        expect(gemGroup?.distinctCount).toBe(2);
+        // 没有变体的 Adele 不进任何组。
+        expect(groups.some(group => group.rows.some(item => item.songId === 'z'))).toBe(false);
+    });
+
+    it('疑似重复：同一簇合成一组，时长差太远的不并组', () => {
+        const rows = annotateDuplicates([
+            row({ songId: 'a', title: 'Faded', artistDisplay: 'Alan Walker', durationMs: 200000 }),
+            row({ songId: 'b', title: 'faded', artistDisplay: 'alan walker', durationMs: 201500 }),
+            row({ songId: 'c', title: 'Faded', artistDisplay: 'Alan Walker', durationMs: 320000 }),
+        ]);
+        const groups = selectIssueGroups(rows, 'duplicate');
+        expect(groups).toHaveLength(1);
+        expect(groups[0].kind).toBe('duplicate');
+        expect(groups[0].rows.map(item => item.songId).sort()).toEqual(['a', 'b']);
+        expect(groups[0].title).toContain('Faded');
+        expect(groups[0].distinctCount).toBeNull();
+    });
+
+    it('组内按同一套排序，组 id 稳定', () => {
+        const rows = annotateDuplicates([
+            row({ songId: 'a', title: 'Faded', artistDisplay: 'Alan Walker', durationMs: 200000, issues: ['no-cover', 'duplicate'] }),
+            row({ songId: 'b', title: 'faded', artistDisplay: 'alan walker', durationMs: 201500, issues: ['duplicate'] }),
+        ]);
+        const first = selectIssueGroups(rows, 'duplicate');
+        const reversed = selectIssueGroups([...rows].reverse(), 'duplicate');
+        expect(first[0].id).toBe(reversed[0].id);
+        expect(first[0].title).toBe(reversed[0].title);
+        // 毛病多的在前。
+        expect(first[0].rows.map(item => item.songId)).toEqual(['a', 'b']);
+    });
+});
+
+describe('分组分页', () => {
+    it('按组翻页：页大小可传入，空列表仍算 1 页', () => {
+        const groups = Array.from({ length: 5 }, (_unused, index) => ({ id: `g-${index}` }));
+        expect(metadataPageCount(groups.length, METADATA_GROUP_PAGE_SIZE)).toBe(2);
+        expect(metadataPageCount(0, METADATA_GROUP_PAGE_SIZE)).toBe(1);
+        expect(clampMetadataPage(9, groups.length, METADATA_GROUP_PAGE_SIZE)).toBe(2);
+        expect(metadataPageRows(groups, 1, METADATA_GROUP_PAGE_SIZE).map(item => item.id)).toEqual(['g-0', 'g-1', 'g-2', 'g-3']);
+        expect(metadataPageRows(groups, 2, METADATA_GROUP_PAGE_SIZE).map(item => item.id)).toEqual(['g-4']);
+    });
+
+    it('不传页大小时与旧的每页 10 行一致', () => {
+        expect(metadataPageCount(21)).toBe(3);
+        expect(clampMetadataPage(0, 21)).toBe(1);
+        expect(metadataPageRows([1, 2, 3], 1)).toEqual([1, 2, 3]);
     });
 });

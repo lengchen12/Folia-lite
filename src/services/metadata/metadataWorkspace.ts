@@ -98,6 +98,22 @@ export const METADATA_ISSUE_FILTERS: readonly MetadataIssueFilter[] = [
     'key-missing',
 ];
 
+/**
+ * 能按「相关的一组歌」来看的问题：这几类是同一首歌的多个版本、或同一专辑/歌手的几首歌互相矛盾，
+ * 天然应该放成一组；其余问题都是「一首歌自己的毛病」，逐首列出来就够了。
+ */
+export type MetadataGroupedIssueKind = 'album-cover-mismatch' | 'artist-variant' | 'duplicate';
+
+export const METADATA_GROUPED_ISSUE_KINDS: readonly MetadataGroupedIssueKind[] = [
+    'album-cover-mismatch',
+    'artist-variant',
+    'duplicate',
+];
+
+export const isGroupedIssueFilter = (filter: MetadataIssueFilter): filter is MetadataGroupedIssueKind => (
+    (METADATA_GROUPED_ISSUE_KINDS as readonly string[]).includes(filter)
+);
+
 /** 「关键元数据缺失」包含的四项：用户点名要看的那几样。 */
 const KEY_METADATA_ISSUES: readonly MetadataIssueKind[] = ['no-title', 'no-artist', 'no-album', 'no-year'];
 
@@ -439,6 +455,21 @@ const duplicateKeyOf = (row: MetadataRow): string => (
  * 故意不看 md5 / 文件大小 —— 同一首歌的 FLAC 与 MP3 本来就该被认成同一首。
  */
 export const annotateDuplicates = (rows: MetadataRow[]): MetadataRow[] => {
+    const clusters = duplicateClustersOf(rows);
+    const counts = new Map<string, number>();
+    for (const cluster of clusters) {
+        for (const row of cluster) counts.set(row.songId, cluster.length - 1);
+    }
+    if (counts.size === 0) return rows;
+    return rows.map(row => {
+        const count = counts.get(row.songId);
+        if (!count) return row;
+        return { ...row, duplicateCount: count, issues: sortedIssues([...row.issues, 'duplicate']) };
+    });
+};
+
+/** 同一首歌的多个版本按标题+歌手+时长容差聚成簇；每组至少两首。 */
+const duplicateClustersOf = (rows: MetadataRow[]): MetadataRow[][] => {
     const groups = new Map<string, MetadataRow[]>();
     for (const row of rows) {
         const key = duplicateKeyOf(row);
@@ -447,15 +478,13 @@ export const annotateDuplicates = (rows: MetadataRow[]): MetadataRow[] => {
         if (bucket) bucket.push(row);
         else groups.set(key, [row]);
     }
-    const counts = new Map<string, number>();
+    const clusters: MetadataRow[][] = [];
     for (const bucket of groups.values()) {
         if (bucket.length < 2) continue;
         const sorted = [...bucket].sort((a, b) => a.durationMs - b.durationMs);
         let cluster: MetadataRow[] = [];
         const flush = () => {
-            if (cluster.length > 1) {
-                for (const row of cluster) counts.set(row.songId, cluster.length - 1);
-            }
+            if (cluster.length > 1) clusters.push(cluster);
             cluster = [];
         };
         for (const row of sorted) {
@@ -468,12 +497,7 @@ export const annotateDuplicates = (rows: MetadataRow[]): MetadataRow[] => {
         }
         flush();
     }
-    if (counts.size === 0) return rows;
-    return rows.map(row => {
-        const count = counts.get(row.songId);
-        if (!count) return row;
-        return { ...row, duplicateCount: count, issues: sortedIssues([...row.issues, 'duplicate']) };
-    });
+    return clusters;
 };
 
 /**
@@ -493,17 +517,9 @@ const albumCoverGroupKey = (row: MetadataRow): string | null => {
 };
 
 export const annotateAlbumCoverMismatch = (rows: MetadataRow[]): MetadataRow[] => {
-    const coversByAlbum = new Map<string, Set<string>>();
-    for (const row of rows) {
-        const albumKey = albumCoverGroupKey(row);
-        if (albumKey === null || !row.coverAssetId) continue;
-        const covers = coversByAlbum.get(albumKey);
-        if (covers) covers.add(row.coverAssetId);
-        else coversByAlbum.set(albumKey, new Set([row.coverAssetId]));
-    }
     const mismatched = new Set<string>();
-    for (const [albumKey, covers] of coversByAlbum) {
-        if (covers.size > 1) mismatched.add(albumKey);
+    for (const bucket of albumCoverBucketsOf(rows).values()) {
+        if (bucket.covers.size > 1) mismatched.add(bucket.albumKey);
     }
     if (mismatched.size === 0) return rows;
     return rows.map(row => {
@@ -514,6 +530,29 @@ export const annotateAlbumCoverMismatch = (rows: MetadataRow[]): MetadataRow[] =
             issues: sortedIssues([...row.issues, 'album-cover-mismatch']),
         };
     });
+};
+
+type AlbumCoverBucket = {
+    albumKey: string;
+    rows: MetadataRow[];
+    covers: Set<string>;
+};
+
+/** 把带封面的歌按「专辑+歌手集合」归桶，并记下桶里出现过哪些封面。 */
+const albumCoverBucketsOf = (rows: MetadataRow[]): Map<string, AlbumCoverBucket> => {
+    const buckets = new Map<string, AlbumCoverBucket>();
+    for (const row of rows) {
+        const albumKey = albumCoverGroupKey(row);
+        if (albumKey === null || !row.coverAssetId) continue;
+        const bucket = buckets.get(albumKey);
+        if (bucket) {
+            bucket.rows.push(row);
+            bucket.covers.add(row.coverAssetId);
+        } else {
+            buckets.set(albumKey, { albumKey, rows: [row], covers: new Set([row.coverAssetId]) });
+        }
+    }
+    return buckets;
 };
 
 /** 歌手名比对用归一化：NFKC、小写、去变音符号、只留字母与数字 —— `G.E.M.` 与 `GEM` 同一个。 */
@@ -529,6 +568,30 @@ const normalizeArtistName = (name: string): string => (
  * 只做「疑似」提示，不改任何数据。
  */
 export const annotateArtistVariants = (rows: MetadataRow[]): MetadataRow[] => {
+    const clusters = artistVariantClustersOf(rows);
+    const variantsByRaw = new Map<string, string[]>();
+    for (const cluster of clusters) {
+        for (const name of cluster.names) variantsByRaw.set(name, cluster.names.filter(other => other !== name));
+    }
+    if (variantsByRaw.size === 0) return rows;
+    return rows.map(row => {
+        const variants = new Set<string>();
+        for (const name of row.artists) {
+            for (const other of variantsByRaw.get(name) ?? []) variants.add(other);
+        }
+        if (variants.size === 0) return row;
+        return {
+            ...row,
+            artistVariants: [...variants].sort((a, b) => a.localeCompare(b)),
+            issues: sortedIssues([...row.issues, 'artist-variant']),
+        };
+    });
+};
+
+type ArtistVariantCluster = { key: string; names: string[] };
+
+/** 把同一歌手的多种写法（大小写、变音、互相包含）聚成簇；每簇至少两种写法。 */
+const artistVariantClustersOf = (rows: MetadataRow[]): ArtistVariantCluster[] => {
     const spellings = new Map<string, Set<string>>();
     for (const row of rows) {
         for (const name of row.artists) {
@@ -570,25 +633,13 @@ export const annotateArtistVariants = (rows: MetadataRow[]): MetadataRow[] => {
             clusters.set(root, new Set(spellings.get(key) ?? []));
         }
     }
-    const variantsByRaw = new Map<string, string[]>();
+    const result: ArtistVariantCluster[] = [];
     for (const cluster of clusters.values()) {
         if (cluster.size < 2) continue;
         const names = [...cluster].sort((a, b) => a.localeCompare(b));
-        for (const name of names) variantsByRaw.set(name, names.filter(other => other !== name));
+        result.push({ key: names.map(normalizeArtistName).filter(Boolean).sort().join('\u0000'), names });
     }
-    if (variantsByRaw.size === 0) return rows;
-    return rows.map(row => {
-        const variants = new Set<string>();
-        for (const name of row.artists) {
-            for (const other of variantsByRaw.get(name) ?? []) variants.add(other);
-        }
-        if (variants.size === 0) return row;
-        return {
-            ...row,
-            artistVariants: [...variants].sort((a, b) => a.localeCompare(b)),
-            issues: sortedIssues([...row.issues, 'artist-variant']),
-        };
-    });
+    return result;
 };
 
 export type MetadataWorkspaceData = {    rows: MetadataRow[];
@@ -695,6 +746,97 @@ export const selectIssueRows = (
     sort: MetadataSortId,
 ): MetadataRow[] => rows.filter(row => matchesIssueFilter(row, filter)).sort(compareRows(sort));
 
+/** 一组相关的歌（同一专辑的封面不一致 / 同一歌手的多种写法 / 疑似重复）。 */
+export type MetadataIssueGroup = {
+    /** 同一批行里稳定、跨筛选唯一，用来当 React key 与翻页判断。 */
+    id: string;
+    kind: MetadataGroupedIssueKind;
+    /** 组名：专辑 · 歌手 / 歌手的几种写法 / 歌名 · 歌手。 */
+    title: string;
+    /** 组里有几种不同取值（封面的张数 / 写法的个数）；「疑似重复」没有这个概念，为 null。 */
+    distinctCount: number | null;
+    rows: MetadataRow[];
+};
+
+/** 组名取组里出现最多的那种写法，避免拿第一行碰巧的拼写当代表。 */
+const mostCommonText = (values: Array<string | null | undefined>): string => {
+    const counts = new Map<string, number>();
+    let best = '';
+    let bestCount = 0;
+    for (const value of values) {
+        const text = (value ?? '').trim();
+        if (!text) continue;
+        const count = (counts.get(text) ?? 0) + 1;
+        counts.set(text, count);
+        if (count > bestCount || (count === bestCount && text < best)) {
+            best = text;
+            bestCount = count;
+        }
+    }
+    return best;
+};
+
+/**
+ * 筛查页的分组视图：把「互相关联的几首歌」放成一组。
+ *   album-cover-mismatch：同一专辑+歌手集合里封面不一致的歌（同组最多封面的优先排前面）；
+ *   artist-variant：同一歌手的多种写法，名字互为变体的那几首歌；
+ *   duplicate：疑似重复的两首或多首。
+ * 组内按同一套排序；组之间按歌多的在前、组名其次。其它筛选没有分组概念，继续用 `selectIssueRows`。
+ */
+export const selectIssueGroups = (
+    rows: MetadataRow[],
+    filter: MetadataGroupedIssueKind,
+    sort: MetadataSortId = 'issues',
+): MetadataIssueGroup[] => {
+    const compare = compareRows(sort);
+    const matched = rows.filter(row => matchesIssueFilter(row, filter));
+    const groups: MetadataIssueGroup[] = [];
+    if (filter === 'album-cover-mismatch') {
+        for (const bucket of albumCoverBucketsOf(matched).values()) {
+            if (bucket.covers.size < 2) continue;
+            const album = mostCommonText(bucket.rows.map(row => row.album));
+            const artist = mostCommonText(bucket.rows.map(row => row.artistDisplay));
+            groups.push({
+                id: `album-cover-mismatch:${bucket.albumKey}`,
+                kind: filter,
+                title: [album, artist].filter(Boolean).join(' · '),
+                distinctCount: bucket.covers.size,
+                rows: [...bucket.rows].sort(compare),
+            });
+        }
+    } else if (filter === 'duplicate') {
+        for (const cluster of duplicateClustersOf(matched)) {
+            const sorted = [...cluster].sort(compare);
+            const title = mostCommonText(sorted.map(row => row.title));
+            const artist = mostCommonText(sorted.map(row => row.artistDisplay));
+            groups.push({
+                id: `duplicate:${sorted.map(row => row.songId).sort().join('\u0000')}`,
+                kind: filter,
+                title: [title, artist].filter(Boolean).join(' · '),
+                distinctCount: null,
+                rows: sorted,
+            });
+        }
+    } else {
+        for (const cluster of artistVariantClustersOf(matched)) {
+            const names = new Set(cluster.names);
+            const sorted = matched.filter(row => row.artists.some(name => names.has(name))).sort(compare);
+            groups.push({
+                id: `artist-variant:${cluster.key}`,
+                kind: filter,
+                title: cluster.names.join(' / '),
+                distinctCount: cluster.names.length,
+                rows: sorted,
+            });
+        }
+    }
+    return groups.sort((a, b) => (
+        b.rows.length - a.rows.length
+        || compareText(a.title, b.title)
+        || compareText(a.id, b.id)
+    ));
+};
+
 /**
  * 总览的搜索框：复用搜索页那套「NFKC + 小写 + 空格分词」的口径（同一个 normalize /
  * tokenize），只是把匹配范围收窄到「一首歌这一行」这五个字段上。
@@ -721,21 +863,31 @@ export const matchMetadataRows = (rows: readonly MetadataRow[], query: string): 
 /** 总览一页多少首：1500 行的曲库一次性渲染会卡，按 10 首切片。 */
 export const METADATA_PAGE_SIZE = 10;
 
+/** 分组视图一页多少组：一组里可能有好几首，按组翻页免得一组被拆到两页。 */
+export const METADATA_GROUP_PAGE_SIZE = 4;
+
 /** 总页数：空列表也算 1 页，免得界面上出现「第 1 / 0 页」。 */
-export const metadataPageCount = (total: number): number => Math.max(1, Math.ceil(total / METADATA_PAGE_SIZE));
+export const metadataPageCount = (total: number, pageSize: number = METADATA_PAGE_SIZE): number => (
+    Math.max(1, Math.ceil(total / Math.max(1, pageSize)))
+);
 
 /** 把页码夹到 [1, pageCount]：筛选后行数变少时不会停在一个空页上。 */
-export const clampMetadataPage = (page: number, total: number): number => {
-    const count = metadataPageCount(total);
+export const clampMetadataPage = (page: number, total: number, pageSize: number = METADATA_PAGE_SIZE): number => {
+    const count = metadataPageCount(total, pageSize);
     if (!Number.isFinite(page)) return 1;
     return Math.min(count, Math.max(1, Math.trunc(page)));
 };
 
 /** 取某一页的行；页码越界时按夹过的页码取，调用方不用先夹一次。 */
-export const metadataPageRows = <T>(rows: readonly T[], page: number): readonly T[] => {
-    const safe = clampMetadataPage(page, rows.length);
-    const start = (safe - 1) * METADATA_PAGE_SIZE;
-    return rows.slice(start, start + METADATA_PAGE_SIZE);
+export const metadataPageRows = <T>(
+    rows: readonly T[],
+    page: number,
+    pageSize: number = METADATA_PAGE_SIZE,
+): readonly T[] => {
+    const size = Math.max(1, pageSize);
+    const safe = clampMetadataPage(page, rows.length, size);
+    const start = (safe - 1) * size;
+    return rows.slice(start, start + size);
 };
 
 export type MetadataFilterOptions = {
