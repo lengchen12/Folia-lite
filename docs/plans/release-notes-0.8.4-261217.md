@@ -18,6 +18,7 @@
 ## 修复
 
 - 设置开关的 Promise 显式丢弃、HomeMountLayer 改用 `getBoundingClientRect` 触发重排（lint 告警清零）
+- 探索模式左上角导航图标（目录 / 歌手 / 专辑 / 歌单 / 历史）点击无反应的问题（首页内多调用一次导航 hook 导致启动落点弹回）
 
 ## 注意
 

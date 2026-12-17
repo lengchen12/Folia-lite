@@ -2,7 +2,6 @@ import React, { useCallback, useEffect, useSyncExternalStore } from 'react';
 import type { LibraryHomeSurfaceProps } from '../../core/suite/suite.contract';
 import type { LibraryHomeTabKey } from '../../core/home/homeModel.contract';
 import { useLibraryHomeSources } from '../../core/home/useLibraryHomeSources';
-import { useAppNavigation } from '../../../hooks/useAppNavigation';
 
 import { useLibraryHomeActions } from '../../core/home/useLibraryHomeActions';
 import { useLibraryHomeDirectory } from '../../core/home/useLibraryHomeDirectory';
@@ -45,7 +44,6 @@ const BravaisHome: React.FC<LibraryHomeSurfaceProps> = (props) => {
         localRow: localMusicState.activeRow,
     });
 
-    const { navigateToLattice } = useAppNavigation();
     const selectTab = useCallback((key: LibraryHomeTabKey) => {
         // 离线版只剩「本地」一个页签（HomeViewTab 只有 'local'），键永远对得上；这里只挡别人的键。
         const target = tabs.at(0);
@@ -54,7 +52,7 @@ const BravaisHome: React.FC<LibraryHomeSurfaceProps> = (props) => {
         setBravaisSearchOpen(false);
         setTab(key);
         return true;
-    }, [navigateToLattice, setTab, tabs, props.onNativeTabSelected]);
+    }, [setTab, tabs, props.onNativeTabSelected]);
 
     const chrome = useBravaisHomeChrome({
         tab,
