@@ -140,7 +140,7 @@ export const WindowSurface: React.FC<WindowSurfaceProps> = ({
                 data-glass={glass.on ? 'on' : 'off'}
                 className={`relative ${panelClassName}`}
                 // 玻璃开着时它自己的底色（半透明 + 模糊）要盖过类名里的实色底。
-                style={{ ...panelStyle, ...(glass.on ? glass.style : null) }}
+                style={{ ...panelStyle, ...glass.style }}
             >
                 {children}
             </motion.div>

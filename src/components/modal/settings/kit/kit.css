@@ -167,3 +167,54 @@
         0 0 0 2px var(--st-swatch-gap, var(--st-card)),
         0 0 0 3.5px var(--st-t1);
 }
+
+/* ---- Segmented: the raised mark is a small glass lens. Its face carries a soft top sheen and a
+   hairline gradient rim; the chosen option's label is copied inside it and magnified, so it moves,
+   stretches and tints with the mark while the original label keeps the button's width. */
+.st-seg-mark {
+    overflow: hidden;
+    isolation: isolate;
+}
+
+.st-seg-mark::before {
+    content: '';
+    position: absolute;
+    inset: 0;
+    border-radius: inherit;
+    pointer-events: none;
+    background:
+        radial-gradient(120% 100% at 20% 0%, rgba(255, 255, 255, 0.22), transparent 55%),
+        linear-gradient(180deg, rgba(255, 255, 255, 0.1), rgba(0, 0, 0, 0.06));
+    box-shadow:
+        inset 0 1px 0 rgba(255, 255, 255, 0.28),
+        inset 0 -1px 0 rgba(0, 0, 0, 0.14);
+}
+
+.st-seg-mark::after {
+    content: '';
+    position: absolute;
+    inset: 0;
+    border-radius: inherit;
+    pointer-events: none;
+    padding: 1px;
+    box-sizing: border-box;
+    background:
+        linear-gradient(180deg, rgba(255, 255, 255, 0.36), rgba(255, 255, 255, 0.08) 55%, rgba(0, 0, 0, 0.16)),
+        linear-gradient(118deg, rgba(255, 140, 180, 0.16), rgba(130, 180, 255, 0.16) 40%, rgba(255, 255, 255, 0.05) 65%, rgba(160, 255, 225, 0.12));
+    -webkit-mask: linear-gradient(#000 0 0) content-box, linear-gradient(#000 0 0);
+    -webkit-mask-composite: xor;
+    mask: linear-gradient(#000 0 0) content-box, linear-gradient(#000 0 0);
+    mask-composite: exclude;
+}
+
+.st-seg-mark-hot {
+    color: color-mix(in srgb, var(--st-accent) 22%, var(--st-t1));
+    text-shadow: 0 0 10px color-mix(in srgb, var(--st-accent) 32%, transparent);
+    transform: scale(1.04);
+    transform-origin: 50% 50%;
+    transition: transform var(--st-dur-move, 220ms) var(--st-ease-out, ease);
+}
+
+.st-seg-mark-hot > span {
+    max-width: 100%;
+}

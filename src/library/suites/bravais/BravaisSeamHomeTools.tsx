@@ -176,7 +176,7 @@ const BravaisSeamHomeTools: React.FC<{
                     <motion.div key="menu" ref={surface?.ref} className="bravais-seam-menu is-home" role="menu" aria-label={home.menuLabel} data-bravais-seam-menu {...pop}
                         data-glass={surface ? (surface.on ? 'on' : 'off') : undefined}
                         data-glass-reason={surface?.reason}
-                        style={surface?.on ? surface.style : undefined}>
+                        style={surface?.style}>
                         {surface?.defs}
                         {jumps.map(shortcut => {
                             const Icon = BRAVAIS_SPECIAL_ICONS[shortcut.special];

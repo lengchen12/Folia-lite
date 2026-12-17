@@ -76,7 +76,7 @@ export default function SmartPlaylistPicker({ playlist, choices, onChange, isDay
                 data-glass={bare ? undefined : (pillGlass.on ? 'on' : 'off')}
                 aria-haspopup="menu" aria-expanded={isOpen}
                 aria-label={`${t(LABEL_FALLBACK)}: ${current.label}`}
-                style={bare ? undefined : (pillGlass.on ? pillGlass.style : undefined)}
+                style={bare ? undefined : pillGlass.style}
                 onMouseDown={event => event.preventDefault()}
                 onClick={() => setIsOpen(open => !open)}
                 onKeyDown={closeOnEscape}>
@@ -88,7 +88,7 @@ export default function SmartPlaylistPicker({ playlist, choices, onChange, isDay
                 <div ref={listRef}
                     className={`lattice-sections-list lattice-playlist-list ${listGlass.on ? 'has-glass' : ''}`}
                     data-glass={listGlass.on ? 'on' : 'off'}
-                    style={listGlass.on ? listGlass.style : undefined}
+                    style={listGlass.style}
                     role="menu" aria-label={t(LABEL_FALLBACK)} onKeyDown={closeOnEscape}>
                     {listGlass.defs}
                     {choices.map(choice => (

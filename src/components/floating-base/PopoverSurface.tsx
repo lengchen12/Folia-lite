@@ -73,7 +73,7 @@ export const PopoverSurface = forwardRef<HTMLDivElement, PopoverSurfaceProps>((p
     // 玻璃本身：开关、能力、预算、尺寸、位移图都在这一个 hook 里；off 时退回旧材质。
     const glass = useGlassSurface({ preset, targetRef: surfaceRef, paused, daylight: isDaylight });
     const materialClass = glass.on ? '' : capsuleGlassClass(isDaylight);
-    const materialStyle = glass.on ? glass.style : capsuleGlassStyle(isDaylight);
+    const materialStyle = { ...glass.style, ...(glass.on ? null : capsuleGlassStyle(isDaylight)) };
 
     const position: React.CSSProperties =
         placement === 'anchored' && anchor

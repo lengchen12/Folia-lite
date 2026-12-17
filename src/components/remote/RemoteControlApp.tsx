@@ -164,7 +164,7 @@ const RemoteControlApp: React.FC = () => {
                 <div
                     ref={glassRef}
                     className="remote-glass-layer"
-                    style={wantsGlass && glassOn ? glass.style : undefined}
+                    style={wantsGlass ? glass.style : undefined}
                     data-glass={wantsGlass ? (glassOn ? 'on' : 'off') : undefined}
                     data-glass-reason={wantsGlass ? glass.reason : undefined}
                 >

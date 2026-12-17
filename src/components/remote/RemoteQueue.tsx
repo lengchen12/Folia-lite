@@ -171,7 +171,7 @@ const RemoteQueue: React.FC<RemoteQueueProps> = ({
             aria-label={t('remote.queue')}
             data-glass={glass.on ? 'on' : 'off'}
             data-glass-reason={glass.reason}
-            style={{ ...REMOTE_NO_DRAG_STYLE, ...(glass.on ? glass.style : null), height }}
+            style={{ ...REMOTE_NO_DRAG_STYLE, ...glass.style, height }}
             initial={reduceMotion
                 ? { opacity: 0 }
                 : { opacity: 0.4, clipPath: queueClip(direction, height), y: direction === 'down' ? -8 : 8 }}

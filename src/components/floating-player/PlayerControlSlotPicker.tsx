@@ -98,7 +98,7 @@ const PlayerControlSlotPicker: React.FC<PlayerControlSlotPickerProps> = ({
             data-glass={glass.on ? 'on' : 'off'}
             className={`fixed z-[140] rounded-3xl p-2 ${glass.on ? '' : capsuleGlassClass(isDaylight)}`}
             // 和进度条胶囊同一层玻璃，边沿是播放页面板那条 1px 线。
-            style={{ left, bottom, width, ...(glass.on ? glass.style : capsuleGlassStyle(isDaylight)) }}
+            style={{ left, bottom, width, ...(glass.on ? null : capsuleGlassStyle(isDaylight)), ...glass.style }}
             initial={{ opacity: 0, y: 8, scale: 0.97 }}
             animate={{ opacity: 1, y: 0, scale: 1 }}
             transition={{ duration: 0.16, ease: 'easeOut' }}

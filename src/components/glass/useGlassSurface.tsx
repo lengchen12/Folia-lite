@@ -6,6 +6,7 @@ import { useImmersiveGlassStore } from '../../stores/useImmersiveGlassStore';
 import { getDisplacementMapAsync } from './displacementCache';
 import { useGlassBudget } from './glassBudget';
 import { GlassFilterDefs } from './GlassFilterDefs';
+import { useGlassPointerLight } from './useGlassPointerLight';
 import {
     GLASS_PRESETS,
     GLASS_SATURATE,
@@ -146,6 +147,9 @@ export function useGlassSurface({
         if (timer.current !== null) window.clearTimeout(timer.current);
     }, []);
 
+    // 指针光斑 / 按压光池只写 CSS 变量，供 CSS 表面层使用；关闭沉浸光感时不挂监听。
+    useGlassPointerLight(targetRef, settings.enabled);
+
     const material = resolveGlassMaterial(preset, settings, size, daylight, {
         unsupported,
         budget,
@@ -251,6 +255,9 @@ export function useGlassSurface({
         </>
     );
 
+    // 位移预算 / 不支持 / 暂停等降级原因仍保留一层薄雾光学表面（由 CSS 根据 --glass-fallback 绘制），
+    // 而不是空 tint；用户显式关闭开关时才彻底退回旧材质。
+    const fallback = !on && settings.enabled && material.reason !== 'off';
     return {
         on,
         style: on
@@ -259,7 +266,9 @@ export function useGlassSurface({
                 WebkitBackdropFilter: filter,
                 backgroundColor: material.tint,
             }
-            : {},
+            : fallback
+                ? { ['--glass-fallback' as string]: '1' }
+                : {},
         // portal 到 body：defs 不再跟着面板一起被 display:none / 退出动画摘掉，
         // url(#id) 不会悬空；也躲开了面板自己的 overflow:hidden。
         defs: typeof document === 'undefined' ? null : createPortal(defs, document.body),

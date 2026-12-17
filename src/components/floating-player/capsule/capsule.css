@@ -106,6 +106,39 @@
     backdrop-filter: blur(24px) saturate(1.08);
 }
 
+/* 水晶表面层：顶部定向高光、内侧柔光、指针光斑与按压光池，画在内容之下。
+   折射负责边缘弯折，这一层负责表面厚度变化 —— 按压缩时高光池缩小一圈。 */
+.capsule[data-glass='on']::before {
+    content: '';
+    position: absolute;
+    inset: 0;
+    border-radius: inherit;
+    pointer-events: none;
+    z-index: -1;
+    background:
+        radial-gradient(120% 90% at 16% -14%, rgba(255, 255, 255, 0.18), transparent 46%),
+        linear-gradient(180deg, rgba(255, 255, 255, 0.06) 0%, rgba(255, 255, 255, 0) 30%, rgba(0, 0, 0, 0) 72%, rgba(0, 0, 0, 0.12) 100%),
+        radial-gradient(ellipse 60% 48% at 50% 108%, rgba(255, 255, 255, calc(0.07 + var(--glass-press, 0) * 0.17)), transparent 72%),
+        radial-gradient(circle 170px at var(--glass-light-x, 50%) var(--glass-light-y, 0%), rgba(255, 255, 255, calc(var(--glass-light-o, 0) * 0.2)), transparent 70%);
+    transform: scale(calc(1 - var(--glass-press, 0) * 0.04));
+    transition: transform 180ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.capsule[data-glass='on'][data-daylight='true']::before {
+    background:
+        radial-gradient(120% 90% at 16% -14%, rgba(255, 255, 255, 0.38), transparent 46%),
+        linear-gradient(180deg, rgba(255, 255, 255, 0.16) 0%, rgba(255, 255, 255, 0) 30%, rgba(0, 0, 0, 0) 72%, rgba(0, 0, 0, 0.04) 100%),
+        radial-gradient(ellipse 60% 48% at 50% 108%, rgba(255, 255, 255, calc(0.12 + var(--glass-press, 0) * 0.2)), transparent 72%),
+        radial-gradient(circle 170px at var(--glass-light-x, 50%) var(--glass-light-y, 0%), rgba(255, 255, 255, calc(var(--glass-light-o, 0) * 0.36)), transparent 70%);
+}
+
+@media (prefers-reduced-motion: reduce) {
+    .capsule[data-glass='on']::before {
+        transition: none;
+        transform: none;
+    }
+}
+
 /* 折射滤镜常驻在胶囊里，是 0×0 的 SVG：不参与布局、不吃指针。 */
 .capsule__refraction {
     position: absolute;

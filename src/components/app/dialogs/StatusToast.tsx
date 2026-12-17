@@ -84,7 +84,7 @@ export const StatusToast: React.FC<{ toast: AppStatusToast }> = ({ toast }) => {
             }}
             data-glass={glass.on ? 'on' : 'off'}
             data-tone={tone}
-            style={glass.on ? glass.style : undefined}
+            style={glass.style}
             onUpdate={invalidateLayout}
             initial={calm ? { opacity: 0 } : { opacity: 0, y: -18 }}
             animate={calm ? { opacity: 1, transition: { duration: 0.15 } } : { opacity: 1, y: 0, transition: { duration: 0.32, ease: EASE_OUT } }}

@@ -25,6 +25,19 @@ export const Segmented = <T extends string>({ value, options, onChange, fill, di
     const markId = useId();
     const reduced = useKitReducedMotion();
 
+    const renderOptionContent = (option: SegmentedProps<T>['options'][number], className: string) => option.icon
+        ? (
+            <span className={`${className} inline-flex min-w-0 items-center gap-1.5`}>
+                {option.icon}
+                <span className="truncate">{option.label}</span>
+            </span>
+        )
+        : (
+            <span className={fill ? `${className} block min-w-0 truncate` : className}>
+                {option.label}
+            </span>
+        );
+
     return (
         <div
             role="group"
@@ -49,18 +62,24 @@ export const Segmented = <T extends string>({ value, options, onChange, fill, di
                             // One element shared by the options: framer-motion moves it from the old
                             // choice to the new one, and only when the choice changes. Radius and
                             // shadow are in `style` so it can keep them true while it stretches
-                            // between options of different widths.
+                            // between options of different widths. The chosen label is drawn inside
+                            // the mark (the lens) so it travels, magnifies and tints with it.
                             <motion.span
                                 layoutId={markId}
                                 layoutDependency={value}
                                 transition={kitTransition('move', reduced)}
-                                className="absolute inset-0 bg-[var(--st-raise)]"
+                                className="st-seg-mark absolute inset-0 bg-[var(--st-raise)]"
                                 style={{ borderRadius: 6, boxShadow: '0 1px 2px rgba(0, 0, 0, 0.2)' }}
-                            />
+                            >
+                                <span
+                                    aria-hidden
+                                    className={`st-seg-mark-hot pointer-events-none absolute inset-0 flex h-full w-full items-center justify-center ${fill ? 'px-1.5' : 'px-3'}`}
+                                >
+                                    {renderOptionContent(option, 'relative')}
+                                </span>
+                            </motion.span>
                         )}
-                        {option.icon
-                            ? <span className="relative inline-flex min-w-0 items-center gap-1.5">{option.icon}<span className="truncate">{option.label}</span></span>
-                            : <span className={fill ? 'relative block truncate' : 'relative'}>{option.label}</span>}
+                        {renderOptionContent(option, `relative${selected ? ' opacity-0' : ''}`)}
                     </button>
                 );
             })}
