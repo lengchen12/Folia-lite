@@ -48,7 +48,9 @@ folder under `dev/perf/results/data/`), `--out <folder>`, `--table <file>`, `--n
 `dist/` and the prepared profiles as they are; without it every run builds, so the numbers are of
 the code in the working tree), `--cold <n>` (3), `--warm <n>` (5), `--rounds <n>` (5 rounds of page
 switches), `--launches <n>` (2 launches each of the song series and of the page series), `--memory-series <n>`
-(2), `--memory-rounds <n>` (20), `--quick` (fewer of each), `--dpr <n>` (1 by default: the device
+(2), `--memory-rounds <n>` (20), `--page-round-mode full|no-seamplay` (`full`; the memory page round
+alone, without the album page + Play leg, is the attribution control for the page-switch growth),
+`--quick` (fewer of each), `--dpr <n>` (1 by default: the device
 pixel ratio the window reports). The window is always 1920x1080 CSS pixels, but the compositor
 rasters at `dpr` times that, and its memory grows with the square of it — measured on this machine,
 the same build needs 844 MB idle at 1 and 1210 MB at 1.5. Run a baseline at the `dpr` of the
@@ -131,7 +133,9 @@ all back; the next run makes the library and the profiles again (the two profile
 **The real one.** `launch.mjs` builds the app as `npm run dev:electron:dist` does (`vite build`
 with `ELECTRON=true`) into `dist/`, and starts the project's Electron with `entry.cjs`, which sets
 the app's name, version and folder as `electron .` would, puts the guard in place and then
-requires `electron/main.cjs`. Main.cjs loads `dist/index.html` by itself. It is production React,
+requires `electron/main.cjs`. The page is served from the local HTTP server (`http://localhost:3000`,
+`electron/localAppServer.cjs`), which `entry.cjs` starts before main.cjs (as the packaged app's
+main.cjs does). It is production React,
 minified, as shipped. (During the build `VERCEL_GIT_COMMIT_SHA=0000000` makes `vite.config.ts`
 skip its look-up of a commit name on the network; the only trace is the commit label in the app's
 About page.) The app's own preload script, IPC, tray code, API servers and stores all run.
@@ -269,13 +273,13 @@ registered.
 
 `cold` and `warm` are two kinds of launch. `warm`: the profile as an earlier launch left it,
 which is every launch but the first. `cold`: the same profile with the graphics caches (`GPUCache`
-and the Dawn and shader folders: compiled shaders, about 7 MB) and the cache of responses (`Cache`,
-under 1 MB) removed. **It is not the first launch after an update:** the scripts are compiled
-again in a warm launch just as in a cold one. The app's page is loaded from `file://`, for which
-Chromium keeps no compiled scripts; `Code Cache` is removed too, but it holds four index files of
-24 and 48 bytes after any number of launches. So cold less warm is what the graphics caches save
-and nothing else. What the packaged app keeps between launches was not looked at. The Windows
-file cache is warm in both (the files were just built); a launch after a reboot is not measured.
+and the Dawn and shader folders: compiled shaders, about 7 MB), the cache of responses (`Cache`, a
+few MB here) and the V8 code cache (`Code Cache`, compiled scripts, about 5 MB here) removed.
+The page is served from `http://localhost:3000`, so a warm launch reuses the compiled scripts and a
+cold one compiles them again. So cold less warm is what the graphics caches, the response cache and
+the script compilation save. It is not the first launch after an update (the app files are the same
+and the Windows file cache is warm in both); a launch after a reboot is not measured. What the
+packaged app keeps between launches was not looked at.
 
 During a start-up measurement the page is only attached to and asked twice a second whether it is
 done; no DevTools domain is switched on in it.

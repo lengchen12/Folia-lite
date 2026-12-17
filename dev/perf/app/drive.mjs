@@ -56,6 +56,9 @@ export const AT = {
     seamList: { selector: '[data-bravais-seam-action="list"]' },
     // What the middle bar's tools bring up.
     settings: { selector: '[role=dialog]' },
+    // 一条不会自己消失的状态提示（例如第一次开设置时「主题生成已切换为封面取色」），浮在中栏
+    // 图标上方，不关掉就会挡住下一次点击。
+    toastClose: { selector: '.status-toast-close' },
     searchSeam: { selector: '[data-bravais-search]' },
     searchBox: { selector: '[data-bravais-search] input[name="bravais-search"]' },
     searchPage: { selector: '[data-bravais-search-list]' },

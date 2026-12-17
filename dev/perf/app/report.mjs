@@ -241,7 +241,7 @@ export const writeAppReport = (folder, file) => {
 
     // ---------------------------------------------------------------------------------------------
     push('## 1 启动');
-    push('从 Windows 创建应用进程那一刻算起，到下面每件事发生，各是多少毫秒。「热」是平常再打开。「冷」是先清掉上一次启动留下的显卡缓存（编译好的着色器）和网络响应缓存再打开；**脚本在冷和热里都要重新编译**（页面是从 file:// 载入的，Chromium 不给它存编译好的脚本），所以冷和热只差在显卡缓存上，「冷」不等于应用更新之后第一次打开。曲库是那 24 首歌，停在首页的「文件夹」页。');
+    push('从 Windows 创建应用进程那一刻算起，到下面每件事发生，各是多少毫秒。「热」是平常再打开（保留上一次启动留下的缓存）。「冷」是先清掉上一次启动留下的显卡缓存（编译好的着色器）、网络响应缓存（页面由本地 HTTP 服务 http://localhost:3000 提供）和 V8 代码缓存（Code Cache，编译好的脚本）再打开，所以冷和热差在显卡缓存、响应缓存与脚本编译上；「冷」仍不等于应用更新之后第一次打开。曲库是那 24 首歌，停在首页的「文件夹」页。');
     const startup = Object.fromEntries(have.map(profile => [profile, load(profile, 'startup')]));
     const startupColumns = have.flatMap(profile => ['cold', 'warm'].filter(kind => startup[profile]?.kinds?.[kind]?.runs?.length).map(kind => ({ profile, kind, summary: startup[profile].kinds[kind].summary, runs: startup[profile].kinds[kind].runs.length })));
     if (startupColumns.length) {

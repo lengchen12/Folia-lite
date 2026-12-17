@@ -366,6 +366,34 @@ export const outsideLoad = (samples, profile) => {
     };
 };
 
+/** A single 3D-engine utilization reading is a percentage (0..100); Windows' GPU Engine counter
+ *  occasionally hands back a garbage number (seen once: 1.18e12), which must not be averaged in. */
+export const isSaneGpuPercent = (value) => {
+    const number = Number(value);
+    return Number.isFinite(number) && number >= 0 && number <= 100;
+};
+
+/** The app's share of the graphics card's 3D engine (percent), averaged over the sampler's lines.
+ *  Each line sums its sane per-process readings; a line with no sane reading is left out, and no
+ *  line at all gives null (rather than a fabricated 0). */
+export const gpuShareOf = (samples) => {
+    const sums = [];
+    for (const sample of samples) {
+        let sum = 0;
+        let any = false;
+        for (const value of Object.values(sample.gpu ?? {})) {
+            if (isSaneGpuPercent(value)) {
+                sum += Number(value);
+                any = true;
+            }
+        }
+        if (any) {
+            sums.push(sum);
+        }
+    }
+    return sums.length ? mean(sums) : null;
+};
+
 /** The one-line-a-second sampler (win.ps1 on Windows, darwinSampler.mjs on macOS) for a set of processes. */
 export const startSampler = ({ pids, processors, selfMask }) => {
     let child;

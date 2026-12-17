@@ -42,6 +42,7 @@ export { parseArgs, parseSettings };
 
 const AREAS = ['startup', 'songs', 'pages', 'memory'];
 const PROFILE_NAMES = ['host', 'laptop', 'old'];
+const PAGE_ROUND_MODES = ['full', 'no-seamplay'];
 /** The main thread is held this long in the check against a known change. */
 const BURN_MS = 200;
 
@@ -519,7 +520,7 @@ const runPages = async (out, profileName, library, options) => {
 const runMemory = async (out, profileName, library, options) => {
     const series = [];
     for (let run = 0; run < options.memorySeries; run += 1) {
-        const result = await runInSession(profileName, 'memory', TEMPLATE.large, session => measureMemory(session, library, { rounds: options.memoryRounds }), options.deviceScale, options.settings);
+        const result = await runInSession(profileName, 'memory', TEMPLATE.large, session => measureMemory(session, library, { rounds: options.memoryRounds, pageRoundMode: options.pageRoundMode ?? 'full' }), options.deviceScale, options.settings);
         series.push(result);
         log(result.error ? `${profileName} memory series ${run + 1}: FAILED ${result.error}` : `${profileName} memory series ${run + 1}: ${result.points.map(point => point.processes.total.private).join(' -> ')} MB private in all processes; held JS heap per song change ${result.growthPerSongChange.jsHeapHeld} MB, per page round ${result.growthPerPageRound.jsHeapHeld} MB`);
     }
@@ -624,6 +625,7 @@ const main = async () => {
         // Launches of the song series and of the page series: two, so that a result says how much two launches differ.
         launches: Number(args.launches ?? (quick ? 1 : 2)),
         memoryRounds: Number(args.memoryRounds ?? 20),
+        pageRoundMode: String(args.pageRoundMode ?? 'full'),
         settings: parseSettings(args.setSetting),
         // The window is always 1920x1080 CSS pixels; this is how many device pixels each of them is worth.
         // 1 is a 100% display, 1.5 the 150% scaling most Windows laptops ship with, and the compositor's
@@ -632,6 +634,9 @@ const main = async () => {
         deviceScale: Number(args.dpr ?? 1),
     };
     const profiles = whole ? PROFILE_NAMES : [args.profile ?? 'laptop'];
+    if (!PAGE_ROUND_MODES.includes(options.pageRoundMode)) {
+        throw new Error(`--page-round-mode must be one of ${PAGE_ROUND_MODES.join(', ')}; got "${options.pageRoundMode}"`);
+    }
     // --truth or --recorder alone measure only that; with --baseline or --trial they are added to the four areas.
     const areas = args.only ? args.only.split(',') : (!whole && (args.truth || args.recorder) ? [] : AREAS);
     const unknown = areas.filter(area => !AREAS.includes(area));

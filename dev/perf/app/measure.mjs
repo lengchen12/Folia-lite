@@ -1,6 +1,6 @@
 import fs from 'node:fs';
 import path from 'node:path';
-import { flattenNumbers, log, mean, median, outsideLoad, percentile, sleep, startSampler } from '../rig.mjs';
+import { flattenNumbers, gpuShareOf, log, mean, median, outsideLoad, percentile, sleep, startSampler } from '../rig.mjs';
 import { SAMPLER_SETTLE_SECONDS, SCREEN_RATE_SHARE } from '../scenarios.mjs';
 import {
     AT,
@@ -22,7 +22,7 @@ import {
     wallTileAt,
 } from './drive.mjs';
 import { FIRST_WORD_AT_SECONDS } from './fixtures.mjs';
-import { APP_DIST, attachPage, copyProfile, launchApp, processTree } from './launch.mjs';
+import { APP_DIST, attachPage, copyProfile, distRelativePathOf, launchApp, processTree } from './launch.mjs';
 
 // dev/perf/app/measure.mjs
 // The four things measured of the whole app: start-up, a change of song, a switch of page, and
@@ -162,10 +162,11 @@ export const openSession = async ({ profile, template, name, viewport, settings 
             const lines = sampler ? sampler.samples.filter(sample => sample.t >= fromMs && sample.t <= toMs + 500) : [];
             return { lines: lines.length, ...(lines.length ? outsideLoad(lines, profile) : { brokenLimits: ['no counter lines'] }) };
         },
-        /** The app's share of the graphics card's 3D engine between two moments, from the sampler. */
+        /** The app's share of the graphics card's 3D engine between two moments, from the sampler
+         *  (garbage readings outside 0..100 are dropped — see gpuShareOf in rig.mjs). */
         gpuPercent: (fromMs, toMs) => {
             const lines = sampler ? sampler.samples.filter(sample => sample.t >= fromMs && sample.t <= toMs + 500) : [];
-            return lines.length ? mean(lines.map(sample => Object.values(sample.gpu ?? {}).reduce((sum, value) => sum + Number(value), 0))) : null;
+            return gpuShareOf(lines);
         },
         checkAffinity: () => checkAffinity(running, profile),
         close: async () => {
@@ -203,10 +204,11 @@ export const openSession = async ({ profile, template, name, viewport, settings 
 
 /**
  * What Chromium keeps in the profile so that a later launch is faster. For this app that is the
- * graphics caches (compiled shaders and pipelines: `GPUCache`, the Dawn and shader folders) and
- * the cache of responses (`Cache`). `Code Cache`, where compiled scripts would be, is in the list
- * but is empty after any number of launches: the page is loaded from file://, for which Chromium
- * keeps no compiled scripts. So a cold launch compiles its scripts exactly as a warm one does.
+ * graphics caches (compiled shaders and pipelines: `GPUCache`, the Dawn and shader folders), the
+ * cache of responses (`Cache`), and the V8 code cache (`Code Cache`, compiled scripts: the page
+ * is served from http://localhost:3000, so Chromium keeps them). A `cold` launch removes all of
+ * them, so it compiles its scripts from source; a `warm` launch reuses what the earlier launch
+ * left.
  */
 const CACHE_FOLDERS = ['Code Cache', 'GPUCache', 'DawnGraphiteCache', 'DawnWebGPUCache', 'GraphiteDawnCache', 'GrShaderCache', 'ShaderCache', 'Cache'];
 
@@ -241,8 +243,8 @@ export const measureStartup = async ({ profile, template, name, cold, deviceScal
 };
 
 const sizeOfAsset = (url) => {
-    const match = /\/dist\/(.+?)(?:\?.*)?$/.exec(decodeURI(url));
-    const file = match ? path.join(APP_DIST, match[1]) : null;
+    const relative = distRelativePathOf(url);
+    const file = relative ? path.join(APP_DIST, relative) : null;
     return file && fs.existsSync(file) ? fs.statSync(file).size : 0;
 };
 
@@ -262,7 +264,7 @@ const startupRecord = (running, startup, tree, resources, serviceWorkers) => {
     const mods = running.events.find(event => event.kind === 'ipc' && event.channel === 'folia-mods:list');
     const ipcBefore = running.events.filter(event => event.kind === 'ipc' && event.t <= startup.timeOrigin + mounted);
     const scripts = (resources?.frameTree?.resources ?? []).filter(resource => resource.type === 'Script' || /\.js(\?|$)/.test(resource.url))
-        .map(resource => ({ name: resource.url.replace(/^.*\/dist\//, ''), bytes: sizeOfAsset(resource.url) }))
+        .map(resource => ({ name: distRelativePathOf(resource.url) ?? resource.url, bytes: sizeOfAsset(resource.url) }))
         .sort((left, right) => right.bytes - left.bytes);
     const refused = {};
     running.events.filter(event => event.kind === 'refused').forEach((event) => { refused[`${event.via} ${event.host}`] = (refused[`${event.via} ${event.host}`] ?? 0) + 1; });
@@ -408,6 +410,17 @@ const audioSteps = (record) => {
     };
 };
 
+/** The page's own `play:*` marks since the input (ms from the input), first time of each step name. */
+const playSteps = (record) => {
+    const steps = {};
+    for (const mark of record.marks ?? []) {
+        if (!mark.name.startsWith('play:')) continue;
+        const name = mark.name.slice('play:'.length);
+        if (!(name in steps)) steps[name] = mark.at;
+    }
+    return steps;
+};
+
 const topScripts = (records) => {
     const merged = new Map();
     records.flatMap(record => record.longFrames).flatMap(frame => frame.scripts).forEach((script) => {
@@ -501,6 +514,7 @@ const measureSongChange = async (session, library, { act, startOn, expect, onPla
             lyricLateMs: typeof record.songClockAt?.lyric === 'number' ? round((record.songClockAt.lyric - FIRST_WORD_AT_SECONDS) * 1000) : null,
             coverMs: record.firsts.cover ?? null,
             ...audioSteps(record),
+            playSteps: playSteps(record),
             longestTaskMs: longestTask(record, last + 500),
             inputDelayMs: input?.inputDelay ?? null,
             frames: frameStats(record, last + 500, session.frameMs),
@@ -926,7 +940,7 @@ const collectGarbage = async (page) => {
  * collection of the page's heap, so that what the page still holds shows as a slope. Points 3 and 4
  * follow such a reading directly, point 5 follows a collection of its own; points 1 and 2 follow none.
  */
-export const measureMemory = async (session, library, { rounds = 20 } = {}) => {
+export const measureMemory = async (session, library, { rounds = 20, pageRoundMode = 'full' } = {}) => {
     const { page, running } = session;
     const startedAt = Date.now();
     const points = [];
@@ -993,12 +1007,15 @@ export const measureMemory = async (session, library, { rounds = 20 } = {}) => {
         await leaveCollection(page);
         await waitForHome(page);
         await sleep(700);
-        await openAlbumPage(page, library);
-        await clickOn(page, AT.seamPlay);
-        await sleep(900);
-        await toHome(page);
+        if (pageRoundMode !== 'no-seamplay') {
+            await openAlbumPage(page, library);
+            await clickOn(page, AT.seamPlay);
+            await sleep(900);
+            await toHome(page);
+        }
         // The hash is home's before the wall has come back, and the middle bar belongs to the wall: a click
-        // given while the folder's page is still in front lands on nothing.
+        // given while the folder's page is still in front lands on nothing. (In no-seamplay mode the
+        // album page never opened, so this only guards against a wall transition still in flight.)
         await waitFor(page, AT.homeSurface);
         await sleep(600);
         await clickOn(page, AT.settingsButton);
@@ -1065,6 +1082,7 @@ export const measureMemory = async (session, library, { rounds = 20 } = {}) => {
 
     const outside = session.outside(sampledFrom, Date.now());
     return {
+        pageRoundMode,
         points,
         // Megabytes (or nodes, or listeners) gained per round, from the straight line through the readings.
         growthPerSongChange: slopes(songReadings),

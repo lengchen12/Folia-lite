@@ -173,6 +173,40 @@ laptop 档对着第四节：**4 项超预算**——空闲内存 1165 MB（对 �
 按纪律：这里只标注，不改第四节的目标值。内存超预算的那两格现在有明确的下一步（见
 `docs/plans/perf-fixes.md` 第八节：首次导航后的 GPU 侧高水位），但改不改、动哪一档要人定。
 
+### 第三次基线（2026-12-16 深夜，DPR 1.5）
+
+同一台机器、同一份构建（`b86fac9c9`，dev 分支工作树干净），`--dpr 1.5`。两次干净跑
+（`app-baseline-5` / `app-baseline-6`，各约 90 分钟，中间隔 30 分钟，`failed` / `partial` /
+`disturbed` 都为空），跑前 `preflight.mjs` 退出码 0（停掉壁纸引擎、其余 DSH 窗口最小化）。
+结果在 `dev/perf/results/data/app-baseline-5` 与 `app-baseline-6`，人看的表是
+`dev/perf/results/应用底数.md`。
+
+laptop 档用 `node dev/perf/app/run.mjs --check app-baseline-6` 对第四节：**2 项在预算内**——
+冷启动 1548 ms（对 ≤2500 ms）、换页帧时 p95 12.6 ms（对 ≤20 ms，有换页没测到）；**6 项超预算**——
+空闲内存 1097 MB（对 ≤600 MB）、播放内存 2005 MB（对 ≤800 MB）、20 轮换页后总内存增长 148.3%
+（对 ≤5%，point4 相对 point1）、20 轮换页后 GPU 进程私有内存增长 193.1%（同样 point4 相对 point1，
+这一格是首次导航后的 GPU 高水位，不是 DOM 节点——`growthPerPageRound.domNodes` 是 −0.13/轮）、
+播放页换歌到第一声 156 ms（对 ≤150 ms）、换页首帧最差 225 ms（对 ≤100 ms，打开搜索；打开设置 109 ms）；
+另 4 项这次量不到（分离内存、主线程与分隔 CPU、导入写盘、数据目录）。**口径注意**：此前两次报告里
+「换页 9.4 / 13.4 ms」只取墙面/播放页切换，`--check` 取 8 种页面切换（含开设置、开搜索）里最差的那一个，
+所以「换页」这一格在脚本里是 FAIL；两种口径的原始值都在 `应用底数.md` 第 3 节。
+
+两份基线互比（`compare.mjs app-baseline-5 app-baseline-6`，共 1303 项）：1195 项在 5% 内，另有 773 项
+中位数差超 5% 但区间互盖不算差别；88 项超出 5%，几乎都在小样本的逐帧/长任务计数（`longFrameScripts[i]`、
+`overTwiceFrameTime`）与 old 档的零碎项里。关键点位两次差都在 1～4% 内：空闲 1089 / 1097 MB、播放
+2001 / 2005 MB、20 次换歌 1965 / 1972 MB、20 轮换页 2750 / 2724 MB、回收回首页 2108 / 2060 MB、
+冷启动 1524 / 1548 ms、换歌首声中位 146 / 156 ms（区间互盖）。唯一实质性的互差是 laptop 每轮换页的
+私有内存增量（`growthPerPageRound.totalPrivate` 10.8 → 14.0 MB/轮，区间 9.08～12.46 对 12.96～15 不互盖；
+late 段 7.62 → 11.35 MB/轮），两次都远高于预算要求，值得单独跟踪。
+
+**量具 bug 与修正（在两次基线之后）**：`app-baseline-5` 的 host 档 `pages.json` 记下过
+`gpuPercent = 1180423188131.32`（`ofEachLaunch` 里第一次 1.18e12、第二次 61.83；laptop/old 正常）。
+根因是 Windows 的 `GPU Engine` 计数器偶发坏值，`dev/perf/win.ps1` 直接累加、`measure.mjs` 直接取均值。
+已在 `win.ps1` 丢弃 0～100 之外的引擎读数、在 `dev/perf/rig.mjs` 加 `isSaneGpuPercent` / `gpuShareOf`
+（过滤坏值并保留「全坏→null」，不编造 0），`measure.mjs` 的 `gpuPercent` 改用它，并有
+`test/unit/perf/perfTools.test.ts` 覆盖。`app-baseline-6` 的 host GPU 读数是 63.2 / 63.7%，正常。
+GPU 百分比不在第四节预算任何一行，只用于打扰判断（`outsideLoad`）。
+
 ## 六、还没测到的三件事
 
 1. **SSD 写入量**：没有计量工具。需要主进程给 `writeFile`/`appendFile` 加累计，并按小时记 `Cache`、`local-cover-assets`、`artifacts` 的目录增量。

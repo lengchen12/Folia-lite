@@ -1,5 +1,6 @@
 import { spawn, spawnSync } from 'node:child_process';
 import fs from 'node:fs';
+import { createRequire } from 'node:module';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { BUILD_DIR, Cdp, ELECTRON, ROOT, log, sleep, winAction } from '../rig.mjs';
@@ -17,10 +18,39 @@ const VITE = path.join(ROOT, 'node_modules', 'vite', 'bin', 'vite.js');
 export const APP_BUILD_DIR = path.join(BUILD_DIR, 'app');
 export const PROFILES_DIR = path.join(APP_BUILD_DIR, 'profiles');
 export const APP_DIST = path.join(ROOT, 'dist');
+/** The origin the app's own page is served from (electron/appOrigin.cjs; dev and packaged alike). */
+export const APP_ORIGIN = createRequire(import.meta.url)(path.join(ROOT, 'electron', 'appOrigin.cjs')).APP_ORIGIN;
 
 /**
- * Builds the app as `npm run dev:electron:dist` does (ELECTRON=true gives the relative base a
- * file:// page needs), into dist/. VERCEL_GIT_COMMIT_SHA is set to zeros so that vite.config.ts
+ * The app's own page among the DevTools targets: served at APP_ORIGIN, and never the remote-control
+ * window (same origin, `?remote=1`). Matched by origin and query rather than by a path: since
+ * 2026-12-05 the packaged app loads `http://localhost:3000/` through electron/localAppServer.cjs.
+ */
+export const isAppPageUrl = (url) => {
+    try {
+        const parsed = new URL(url);
+        return parsed.origin === APP_ORIGIN && !parsed.searchParams.has('remote');
+    } catch {
+        return false;
+    }
+};
+
+/** The file under dist/ a resource URL of the app's page came from (null for another origin). */
+export const distRelativePathOf = (url) => {
+    try {
+        const parsed = new URL(url);
+        if (parsed.origin !== APP_ORIGIN) {
+            return null;
+        }
+        return decodeURIComponent(parsed.pathname).replace(/^\/+/, '') || 'index.html';
+    } catch {
+        return null;
+    }
+};
+
+/**
+ * Builds the app as `npm run dev:electron:dist` does (ELECTRON=true gives the relative base the
+ * packaged build uses), into dist/. VERCEL_GIT_COMMIT_SHA is set to zeros so that vite.config.ts
  * skips its look-up of a commit name on the network; the only trace is the commit label the app
  * shows in its About page.
  */
@@ -246,17 +276,17 @@ export const launchApp = async ({ profileDir, affinityMask = null, width = 1920,
     }
 };
 
-/** Attaches to the app's own page (the one loaded from dist/index.html) and returns ways to talk to it. */
+/** Attaches to the app's own page (served at APP_ORIGIN) and returns ways to talk to it. */
 export const attachPage = async (running, { timeoutMs = 60_000 } = {}) => {
     const { cdp } = running;
     const deadline = Date.now() + timeoutMs;
     let target = null;
     while (!target) {
         const { targetInfos } = await cdp.send('Target.getTargets');
-        target = targetInfos.find(info => info.type === 'page' && /\/dist\/index\.html/.test(info.url)) ?? null;
+        target = targetInfos.find(info => info.type === 'page' && isAppPageUrl(info.url)) ?? null;
         if (!target) {
             if (Date.now() > deadline || running.hasExited()) {
-                throw new Error(`[perf] the app opened no page from dist/index.html (targets: ${targetInfos.map(info => `${info.type} ${info.url}`).join(', ')})`);
+                throw new Error(`[perf] the app opened no page at ${APP_ORIGIN} (targets: ${targetInfos.map(info => `${info.type} ${info.url}`).join(', ')})`);
             }
             await sleep(100);
         }

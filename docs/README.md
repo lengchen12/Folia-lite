@@ -19,6 +19,7 @@
 | [plans/perf-fixes.md](plans/perf-fixes.md) | 第一份基线的四项超预算拆解与修法排序：DOM 泄漏 / GPU private 442 MB 归因 / 换页预算拆口径 / 帧成本表（M1-14） | 现行 |
 | [plans/idle-memory.md](plans/idle-memory.md) | 静息内存三项候选的可行性、证据强度与开关落点：启动预热（待归因）/ 设备像素上限 / 后台节流默认值，含设置页集成清单与验收协议（2026-12-12） | 计划 |
 | [plans/startup-splash-ready.md](plans/startup-splash-ready.md) | 启动遮罩等落地页就绪再淡出（A1 + 统一走门）：F 动画完整播完、四种落地面就绪口径、唯一门与看门狗、竞态与验收（2026-12-16） | 计划 |
+| [plans/perf-round-2.md](plans/perf-round-2.md) | 性能二轮四方向定向优化：画布像素上限分段 auto 与早退修复、内存增长归因测量、换歌延迟（打点/预取/去轮询）、开搜索与开设置首帧（2026-12-17） | 计划 |
 | [plans/command-palette.md](plans/command-palette.md) | 命令面板 B 档收口：现状盘点、五种割裂的诊断、14 类 surface 的保留/搬走清单、三刀与验收（M2-18） | 计划 |
 | `plans/m3-04-lyrics.md` | M3-04 逐字歌词的调研与可执行规格：读链证据、vocals 可行性、六方案对比、`lyric_words_v1_*` 缓存、S1–S4 切片与人工验收 |
 - [plans/lyrics-forced-alignment.md](plans/lyrics-forced-alignment.md)：歌词强制对齐（M3-26）——模型实际身份、按行给窗口的链路、起点标注与质量检测已落、Qwen3-ForcedAligner 三条接入路线与代价

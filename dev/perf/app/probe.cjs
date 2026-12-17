@@ -24,12 +24,12 @@
         }
     }`);
 
-    // The rest is for the app's own page only: not its frames, not the remote-control or the mod-export page.
-    if (window.top !== window || !/\/index\.html$/.test(location.pathname)) {
-        return;
-    }
+    // The rest is for the app's own page only: not its frames, and not the remote-control window
+    // (same origin, `?remote=1`). The packaged app serves itself at http://localhost:3000/ since
+    // 2026-12-05 (electron/appOrigin.cjs), so match that origin rather than a `dist/index.html` path.
+    const APP_ORIGIN = 'http://localhost:3000';
     const search = new URLSearchParams(location.search);
-    if (search.has('remote')) {
+    if (window.top !== window || location.origin !== APP_ORIGIN || search.has('remote')) {
         return;
     }
 
@@ -523,6 +523,8 @@
      */
     const begin = (spec) => {
         const imagesAtArm = new Set([...document.images].map(image => image.currentSrc));
+        // 让被测页面里的 `markPlayStart` 等观测点记 `performance.mark`（平时不记）。
+        window.__FOLIA_PERF_TRACE__ = true;
         action = {
             spec,
             armedAt: now(),
@@ -548,6 +550,7 @@
         }
         const finished = action;
         action = null;
+        window.__FOLIA_PERF_TRACE__ = false;
         // A bare action has no frame to find its input in: it is looked up now.
         finished.t0 ??= inputOf(finished);
         const t0 = finished.t0;
@@ -569,6 +572,8 @@
             longTasks: longTasks.filter(task => task.start + task.duration >= from).map(task => ({ start: round(task.start - from), duration: round(task.duration) })),
             longFrames: longFrames.filter(frame => frame.start + frame.duration >= from).map(frame => ({ start: round(frame.start - from), duration: round(frame.duration), blocking: round(frame.blocking), scripts: frame.scripts.map(script => ({ name: script.name, duration: round(script.duration), forcedStyleAndLayout: round(script.forcedStyleAndLayout) })) })),
             eventTimings: eventTimings.filter(entry => entry.start >= from - 1).map(entry => ({ name: entry.name, start: round(entry.start - from), inputDelay: round(entry.processingStart - entry.start), processing: round(entry.processingEnd - entry.processingStart), toNextPaint: round(entry.duration) })),
+            // The page's own performance.mark entries since the input (e.g. `play:*` from song start).
+            marks: performance.getEntriesByType('mark').filter(entry => entry.startTime >= from - 1).map(entry => ({ name: entry.name, at: since(entry.startTime) })),
         };
     };
 
@@ -598,10 +603,30 @@
         begin,
         end,
         frameGaps,
-        /** The centre of the element a query means, or null. */
+        /**
+         * The centre of the element a query means, or null. A selector list often names the same
+         * button in several layouts (the seam dock, the middle bar's icons); the first shown one
+         * may sit under an `opacity: 0` ancestor, so the first *reachable* one is the one to click.
+         * With nothing reachable the first shown one is described, for the error message.
+         */
         locate: (query) => {
-            const element = find(query);
-            return element ? describe(element) : null;
+            const all = findAll(query);
+            if (all.length === 0) {
+                return null;
+            }
+            const nth = query.nth ?? 0;
+            if (query.nth !== undefined) {
+                return describe(all[nth] ?? all[0]);
+            }
+            let fallback = null;
+            for (const element of all) {
+                const answer = describe(element);
+                if (answer.reachable) {
+                    return answer;
+                }
+                fallback ??= answer;
+            }
+            return fallback;
         },
         /** Up to `limit` elements a query means, described: for a look at what a page offers. */
         list: (query, limit = 40) => findAll(query).slice(0, limit).map(describe),

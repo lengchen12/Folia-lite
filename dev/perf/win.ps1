@@ -246,11 +246,15 @@ if ($Action -eq 'sample') {
         foreach ($sample in $_.CounterSamples) {
             $path = $sample.Path
             if ($path -match 'gpu engine\(pid_(\d+)_') {
+                # One 3D engine reading cannot leave 0..100 (%): Windows occasionally hands back a
+                # garbage value (seen once: 1.18e12). Drop it instead of summing it in.
+                $share = [double]$sample.CookedValue
+                if ([double]::IsNaN($share) -or [double]::IsInfinity($share) -or $share -lt 0 -or $share -gt 100) { continue }
                 if ($own.ContainsKey($Matches[1])) {
-                    $gpu[$Matches[1]] = [double]$gpu[$Matches[1]] + $sample.CookedValue
+                    $gpu[$Matches[1]] = [double]$gpu[$Matches[1]] + $share
                     $ownEngines += 1
                 } else {
-                    $gpuOutside += $sample.CookedValue
+                    $gpuOutside += $share
                 }
             } elseif ($path -match 'gpu process memory\(pid_(\d+)_') {
                 if ($own.ContainsKey($Matches[1])) {

@@ -2,11 +2,14 @@
 // 性能工装的纯模块：报告统计（rig.mjs）、场景清单与内置可视化模式一致（scenarios.mjs）、
 // 以及 dev/perf/app/run.mjs 的参数校验（走 --plan，不启动 Electron）。
 import { spawnSync } from 'node:child_process';
+import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { describe, expect, it } from 'vitest';
 import {
     flattenNumbers,
+    gpuShareOf,
+    isSaneGpuPercent,
     mean,
     median,
     percentile,
@@ -19,6 +22,7 @@ import {
     TRUTH_SCENARIO,
     findScenarios,
 } from '../../../dev/perf/scenarios.mjs';
+import { APP_ORIGIN, distRelativePathOf, isAppPageUrl } from '../../../dev/perf/app/launch.mjs';
 import { BUILTIN_VISUALIZER_MODES } from '@/types/visualizerModes';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../../..');
@@ -59,6 +63,34 @@ describe('perf report statistics', () => {
             'b.c': { median: 2, min: 0, max: 4 },
         });
         expect(summarize([])).toEqual({});
+    });
+});
+
+describe('perf GPU sampling guard', () => {
+    it('keeps a single engine reading inside 0..100 and drops anything else', () => {
+        expect(isSaneGpuPercent(0)).toBe(true);
+        expect(isSaneGpuPercent(100)).toBe(true);
+        expect(isSaneGpuPercent(61.83)).toBe(true);
+        expect(isSaneGpuPercent(1180423188131.32)).toBe(false);
+        expect(isSaneGpuPercent(-1)).toBe(false);
+        expect(isSaneGpuPercent(Number.NaN)).toBe(false);
+        expect(isSaneGpuPercent(Number.POSITIVE_INFINITY)).toBe(false);
+        expect(isSaneGpuPercent('not a number')).toBe(false);
+    });
+
+    it('averages only sane per-process readings and leaves all-bad lines out', () => {
+        expect(gpuShareOf([{ gpu: { 1: 20, 2: 30 } }, { gpu: { 1: 10, 2: 1180423188131.32 } }])).toBe(30);
+        expect(gpuShareOf([{ gpu: { 1: 1.18e12 } }, { gpu: { 1: 2 } }])).toBe(2);
+        expect(gpuShareOf([{ gpu: { 1: 1.18e12 } }])).toBeNull();
+        expect(gpuShareOf([])).toBeNull();
+        expect(gpuShareOf([{ gpu: {} }])).toBeNull();
+    });
+
+    it('drops out-of-range GPU engine readings in the Windows sampler too', () => {
+        const source = fs.readFileSync(path.join(ROOT, 'dev', 'perf', 'win.ps1'), 'utf8');
+        expect(source).toContain('$share -gt 100');
+        expect(source).toContain('$share -lt 0');
+        expect(source).toContain('gpu engine');
     });
 });
 
@@ -113,5 +145,24 @@ describe('perf app command line', () => {
         const startup = plan('--set-setting', 'canvas_dpr_cap=1.5');
         expect(startup.status).not.toBe(0);
         expect(startup.stderr).toContain('cannot be used with the startup area');
+    });
+});
+
+describe('perf app page matching', () => {
+    it('recognises the app page by its origin, not by a dist/index.html path', () => {
+        expect(isAppPageUrl(`${APP_ORIGIN}/`)).toBe(true);
+        expect(isAppPageUrl(`${APP_ORIGIN}/?splash=0`)).toBe(true);
+        expect(isAppPageUrl(`${APP_ORIGIN}/?remote=1`)).toBe(false);
+        expect(isAppPageUrl('http://127.0.0.1:3000/')).toBe(false);
+        expect(isAppPageUrl('file:///C:/app/dist/index.html')).toBe(false);
+        expect(isAppPageUrl('not a url')).toBe(false);
+    });
+
+    it('maps resource URLs back to files under dist/', () => {
+        expect(distRelativePathOf(`${APP_ORIGIN}/assets/index-abc.js`)).toBe('assets/index-abc.js');
+        expect(distRelativePathOf(`${APP_ORIGIN}/%E6%B5%8B.png`)).toBe('测.png');
+        expect(distRelativePathOf(`${APP_ORIGIN}/`)).toBe('index.html');
+        expect(distRelativePathOf('http://127.0.0.1:3000/assets/x.js')).toBeNull();
+        expect(distRelativePathOf('file:///C:/dist/index.html')).toBeNull();
     });
 });
