@@ -37,7 +37,7 @@ describe('MarkdownArticle', () => {
     it('resolves the hifi article image to an asset URL instead of the repository path', () => {
         const html = render(textOf('hifi'));
         expect(html).toContain('<img');
-        expect(html).not.toContain('src="images/hifi-badges.webp"');
+        expect(html).not.toContain('src="images/hifi-badges.png"');
         expect(html).toContain('<figcaption');
     });
 });
