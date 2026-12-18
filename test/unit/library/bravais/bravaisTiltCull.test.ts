@@ -14,7 +14,7 @@ import {
 import { computeBravaisFrame, reanchorLift, rotateAround, tiltEdgeRoom } from '@/library/suites/bravais/bravaisFrame';
 import { SEAM_EDGE_MARGIN } from '@/components/wall/seamPlan';
 import { getViewLineX } from '@/components/wall/wallView';
-import { filterOnScreenSlots, getFlipRanges, getVisibleWorldBounds, needsRecull, useBravaisCamera } from '@/library/suites/bravais/useBravaisCamera';
+import { filterOnScreenSlots, getFlipRanges, getVisibleWorldBounds, needsRecull, sameBounds, useBravaisCamera } from '@/library/suites/bravais/useBravaisCamera';
 import { handoffCloseWaitMs } from '@/library/suites/bravais/useBravaisWallHandoff';
 import type { BravaisFrameState } from '@/library/suites/bravais/useBravaisFrame';
 import { useBravaisFrame } from '@/library/suites/bravais/useBravaisFrame';
@@ -44,23 +44,27 @@ vi.mock('framer-motion', async importOriginal => ({
 
 const view = { width: 1440, height: 900, scale: 0.76 };
 
-const stateAt = (patch: Partial<BravaisFrameState> = {}): BravaisFrameState => ({
-    view,
-    center: { x: 0, y: 0 },
-    anchorX: 0,
-    anchorY: null,
-    openWidth: BRAVAIS_SEAM_FULL_WIDTH,
-    targetOpenWidth: BRAVAIS_SEAM_FULL_WIDTH,
-    contentWidth: BRAVAIS_SEAM_FULL_WIDTH,
-    hidden: false,
-    poster: false,
-    tiltDeg: -10,
-    tiltTargetDeg: -10,
-    seamFollowsTilt: false,
-    tiltSettled: true,
-    tiltLiftY: 0,
-    ...patch,
-});
+const stateAt = (patch: Partial<BravaisFrameState> = {}): BravaisFrameState => {
+    const openWidth = patch.openWidth ?? BRAVAIS_SEAM_FULL_WIDTH;
+    return {
+        view,
+        center: { x: 0, y: 0 },
+        anchorX: 0,
+        anchorY: null,
+        openWidth,
+        targetOpenWidth: openWidth,
+        reservedOpenWidth: 0,
+        contentWidth: BRAVAIS_SEAM_FULL_WIDTH,
+        hidden: false,
+        poster: false,
+        tiltDeg: -10,
+        tiltTargetDeg: -10,
+        seamFollowsTilt: false,
+        tiltSettled: true,
+        tiltLiftY: 0,
+        ...patch,
+    };
+};
 
 /** 屏幕上的一点此刻画的是哪个世界点（按帧反算：先把倾斜转回去，再减掉那半面墙的平移）；落在缝里时是 null。 */
 const worldAt = (state: BravaisFrameState, screenX: number, screenY: number) => {
@@ -187,6 +191,22 @@ describe('culling a tilted wall', () => {
         expect(getFlipRanges(stateAt({ view: null }), 160)).toBeNull();
     });
 
+    it('takes the width a seam is tweening to and a reserved opening width into the visible bounds', () => {
+        const open = stateAt({ openWidth: BRAVAIS_SEAM_HOME_WIDTH, tiltDeg: 0, tiltTargetDeg: 0 });
+        // 缝合着上（openWidth 0）、交接预留了张开后的宽度：裁剪范围现在就与张开时一样宽，屏幕上的点全在范围里。
+        const reserved = stateAt({ openWidth: 0, targetOpenWidth: 0, reservedOpenWidth: BRAVAIS_SEAM_HOME_WIDTH, tiltDeg: 0, tiltTargetDeg: 0 });
+        expect(getVisibleWorldBounds(reserved)).toEqual(getVisibleWorldBounds(open));
+        expectScreenCovered(stateAt({ openWidth: 0, hidden: true, tiltDeg: 0, tiltTargetDeg: 0 }), getVisibleWorldBounds(reserved));
+        // 正在张开（开口比目标窄）：按目标宽算，途中不再扩容裁剪范围。
+        const opening = stateAt({ openWidth: 40, targetOpenWidth: BRAVAIS_SEAM_HOME_WIDTH, tiltDeg: 0, tiltTargetDeg: 0 });
+        expect(getVisibleWorldBounds(opening)).toEqual(getVisibleWorldBounds(open));
+        // 正在收窄（目标更窄、此刻更宽）：仍按此刻的宽度放宽。
+        const closing = stateAt({ openWidth: BRAVAIS_SEAM_HOME_WIDTH, targetOpenWidth: 120, tiltDeg: 0, tiltTargetDeg: 0 });
+        expect(getVisibleWorldBounds(closing)).toEqual(getVisibleWorldBounds(open));
+        // 倾斜着的整层：预留状态自己的可见范围也盖得住屏幕。
+        expectScreenCovered(stateAt({ openWidth: 0, targetOpenWidth: 0, reservedOpenWidth: BRAVAIS_SEAM_HOME_WIDTH, hidden: true }));
+    });
+
     it('finds the slots on the tilted screen for the first arrow key', () => {
         const state = stateAt({ center: { x: 9000, y: 0 } });
         // 屏幕正中画着的世界点周围放一个 slot（在屏上），再在「没倾斜时的屏幕正中」放一个（倾斜后早就不在屏上了）。
@@ -275,6 +295,16 @@ describe('culling a tilted wall: wiring', () => {
         expect(seen).toHaveLength(1);
         return { frameRef, fieldRef, seen, camera: () => handle.camera! };
     };
+
+    it('does not re-render the wall when a forced re-cull finds the same bounds', () => {
+        const { frameRef, seen, camera } = mountCamera();
+        act(() => camera().moveTo(frameRef.current.center, true));
+        frame();
+        expect(seen).toHaveLength(1);
+        expect(sameBounds(camera().bounds, getVisibleWorldBounds(frameRef.current))).toBe(true);
+        expect(sameBounds({ left: 0, right: 10, top: 0, bottom: 10 }, { left: 0, right: 10.5, top: 0, bottom: 10 })).toBe(false);
+        expect(sameBounds(null, null)).toBe(true);
+    });
 
     it('reserves the tilted view at the destination when the camera flies', () => {
         const { frameRef, camera } = mountCamera();
@@ -400,6 +430,40 @@ describe('straightening and re-anchoring a tilted wall: wiring', () => {
         act(() => root.render(createElement(Probe)));
         return () => handle.seam!;
     };
+    it('reserves the opening width before the seam opens and culls only when it changes', () => {
+        const frameRef: MutableRefObject<BravaisFrameState> = { current: stateAt({ openWidth: 0, targetOpenWidth: 0, hidden: true, tiltDeg: 0, tiltTargetDeg: 0 }) };
+        const checkCull = vi.fn();
+        const contentRef = { current: document.createElement('div') };
+        const handle: { seam: ReturnType<typeof useBravaisSeam> | null } = { seam: null };
+        const renderFrame = () => undefined;
+        const Probe = ({ reserveWidth }: { reserveWidth: number }) => {
+            handle.seam = useBravaisSeam({
+                frameRef,
+                renderFrame,
+                layer: null,
+                target: { width: 0, variant: 'none', axis: null },
+                viewportWidth: view.width,
+                contentRef,
+                reducedMotion: false,
+                reducedTransitions: false,
+                tweenCamera: () => undefined,
+                checkCull,
+                getShape: () => BRAVAIS_BLOCK_SHAPE,
+                tiltFor: () => 0,
+                reserveWidth,
+            });
+            return null;
+        };
+        act(() => root.render(createElement(Probe, { reserveWidth: BRAVAIS_SEAM_HOME_WIDTH })));
+        expect(frameRef.current.reservedOpenWidth).toBe(BRAVAIS_SEAM_HOME_WIDTH);
+        expect(checkCull).toHaveBeenCalledWith(true);
+        checkCull.mockClear();
+        act(() => root.render(createElement(Probe, { reserveWidth: BRAVAIS_SEAM_HOME_WIDTH })));
+        expect(checkCull).not.toHaveBeenCalled();
+        act(() => root.render(createElement(Probe, { reserveWidth: 0 })));
+        expect(frameRef.current.reservedOpenWidth).toBe(0);
+        expect(checkCull).toHaveBeenLastCalledWith(true);
+    });
     /** 换锚点（连同同一轮同步代码里紧跟着做的事），再让微任务跑完——垫多少是那时量的。 */
     const reanchor = (run: () => void) => act(async () => { run(); });
 

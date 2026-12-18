@@ -27,6 +27,21 @@ const MAX_RESERVED_VIEWPORTS = 3;
 
 const area = (bounds: Bounds) => (bounds.right - bounds.left) * (bounds.bottom - bounds.top);
 
+const BOUNDS_EPSILON = 0.01;
+
+/**
+ * 两个裁剪范围是否一样（容差 BOUNDS_EPSILON）：开口 / 倾斜 / 相机补间落定时算出的范围常常与已裁剪的那个一模一样
+ * （例如缝张开的范围在交接前就预留进去了，落定只是把预留换成此刻的开口），此时不必 setBounds 重渲染整面墙。
+ */
+export const sameBounds = (first: Bounds | null, second: Bounds | null) => (
+    first === second
+    || (first !== null && second !== null
+        && Math.abs(first.left - second.left) < BOUNDS_EPSILON
+        && Math.abs(first.right - second.right) < BOUNDS_EPSILON
+        && Math.abs(first.top - second.top) < BOUNDS_EPSILON
+        && Math.abs(first.bottom - second.bottom) < BOUNDS_EPSILON)
+);
+
 /**
  * 当前可见的世界范围（缝张开时两半各让出半个开口，左右再放宽一个开口宽；横的缝放宽上下）。倾斜时再按反转回去的视口放宽
  * （getTiltReach）：支点跟着缝走，缝拖远了视口会整块偏开，不能只靠 overscan 兜着。
@@ -128,7 +143,7 @@ export const useBravaisCamera = ({
         cullFrameRef.current = requestAnimationFrame(() => {
             cullFrameRef.current = null;
             const visible = getVisibleWorldBounds(frameRef.current);
-            if (visible) setBounds(visible);
+            if (visible && !sameBounds(visible, boundsRef.current)) setBounds(visible);
         });
     }, [frameRef]);
 
@@ -171,7 +186,8 @@ export const useBravaisCamera = ({
                     top: Math.min(current.top, destination.top),
                     bottom: Math.max(current.bottom, destination.bottom),
                 };
-                return area(merged) > area(destination) * MAX_RESERVED_VIEWPORTS ? destination : merged;
+                const next = area(merged) > area(destination) * MAX_RESERVED_VIEWPORTS ? destination : merged;
+                return sameBounds(next, current) ? current : next;
             });
         }
         if (reducedMotion || duration <= 0) {

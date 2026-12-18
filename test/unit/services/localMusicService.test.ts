@@ -81,7 +81,7 @@ vi.mock('@/services/coverCache', () => ({
 class FakeFileHandle {
     kind = 'file' as const;
     name: string;
-    private readonly file: File;
+    private file: File;
 
     constructor(name: string, options: { content?: BlobPart; lastModified?: number; type?: string; } = {}) {
         this.name = name;
@@ -93,6 +93,13 @@ class FakeFileHandle {
 
     async getFile() {
         return this.file;
+    }
+
+    replace(options: { content?: BlobPart; lastModified?: number; type?: string; } = {}) {
+        this.file = new File([options.content ?? 'audio'], this.name, {
+            type: options.type ?? 'audio/mpeg',
+            lastModified: options.lastModified ?? 1000,
+        });
     }
 }
 
@@ -112,6 +119,10 @@ class FakeDirectoryHandle {
         for (const entry of this.entries) {
             yield entry;
         }
+    }
+
+    add(entry: FakeDirectoryHandle | FakeFileHandle) {
+        this.entries.push(entry);
     }
 
     async getDirectoryHandle(name: string) {
@@ -420,6 +431,156 @@ describe('localMusicService', () => {
         expect(albumFileLookup).not.toHaveBeenCalled();
         expect(lyricFileLookup).toHaveBeenCalledOnce();
         expect(coverFileLookup).toHaveBeenCalledOnce();
+    });
+
+    describe('targeted rescan for watched changes', () => {
+        const createIncrementalFixture = async () => {
+            const track01 = new FakeFileHandle('Track 01.mp3', { content: 'aaaa' });
+            const lyric01 = new FakeFileHandle('Track 01.lrc', { content: '[00:00.00]old', type: 'text/plain' });
+            const track02 = new FakeFileHandle('Track 02.mp3', { content: 'bbbb' });
+            const track03 = new FakeFileHandle('Track 03.mp3', { content: 'cccc' });
+            const disc1 = new FakeDirectoryHandle('Disc 1', [track01, lyric01, track02], 'library-root:disc-1');
+            const disc2 = new FakeDirectoryHandle('Disc 2', [track03], 'library-root:disc-2');
+            const root = new FakeDirectoryHandle('Music', [disc1, disc2], 'library-root');
+
+            vi.mocked((window as any).showDirectoryPicker).mockResolvedValue(root as unknown as FileSystemDirectoryHandle);
+            const songs = await importFolder();
+            const snapshot = vi.mocked(saveLocalLibrarySnapshot).mock.calls.at(-1)![0] as LocalLibrarySnapshot;
+            return { root, disc1, disc2, track01, lyric01, track02, track03, songs, snapshot };
+        };
+
+        const prepareResync = (
+            fixture: { root: FakeDirectoryHandle; songs: LocalSong[]; snapshot: LocalLibrarySnapshot },
+        ) => {
+            const previous = fixture.songs.map(song => ({ ...song, embeddedMetadataVersion: EMBEDDED_METADATA_VERSION }));
+            vi.mocked(getDirHandles).mockResolvedValue({ Music: fixture.root as unknown as FileSystemDirectoryHandle });
+            vi.mocked(getLocalSongs).mockResolvedValue(previous);
+            vi.mocked(getLocalLibrarySnapshot).mockResolvedValue(fixture.snapshot);
+            return previous;
+        };
+
+        const byName = (songs: LocalSong[], fileName: string) => songs.find(song => song.fileName === fileName)!;
+
+        it('patches only the changed branch without listing unchanged directories', async () => {
+            const fixture = await createIncrementalFixture();
+            const previous = prepareResync(fixture);
+            const rootValues = vi.spyOn(fixture.root, 'values');
+            const disc1Values = vi.spyOn(fixture.disc1, 'values');
+            const track02Read = vi.spyOn(fixture.track02, 'getFile');
+            const track03Read = vi.spyOn(fixture.track03, 'getFile');
+
+            fixture.track01.replace({ content: 'changed-audio', lastModified: 5000 });
+            fixture.lyric01.replace({ content: '[00:00.00]new', type: 'text/plain', lastModified: 5000 });
+
+            const resynced = (await resyncFolder('Music', {
+                changedPaths: ['Disc 1/Track 01.mp3', 'Disc 1/Track 01.lrc'],
+            }))!;
+
+            expect(rootValues).not.toHaveBeenCalled();
+            expect(disc1Values).not.toHaveBeenCalled();
+            expect(track02Read).not.toHaveBeenCalled();
+            expect(track03Read).not.toHaveBeenCalled();
+            expect(saveLocalLibrarySnapshot).toHaveBeenLastCalledWith(expect.objectContaining({
+                tree: expect.objectContaining({
+                    name: 'Music',
+                    children: expect.arrayContaining([
+                        expect.objectContaining({
+                            name: 'Disc 1',
+                            files: expect.arrayContaining([
+                                expect.objectContaining({
+                                    name: 'Track 01.mp3',
+                                    signature: 'Music/Disc 1/Track 01.mp3::13::5000',
+                                }),
+                            ]),
+                        }),
+                    ]),
+                }),
+            }));
+            const savedSnapshot = vi.mocked(saveLocalLibrarySnapshot).mock.calls.at(-1)![0] as LocalLibrarySnapshot;
+            expect(savedSnapshot.tree.children.find(child => child.name === 'Disc 2'))
+                .toBe(fixture.snapshot.tree.children.find(child => child.name === 'Disc 2'));
+
+            const track01 = byName(resynced, 'Track 01.mp3');
+            expect(track01).not.toBe(byName(previous, 'Track 01.mp3'));
+            expect(track01).toMatchObject({
+                id: byName(previous, 'Track 01.mp3').id,
+                fileSize: 13,
+                fileLastModified: 5000,
+                localLyricsContent: '[00:00.00]new',
+            });
+            expect(byName(resynced, 'Track 02.mp3')).toBe(byName(previous, 'Track 02.mp3'));
+            expect(byName(resynced, 'Track 03.mp3')).toBe(byName(previous, 'Track 03.mp3'));
+        });
+
+        it('adds a new file inside an existing folder without listing the folder', async () => {
+            const fixture = await createIncrementalFixture();
+            const previous = prepareResync(fixture);
+            const rootValues = vi.spyOn(fixture.root, 'values');
+            const disc1Values = vi.spyOn(fixture.disc1, 'values');
+            fixture.track01.replace({ content: 'aaaa' });
+            // The initial import left the fake handles untouched; add the new file after it.
+            const newTrack = new FakeFileHandle('New Track.mp3', { content: 'new-audio' });
+            fixture.disc1.add(newTrack);
+
+            const resynced = (await resyncFolder('Music', {
+                changedPaths: ['Disc 1/New Track.mp3'],
+            }))!;
+
+            expect(rootValues).not.toHaveBeenCalled();
+            expect(disc1Values).not.toHaveBeenCalled();
+            expect(byName(resynced, 'New Track.mp3')).toMatchObject({
+                filePath: 'Music/Disc 1/New Track.mp3',
+                folderName: 'Music/Disc 1',
+            });
+            expect(byName(resynced, 'Track 01.mp3')).toBe(byName(previous, 'Track 01.mp3'));
+            expect(byName(resynced, 'Track 03.mp3')).toBe(byName(previous, 'Track 03.mp3'));
+        });
+
+        it('rescans a newly appeared directory without touching its siblings', async () => {
+            const fixture = await createIncrementalFixture();
+            const previous = prepareResync(fixture);
+            const rootValues = vi.spyOn(fixture.root, 'values');
+            const disc1Values = vi.spyOn(fixture.disc1, 'values');
+            const newDisc = new FakeDirectoryHandle('Disc 3', [
+                new FakeFileHandle('New Song.mp3', { content: 'new-disc-song' }),
+            ], 'library-root:disc-3');
+            fixture.root.add(newDisc);
+            const newDiscValues = vi.spyOn(newDisc, 'values');
+
+            const resynced = (await resyncFolder('Music', {
+                changedPaths: ['Disc 3/New Song.mp3'],
+            }))!;
+
+            expect(rootValues).not.toHaveBeenCalled();
+            expect(disc1Values).not.toHaveBeenCalled();
+            expect(newDiscValues).toHaveBeenCalledTimes(1);
+            expect(byName(resynced, 'New Song.mp3')).toMatchObject({
+                filePath: 'Music/Disc 3/New Song.mp3',
+                folderName: 'Music/Disc 3',
+            });
+            expect(byName(resynced, 'Track 01.mp3')).toBe(byName(previous, 'Track 01.mp3'));
+        });
+
+        it('falls back to a full scan when a changed path no longer resolves', async () => {
+            const fixture = await createIncrementalFixture();
+            const previous = prepareResync(fixture);
+            const rootValues = vi.spyOn(fixture.root, 'values');
+            const warn = vi.spyOn(console, 'warn').mockImplementation(() => undefined);
+
+            const resynced = (await resyncFolder('Music', {
+                changedPaths: ['Disc 1/Missing.mp3'],
+            }))!;
+
+            expect(rootValues).toHaveBeenCalledTimes(1);
+            expect(warn).toHaveBeenCalledWith(
+                '[LocalMusic][Import] Incremental rescan could not be applied; falling back to a full scan:',
+                expect.any(Error),
+            );
+            expect(byName(resynced, 'Track 01.mp3')).toBe(byName(previous, 'Track 01.mp3'));
+            expect(byName(resynced, 'Track 02.mp3')).toBe(byName(previous, 'Track 02.mp3'));
+            expect(byName(resynced, 'Track 03.mp3')).toBe(byName(previous, 'Track 03.mp3'));
+            warn.mockRestore();
+        });
     });
 
     it('applies root .foliaignore rules to files, snapshots, and nested directories', async () => {

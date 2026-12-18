@@ -23,6 +23,9 @@ export type BravaisFrameState = {
     openWidth: number;
     /** 开口正在补间去的宽度（不补间时等于 openWidth）：开口张开途中给聚焦卡的相机让位按张开后的缝算。 */
     targetOpenWidth: number;
+    /** 交接回墙时张开前的预留开口宽（BravaisStage 在缝合上 / 翻牌 / 张开期间给）：裁剪范围提前按张开后的缝放宽，
+     *  磁贴与封面在翻牌前的静着阶段就挂好，张开补间途中不再重新裁剪。0 = 不预留。 */
+    reservedOpenWidth: number;
     contentWidth: number;
     hidden: boolean;
     /** 歌手海报：开口贴着视口边也不收窄（bravaisFrame 的 poster）。 */
@@ -59,6 +62,7 @@ export const useBravaisFrame = (refs: BravaisFrameRefs) => {
         anchorY: null,
         openWidth: 0,
         targetOpenWidth: 0,
+        reservedOpenWidth: 0,
         contentWidth: 0,
         hidden: false,
         poster: false,
@@ -68,15 +72,15 @@ export const useBravaisFrame = (refs: BravaisFrameRefs) => {
         tiltSettled: true,
         tiltLiftY: 0,
     });
-    /** 上一次写给轨道与缝的 transform（连同写给的节点）：只在变了时写（读回的 style.transform 会被浏览器规范化，不能拿来比）。 */
-    const writtenRef = useRef<{ trackNode: HTMLElement | null; track: string; seamNode: HTMLElement | null; seam: string; insetsNode: HTMLElement | null; insets: string }>({
-        trackNode: null, track: '', seamNode: null, seam: '', insetsNode: null, insets: '',
-    });
+    /** 上一次写给轨道与缝的 transform（连同写给的节点）：只在变了时写（读回的 style.transform 会被浏览器规范化，不能拿来比）。
+     *  左 / 右半墙的 transform、竖缝的 width、缝内容的 opacity 与海报变量同样缓存：缝张开补间里其中许多帧的值没变，
+     *  同一串样式反复写白让浏览器再解析一次（每帧写 width / opacity 更会平白多出一次样式重算）。 */
+    const writtenRef = useRef<WrittenFrame>(emptyWritten());
 
     // 这份缓存攥着三个真实 DOM 节点（轨道、缝、缝内容）。组件卸载时不清，节点就跟着这个 ref 活到下一次
     // 挂载都不会被回收——进播放页时 Home 整块 unmount，那面墙（1661 元素 / 2034 节点）于是每轮留一份。
     useEffect(() => () => {
-        writtenRef.current = { trackNode: null, track: '', seamNode: null, seam: '', insetsNode: null, insets: '' };
+        writtenRef.current = emptyWritten();
     }, []);
 
     const renderFrame = useCallback(() => {
@@ -95,14 +99,35 @@ export const useBravaisFrame = (refs: BravaisFrameRefs) => {
             liftY: state.tiltLiftY,
         });
         const { left, right, seam, seamTrack, seamContent, tab, hint } = refs;
-        if (left.current) left.current.style.transform = withTilt(formatWorldTransform(frame.left.x, frame.left.y, frame.scale), frame.tilt);
-        if (right.current) right.current.style.transform = withTilt(formatWorldTransform(frame.right.x, frame.right.y, frame.scale), frame.tilt);
+        const written = writtenRef.current;
+        const leftNode = left.current;
+        if (leftNode) {
+            const transform = withTilt(formatWorldTransform(frame.left.x, frame.left.y, frame.scale), frame.tilt);
+            if (written.leftNode !== leftNode || written.left !== transform) {
+                leftNode.style.transform = transform;
+                written.leftNode = leftNode;
+                written.left = transform;
+            }
+        }
+        const rightNode = right.current;
+        if (rightNode) {
+            const transform = withTilt(formatWorldTransform(frame.right.x, frame.right.y, frame.scale), frame.tilt);
+            if (written.rightNode !== rightNode || written.right !== transform) {
+                rightNode.style.transform = transform;
+                written.rightNode = rightNode;
+                written.right = transform;
+            }
+        }
         const seamElement = seam.current;
         if (seamElement) {
             // 另一个方向上的尺寸交还给样式表（竖的缝满高、横的满宽；样式按缝上的 data-bravais-seam-axis，见 BravaisSeam）。
             if (frame.seam.axis === 'y') {
                 seamElement.style.height = `${frame.seam.width}px`;
-                if (seamElement.style.width) seamElement.style.width = '';
+                if (seamElement.style.width) {
+                    seamElement.style.width = '';
+                    written.widthNode = null;
+                    written.width = '';
+                }
                 // 横条张开到排版高度（不在开合途中、没被视口边挤窄）时不裁内容，菜单可以伸出横条；菜单往视口宽的那边弹。
                 const settled = frame.seam.visible && frame.seam.width >= state.contentWidth - 0.5;
                 if (settled !== (seamElement.dataset.bravaisSeamSettled !== undefined)) {
@@ -114,12 +139,16 @@ export const useBravaisFrame = (refs: BravaisFrameRefs) => {
             } else {
                 if (seamElement.dataset.bravaisSeamSettled !== undefined) delete seamElement.dataset.bravaisSeamSettled;
                 if (seamElement.style.height) seamElement.style.height = '';
-                seamElement.style.width = `${frame.seam.width}px`;
+                const width = `${frame.seam.width}px`;
+                if (written.widthNode !== seamElement || written.width !== width) {
+                    seamElement.style.width = width;
+                    written.widthNode = seamElement;
+                    written.width = width;
+                }
             }
             // 缝与两半墙同一层：倾斜时一起转（轨道与缝的 transform-origin 都对准屏幕原点，见 bravais.css）。平移写在轨道上，
             // 旋转落定后写在缝上（seamTransforms）；只在变了时写，拖动中缝的那段不变就不重画。
             const transforms = seamTransforms(frame, { tiltSettled: state.tiltSettled, devicePixelRatio: window.devicePixelRatio });
-            const written = writtenRef.current;
             const track = seamTrack.current;
             if (track && (written.trackNode !== track || written.track !== transforms.track)) {
                 track.style.transform = transforms.track;
@@ -142,22 +171,32 @@ export const useBravaisFrame = (refs: BravaisFrameRefs) => {
         }
         const contentElement = seamContent.current;
         if (contentElement) {
-            contentElement.style.opacity = String(frame.contentOpacity);
+            const opacity = String(frame.contentOpacity);
+            if (written.contentNode !== contentElement || written.opacity !== opacity) {
+                contentElement.style.opacity = opacity;
+                written.contentNode = contentElement;
+                written.opacity = opacity;
+            }
             // 海报跟着倾斜时四个角会转出屏幕：内容缩进安全区（posterSafeArea，按落定的海报宽度算，拖动时不变）。
             const safe = state.poster
                 ? posterSafeArea({ width: state.targetOpenWidth, height: state.view.height, deg: frame.tilt.deg })
                 : { scale: 1, offsetY: 0 };
-            contentElement.style.setProperty('--bravais-poster-safe-scale', safe.scale.toFixed(4));
-            contentElement.style.setProperty('--bravais-poster-safe-y', `${safe.offsetY.toFixed(1)}px`);
             // 海报倾斜时内容左右各让出的宽度（不缩放、不裁字，让的是排版宽度；数值见 posterTiltInset）。
-            contentElement.style.setProperty('--bravais-poster-clear-x', `${posterTiltInset({ height: state.view.height, deg: frame.tilt.deg })}px`);
+            const clearX = `${posterTiltInset({ height: state.view.height, deg: frame.tilt.deg })}px`;
+            const posterKey = `${safe.scale.toFixed(4)} ${safe.offsetY.toFixed(1)} ${clearX}`;
+            if (written.posterNode !== contentElement || written.poster !== posterKey) {
+                contentElement.style.setProperty('--bravais-poster-safe-scale', safe.scale.toFixed(4));
+                contentElement.style.setProperty('--bravais-poster-safe-y', `${safe.offsetY.toFixed(1)}px`);
+                contentElement.style.setProperty('--bravais-poster-clear-x', clearX);
+                written.posterNode = contentElement;
+                written.poster = posterKey;
+            }
             // 倾斜的信息条 / 书脊 / 首页窄缝：内容上下缩进（按这套内容的排版宽度与此刻的角度算，取整到像素；拖动时不变，
             // 只在变了时写——倾斜补间中每变一个像素写一次）。
             const insets = state.seamFollowsTilt && frame.seam.axis === 'x'
                 ? seamTiltInsets({ width: state.contentWidth, height: state.view.height, deg: frame.tilt.deg })
                 : { top: 0, bottom: 0 };
             const insetsKey = `${Math.round(insets.top)}px ${Math.round(insets.bottom)}px`;
-            const written = writtenRef.current;
             if (written.insetsNode !== contentElement || written.insets !== insetsKey) {
                 contentElement.style.setProperty('--bravais-seam-tilt-top', `${Math.round(insets.top)}px`);
                 contentElement.style.setProperty('--bravais-seam-tilt-bottom', `${Math.round(insets.bottom)}px`);
@@ -189,3 +228,28 @@ export const useBravaisFrame = (refs: BravaisFrameRefs) => {
 
     return { stateRef, renderFrame };
 };
+
+type WrittenFrame = {
+    trackNode: HTMLElement | null;
+    track: string;
+    seamNode: HTMLElement | null;
+    seam: string;
+    insetsNode: HTMLElement | null;
+    insets: string;
+    leftNode: HTMLElement | null;
+    left: string;
+    rightNode: HTMLElement | null;
+    right: string;
+    widthNode: HTMLElement | null;
+    width: string;
+    contentNode: HTMLElement | null;
+    opacity: string;
+    posterNode: HTMLElement | null;
+    poster: string;
+};
+
+const emptyWritten = (): WrittenFrame => ({
+    trackNode: null, track: '', seamNode: null, seam: '', insetsNode: null, insets: '',
+    leftNode: null, left: '', rightNode: null, right: '', widthNode: null, width: '',
+    contentNode: null, opacity: '', posterNode: null, poster: '',
+});

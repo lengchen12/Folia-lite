@@ -7,6 +7,13 @@
 /* 回来时、开翻之前：磁贴全部藏着（开翻那一刻换成 WAAPI 的 fill backwards，侧立等到自己的时刻再翻进来）。 */
 .bravais-root[data-wall-handoff-hold] .bravais-tile-face { visibility: hidden; }
 
+/* 交接全程（含回来时缝张开的 opening）磁贴面不做阴影与滤镜：张开那一刻把整面可见磁贴的 box-shadow / filter 一起恢复，
+   会把它们全部重新栅格化，正好压在最要顺的展开动画上；等交接结束（data-wall-handoff 撤掉）再由 tile-face 自己的 600ms 过渡长回来。 */
+.bravais-root[data-wall-handoff] .bravais-tile-face {
+    box-shadow: none !important;
+    filter: none !important;
+}
+
 /* 两面墙叠着时颗粒与暗角只留上面那层（Lattice）的一份，免得边缘压暗两遍。瞬间切换：两份是同一套设置，看不出接缝。 */
 .bravais-root[data-wall-handoff-overlays='off']::before,
 .bravais-root[data-wall-handoff-overlays='off']::after { opacity: 0; }

@@ -222,6 +222,11 @@ const BravaisStage: React.FC<LibrarySuiteStageProps> = ({
     const seamTarget = handoff.seamClosed
         ? { width: 0, variant: resolvedSeamTarget.variant, axis: seamAxis }
         : { ...resolvedSeamTarget, axis: seamAxis };
+    // 交接回来（翻牌）时缝合着上：翻牌与静着等的那段时间先把张开后的裁剪范围预留出来（磁贴与封面在缝张开前挂好、解码完），
+    // 张开补间途中就不再重新裁剪、不在展开动画里挂新磁贴。fade 模式没有合上的缝，开口补间一开始目标宽就是张开后的宽度。
+    const seamReserveWidth = handoff.role === 'in' && (handoff.seamClosed || handoff.phase === 'opening')
+        ? resolvedSeamTarget.width
+        : 0;
     const openWidthFor = useCallback((target: BravaisLayer) => (
         resolveSeamTarget(seamInputFor(target)).width
     ), [seamInputFor]);
@@ -271,6 +276,7 @@ const BravaisStage: React.FC<LibrarySuiteStageProps> = ({
         tweenCamera: camera.tweenTo,
         checkCull: camera.checkCull,
         tiltFor,
+        reserveWidth: seamReserveWidth,
     });
     const { bottomPx, getBottomInset } = useBravaisPlayerSafeArea();
     // 整层（两半墙与缝）一起倾斜，倾斜着照样拖动、滚动（useBravaisTilt）。转多少按缝里要画的内容定（bravaisTilt：歌手 / 专辑

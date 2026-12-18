@@ -4,10 +4,8 @@ import { ChevronLeft, ChevronRight, Image as ImageIcon, Ruler } from 'lucide-rea
 import {
     METADATA_ISSUE_FILTERS,
     METADATA_GROUP_PAGE_SIZE,
-    METADATA_PAGE_SIZE,
     clampMetadataPage,
     fileSizeLabel,
-    isGroupedIssueFilter,
     metadataIssueCounts,
     metadataPageCount,
     metadataPageRows,
@@ -31,8 +29,9 @@ import { Bar, Btn, Hint, Select } from './ui';
 // 分页和总览完全一致（METADATA_PAGE_SIZE 行一页、页码夹回有效范围、换筛选回第一页）：
 // 两个分区说的是同一批歌，翻页的手感不该有两套。
 //
-// 关系型问题（同一专辑的封面不一致 / 歌手名多种写法 / 疑似重复）按「一组相关的歌」展示，
-// 按组翻页（METADATA_GROUP_PAGE_SIZE 组一页）；其余问题是单首歌自己的毛病，逐首列出。
+// 所有问题都按组展示、按组翻页（METADATA_GROUP_PAGE_SIZE 组一页）：
+// 关系型问题（同一专辑的封面不一致 / 歌手名多种写法 / 疑似重复）按关系成组，
+// 其余问题统一按专辑成组。
 type IssuesSectionProps = {
     rows: MetadataRow[];
     loading: boolean;
@@ -65,28 +64,29 @@ const IssuesSection: React.FC<IssuesSectionProps> = ({ rows, loading, measuring,
         if (group.kind === 'artist-variant') {
             return t('metadataWorkspace.groupMetaArtistVariant', { n: group.rows.length, c: group.distinctCount ?? 0 });
         }
+        if (group.kind === 'album') {
+            return t('metadataWorkspace.groupMetaAlbum', { n: group.rows.length });
+        }
         return t('metadataWorkspace.groupMetaDuplicate', { n: group.rows.length });
     };
-    const grouped = isGroupedIssueFilter(filter);
     const visible = useMemo(() => selectIssueRows(rows, filter, 'issues'), [rows, filter]);
-    const groups = useMemo(() => (grouped ? selectIssueGroups(rows, filter, 'issues') : []), [rows, filter, grouped]);
+    const groups = useMemo(() => selectIssueGroups(rows, filter, 'issues'), [rows, filter]);
 
-    const pageSize = grouped ? METADATA_GROUP_PAGE_SIZE : METADATA_PAGE_SIZE;
-    const itemCount = grouped ? groups.length : visible.length;
+    const pageSize = METADATA_GROUP_PAGE_SIZE;
+    const itemCount = groups.length;
     const pageCount = metadataPageCount(itemCount, pageSize);
     const safePage = clampMetadataPage(page, itemCount, pageSize);
-    const pageRows = useMemo(() => (grouped ? [] : metadataPageRows(visible, safePage, pageSize)), [grouped, visible, safePage, pageSize]);
-    const pageGroups = useMemo(() => (grouped ? metadataPageRows(groups, safePage, pageSize) : []), [grouped, groups, safePage, pageSize]);
+    const pageGroups = useMemo(() => metadataPageRows(groups, safePage, pageSize), [groups, safePage, pageSize]);
 
     // 换筛选就回第一页；行数/组数变少时把页码夹回有效范围。
     useEffect(() => { setPage(1); }, [filter]);
     useEffect(() => { setPage(current => clampMetadataPage(current, itemCount, pageSize)); }, [itemCount, pageSize]);
 
-    const renderRow = (row: MetadataRow, stretch: boolean) => (
+    const renderRow = (row: MetadataRow) => (
         <div
             key={row.songId}
             data-metadata-issue-row={row.songId}
-            className={`flex min-h-[46px] items-center gap-3 rounded-lg px-2 hover:bg-[var(--st-fill1)] ${stretch ? 'flex-1' : 'shrink-0'}`}
+            className="flex min-h-[46px] shrink-0 items-center gap-3 rounded-lg px-2 hover:bg-[var(--st-fill1)]"
         >
             <span className="flex h-[38px] w-[38px] shrink-0 items-center justify-center overflow-hidden rounded-md bg-[var(--st-fill2)]">
                 {row.coverUrl ? (
@@ -163,16 +163,16 @@ const IssuesSection: React.FC<IssuesSectionProps> = ({ rows, loading, measuring,
             </Bar>
 
             <div
-                className={`flex min-h-0 flex-1 flex-col pr-1 ${grouped ? 'gap-2 overflow-y-auto' : ''}`}
+                className="flex min-h-0 flex-1 flex-col gap-2 overflow-y-auto pr-1"
                 data-metadata-issue-rows={visible.length}
-                data-metadata-issue-grouped={grouped ? 'true' : 'false'}
-                data-metadata-issue-groups={grouped ? groups.length : 0}
+                data-metadata-issue-grouped="true"
+                data-metadata-issue-groups={groups.length}
             >
                 {itemCount === 0 ? (
                     <div className="flex h-full items-center justify-center">
                         <Hint>{loading ? t('metadataWorkspace.loading') : t('metadataWorkspace.issuesEmpty')}</Hint>
                     </div>
-                ) : grouped ? (
+                ) : (
                     pageGroups.map(group => (
                         <div
                             key={group.id}
@@ -182,19 +182,15 @@ const IssuesSection: React.FC<IssuesSectionProps> = ({ rows, loading, measuring,
                         >
                             <div className="flex items-baseline gap-2 px-2 pb-0.5 pt-1">
                                 <span className="min-w-0 flex-1 truncate text-[12px] font-medium leading-4 text-[color:var(--st-t1)]" title={group.title}>
-                                    {group.title}
+                                    {group.title || t('metadataWorkspace.noAlbum')}
                                 </span>
                                 <span className="shrink-0 text-[11px] leading-4 text-[color:var(--st-t3)]">{groupMeta(group)}</span>
                             </div>
                             <div className="flex flex-col gap-0.5">
-                                {group.rows.map(row => renderRow(row, false))}
+                                {group.rows.map(row => renderRow(row))}
                             </div>
                         </div>
                     ))
-                ) : (
-                    <div className="flex min-h-0 flex-1 flex-col gap-1">
-                        {pageRows.map(row => renderRow(row, true))}
-                    </div>
                 )}
             </div>
 
@@ -219,9 +215,7 @@ const IssuesSection: React.FC<IssuesSectionProps> = ({ rows, loading, measuring,
                     <ChevronRight size={13} />
                 </Btn>
                 <span className="ml-auto text-[11px] text-[color:var(--st-t3)]">
-                    {grouped
-                        ? t('metadataWorkspace.groupPageSize', { n: METADATA_GROUP_PAGE_SIZE })
-                        : t('metadataWorkspace.pageSize', { n: METADATA_PAGE_SIZE })}
+                    {t('metadataWorkspace.groupPageSize', { n: METADATA_GROUP_PAGE_SIZE })}
                 </span>
             </div>
         </div>

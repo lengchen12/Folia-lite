@@ -35,7 +35,12 @@ export const seamPointOf = (state: { anchorX: number | null; anchorY?: number | 
     y: state.anchorY ?? state.center.y,
 });
 
-/** 可见范围（getViewWorldBounds）按缝放宽的那一项：竖的缝放宽左右，横的缝放宽上下。 */
-export const seamBoundsOf = (state: { anchorY?: number | null; openWidth: number }) => (
-    state.anchorY !== undefined && state.anchorY !== null ? { seamHeight: state.openWidth } : { seamWidth: state.openWidth }
-);
+/**
+ * 可见范围（getViewWorldBounds）按缝放宽的那一项：竖的缝放宽左右，横的缝放宽上下。
+ * 宽取此刻的开口、开口补间要去到的宽度与交接张开前预留的宽度（reservedOpenWidth）里最大的那个：
+ * 开口只往宽里长时裁剪范围一次扩到位，途中不再重裁剪（磁贴在需要之前就挂好、封面提前解码；交接时在静着的阶段做完）。
+ */
+export const seamBoundsOf = (state: { anchorY?: number | null; openWidth: number; targetOpenWidth?: number; reservedOpenWidth?: number }) => {
+    const width = Math.max(state.openWidth, state.targetOpenWidth ?? 0, state.reservedOpenWidth ?? 0);
+    return state.anchorY !== undefined && state.anchorY !== null ? { seamHeight: width } : { seamWidth: width };
+};

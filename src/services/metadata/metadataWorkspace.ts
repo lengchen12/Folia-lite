@@ -99,20 +99,18 @@ export const METADATA_ISSUE_FILTERS: readonly MetadataIssueFilter[] = [
 ];
 
 /**
- * 能按「相关的一组歌」来看的问题：这几类是同一首歌的多个版本、或同一专辑/歌手的几首歌互相矛盾，
- * 天然应该放成一组；其余问题都是「一首歌自己的毛病」，逐首列出来就够了。
+ * 关系型分组：这几类是同一首歌的多个版本、或同一专辑/歌手的几首歌互相矛盾，按关系成组。
+ * 其余问题不按关系聚合，统一按专辑分组（`album`）。
  */
 export type MetadataGroupedIssueKind = 'album-cover-mismatch' | 'artist-variant' | 'duplicate';
+
+export type MetadataGroupKind = MetadataGroupedIssueKind | 'album';
 
 export const METADATA_GROUPED_ISSUE_KINDS: readonly MetadataGroupedIssueKind[] = [
     'album-cover-mismatch',
     'artist-variant',
     'duplicate',
 ];
-
-export const isGroupedIssueFilter = (filter: MetadataIssueFilter): filter is MetadataGroupedIssueKind => (
-    (METADATA_GROUPED_ISSUE_KINDS as readonly string[]).includes(filter)
-);
 
 /** 「关键元数据缺失」包含的四项：用户点名要看的那几样。 */
 const KEY_METADATA_ISSUES: readonly MetadataIssueKind[] = ['no-title', 'no-artist', 'no-album', 'no-year'];
@@ -446,6 +444,31 @@ const normalizeForMatch = (text: string): string => (
     text.normalize('NFKC').toLowerCase().replace(/[^\p{Letter}\p{Number}]+/gu, '')
 );
 
+const CJK_CHAR_PATTERN = /[\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}\p{Script=Hangul}]/u;
+const LATIN_CHAR_PATTERN = /\p{Script=Latin}/u;
+
+/**
+ * 问题分组的组名排序：特殊符号最先，其次英文 A-Z，再其次中文按拼音 a-z。
+ * 没名字（例如无专辑）放最后；同档里忽略大小写与重音，数字按数值比较。
+ */
+export const compareIssueGroupTitle = (a: string, b: string): number => {
+    const bucketOf = (text: string): number => {
+        const first = Array.from(text.trim())[0];
+        if (!first) return 3;
+        if (CJK_CHAR_PATTERN.test(first)) return 2;
+        if (LATIN_CHAR_PATTERN.test(first)) return 1;
+        return 0;
+    };
+    const aBucket = bucketOf(a);
+    const bBucket = bucketOf(b);
+    if (aBucket !== bBucket) return aBucket - bBucket;
+    if (aBucket === 3) return 0;
+    const locale = aBucket === 2 ? 'zh-CN' : 'en';
+    return a.localeCompare(b, locale, { sensitivity: 'base', numeric: true })
+        || a.localeCompare(b, locale, { numeric: true })
+        || (a < b ? -1 : a > b ? 1 : 0);
+};
+
 const duplicateKeyOf = (row: MetadataRow): string => (
     `${normalizeForMatch(row.title)}\u0000${normalizeForMatch(row.artistDisplay)}`
 );
@@ -636,7 +659,7 @@ const artistVariantClustersOf = (rows: MetadataRow[]): ArtistVariantCluster[] =>
     const result: ArtistVariantCluster[] = [];
     for (const cluster of clusters.values()) {
         if (cluster.size < 2) continue;
-        const names = [...cluster].sort((a, b) => a.localeCompare(b));
+        const names = [...cluster].sort(compareIssueGroupTitle);
         result.push({ key: names.map(normalizeArtistName).filter(Boolean).sort().join('\u0000'), names });
     }
     return result;
@@ -746,12 +769,12 @@ export const selectIssueRows = (
     sort: MetadataSortId,
 ): MetadataRow[] => rows.filter(row => matchesIssueFilter(row, filter)).sort(compareRows(sort));
 
-/** 一组相关的歌（同一专辑的封面不一致 / 同一歌手的多种写法 / 疑似重复）。 */
+/** 一组相关的歌（同一专辑的封面不一致 / 同一歌手的多种写法 / 疑似重复），或按专辑聚合的一组歌。 */
 export type MetadataIssueGroup = {
     /** 同一批行里稳定、跨筛选唯一，用来当 React key 与翻页判断。 */
     id: string;
-    kind: MetadataGroupedIssueKind;
-    /** 组名：专辑 · 歌手 / 歌手的几种写法 / 歌名 · 歌手。 */
+    kind: MetadataGroupKind;
+    /** 组名：专辑 · 歌手 / 歌手的几种写法 / 歌名 · 歌手 / 专辑名（空 = 没有专辑）。 */
     title: string;
     /** 组里有几种不同取值（封面的张数 / 写法的个数）；「疑似重复」没有这个概念，为 null。 */
     distinctCount: number | null;
@@ -778,14 +801,15 @@ const mostCommonText = (values: Array<string | null | undefined>): string => {
 
 /**
  * 筛查页的分组视图：把「互相关联的几首歌」放成一组。
- *   album-cover-mismatch：同一专辑+歌手集合里封面不一致的歌（同组最多封面的优先排前面）；
+ *   album-cover-mismatch：同一专辑+歌手集合里封面不一致的歌，组按专辑名升序；
  *   artist-variant：同一歌手的多种写法，名字互为变体的那几首歌；
- *   duplicate：疑似重复的两首或多首。
- * 组内按同一套排序；组之间按歌多的在前、组名其次。其它筛选没有分组概念，继续用 `selectIssueRows`。
+ *   duplicate：疑似重复的两首或多首，组按歌名升序；
+ *   其余筛选：统一按专辑聚合，组按专辑名升序（无专辑的组放最后）。
+ * 组内按同一套排序；组之间按组名升序、id 其次。
  */
 export const selectIssueGroups = (
     rows: MetadataRow[],
-    filter: MetadataGroupedIssueKind,
+    filter: MetadataIssueFilter,
     sort: MetadataSortId = 'issues',
 ): MetadataIssueGroup[] => {
     const compare = compareRows(sort);
@@ -817,7 +841,7 @@ export const selectIssueGroups = (
                 rows: sorted,
             });
         }
-    } else {
+    } else if (filter === 'artist-variant') {
         for (const cluster of artistVariantClustersOf(matched)) {
             const names = new Set(cluster.names);
             const sorted = matched.filter(row => row.artists.some(name => names.has(name))).sort(compare);
@@ -829,10 +853,26 @@ export const selectIssueGroups = (
                 rows: sorted,
             });
         }
+    } else {
+        const buckets = new Map<string, MetadataRow[]>();
+        for (const row of matched) {
+            const key = normalizeForMatch(row.album ?? '');
+            const bucket = buckets.get(key);
+            if (bucket) bucket.push(row);
+            else buckets.set(key, [row]);
+        }
+        for (const [key, bucketRows] of buckets) {
+            groups.push({
+                id: `album:${key}`,
+                kind: 'album',
+                title: mostCommonText(bucketRows.map(row => row.album)),
+                distinctCount: null,
+                rows: [...bucketRows].sort(compare),
+            });
+        }
     }
     return groups.sort((a, b) => (
-        b.rows.length - a.rows.length
-        || compareText(a.title, b.title)
+        compareIssueGroupTitle(a.title, b.title)
         || compareText(a.id, b.id)
     ));
 };

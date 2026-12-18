@@ -91,3 +91,68 @@ export const summarizeLocalLibraryChanges = (
     }
     return summary;
 }, { relevantCount: 0, errored: false });
+
+export interface LocalLibraryChangePathSummary {
+    /** How many records ask for a rescan. */
+    relevantCount: number;
+    /** Changed paths relative to the watched root that can be patched without rescanning the root. */
+    changedPaths: string[];
+    /** Something relevant happened that a targeted patch cannot trust: rescan the whole root. */
+    needsFullScan: boolean;
+}
+
+/**
+ * Turns the observer's records into either a list of changed paths for a targeted rescan, or a
+ * marker that the whole root has to be reconciled.
+ *
+ * Only "appeared" and "modified" can be patched in place: deleting or moving something has to be
+ * reconciled against the whole tree, or a file that is only temporarily unreadable would look
+ * removed. `.foliaignore` changes flip ignore rules for a whole subtree, so they also need a full
+ * scan. Records the observer could not describe (`unknown`, no components, odd paths) always fall
+ * back to the full scan; dropping them would silently lose a real change.
+ */
+export const collectLocalLibraryChangePaths = (
+    records: readonly LocalLibraryChangeRecordLike[],
+): LocalLibraryChangePathSummary => {
+    const changedPaths = new Set<string>();
+    let relevantCount = 0;
+    let needsFullScan = false;
+
+    for (const record of records) {
+        if (!isRelevantLocalLibraryChange(record)) continue;
+        relevantCount += 1;
+        if (needsFullScan) continue;
+
+        if (record.type !== 'appeared' && record.type !== 'modified') {
+            needsFullScan = true;
+            continue;
+        }
+
+        const components = record.relativePathComponents;
+        if (!components || components.length === 0) {
+            needsFullScan = true;
+            continue;
+        }
+
+        const invalidComponent = components.some(component => (
+            !component
+            || component === '.'
+            || component === '..'
+            || component.includes('/')
+            || component.includes('\\')
+        ));
+        if (invalidComponent) {
+            needsFullScan = true;
+            continue;
+        }
+
+        if (components[components.length - 1] === '.foliaignore') {
+            needsFullScan = true;
+            continue;
+        }
+
+        changedPaths.add(components.join('/'));
+    }
+
+    return { relevantCount, changedPaths: [...changedPaths], needsFullScan };
+};

@@ -4,6 +4,7 @@ import { resyncFolder } from '@/services/localMusicService';
 import {
     getLocalLibraryAutoScanState,
     refreshLocalLibraryAutoScanRoots,
+    rescanLocalLibraryRoots,
     startLocalLibraryAutoScan,
     stopLocalLibraryAutoScan,
 } from '@/services/localLibraryAutoScan';
@@ -45,9 +46,12 @@ class FakeFileSystemObserver {
 }
 
 const rootHandle = (name: string) => ({ name, queryPermission: () => Promise.resolve('granted' as PermissionState) });
-const changeUnder = (name: string) => {
+const recordsUnder = (name: string, records: LocalLibraryChangeRecordLike[]) => {
     const observer = observers.find(item => (item.handle as { name: string }).name === name);
-    observer?.callback([{ type: 'appeared', relativePathComponents: ['New Song.mp3'] } as LocalLibraryChangeRecordLike]);
+    observer?.callback(records);
+};
+const changeUnder = (name: string) => {
+    recordsUnder(name, [{ type: 'appeared', relativePathComponents: ['New Song.mp3'] } as LocalLibraryChangeRecordLike]);
 };
 
 describe('local library auto scan', () => {
@@ -84,13 +88,54 @@ describe('local library auto scan', () => {
         changeUnder('Music');
         await vi.advanceTimersByTimeAsync(2000);
 
-        expect(resyncFolder).toHaveBeenCalledWith('Music', { announceUnavailable: false });
+        expect(resyncFolder).toHaveBeenCalledWith('Music', { announceUnavailable: false, changedPaths: ['New Song.mp3'] });
         expect(getLocalLibraryAutoScanState()).toMatchObject({ lastError: 'Local folder "Music" is unreadable', lastScanRootFolderName: 'Music', scanning: false });
 
         changeUnder('Other');
         await vi.advanceTimersByTimeAsync(2000);
 
-        expect(resyncFolder).toHaveBeenCalledWith('Other', { announceUnavailable: false });
+        expect(resyncFolder).toHaveBeenCalledWith('Other', { announceUnavailable: false, changedPaths: ['New Song.mp3'] });
         expect(getLocalLibraryAutoScanState()).toMatchObject({ lastError: null, lastScanRootFolderName: 'Other' });
+    });
+
+    it('batches changed paths so one edit rescans only that path', async () => {
+        vi.mocked(resyncFolder).mockResolvedValue([]);
+
+        recordsUnder('Music', [
+            { type: 'appeared', relativePathComponents: ['Disc 1', 'New Track.mp3'] },
+            { type: 'modified', relativePathComponents: ['Disc 1', 'Track 01.mp3'] },
+            { type: 'modified', relativePathComponents: ['Disc 1', 'Track 01.mp3'] },
+            { type: 'modified', relativePathComponents: ['Disc 1', 'notes.txt'] },
+        ]);
+        await vi.advanceTimersByTimeAsync(1600);
+
+        expect(resyncFolder).toHaveBeenCalledTimes(1);
+        expect(resyncFolder).toHaveBeenCalledWith('Music', {
+            announceUnavailable: false,
+            changedPaths: ['Disc 1/New Track.mp3', 'Disc 1/Track 01.mp3'],
+        });
+    });
+
+    it('falls back to a full rescan when something disappeared', async () => {
+        vi.mocked(resyncFolder).mockResolvedValue([]);
+
+        recordsUnder('Music', [
+            { type: 'modified', relativePathComponents: ['Disc 1', 'Track 01.mp3'] },
+            { type: 'disappeared', relativePathComponents: ['Disc 1', 'Gone.mp3'] },
+        ]);
+        await vi.advanceTimersByTimeAsync(1600);
+
+        expect(resyncFolder).toHaveBeenCalledTimes(1);
+        expect(resyncFolder).toHaveBeenCalledWith('Music', { announceUnavailable: false });
+    });
+
+    it('keeps manual and startup rescans full', async () => {
+        vi.mocked(resyncFolder).mockResolvedValue([]);
+
+        rescanLocalLibraryRoots();
+        await vi.advanceTimersByTimeAsync(1);
+
+        expect(resyncFolder).toHaveBeenCalledWith('Music', { announceUnavailable: false });
+        expect(resyncFolder).toHaveBeenCalledWith('Other', { announceUnavailable: false });
     });
 });

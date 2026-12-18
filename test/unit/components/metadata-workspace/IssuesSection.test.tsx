@@ -105,17 +105,38 @@ afterEach(async () => {
 });
 
 describe('IssuesSection 分组视图', () => {
-    it('全部问题与单曲问题是逐首列表，不分组', async () => {
+    it('全部问题与单曲问题也按专辑分组', async () => {
         const rows = annotateAlbumCoverMismatch([
             row({ songId: 'a', album: 'Abbey Road', coverAssetId: 'cover-1', issues: ['no-cover'] }),
             row({ songId: 'b', album: 'Abbey Road', coverAssetId: 'cover-2' }),
         ]);
         await renderSection(rows);
-        expect(container!.querySelector('[data-metadata-issue-grouped="false"]')).not.toBeNull();
-        expect(groupIds()).toEqual([]);
+        expect(container!.querySelector('[data-metadata-issue-grouped="true"]')).not.toBeNull();
+        expect(groupIds()).toEqual(['album']);
+        expect(container!.textContent).toContain('Abbey Road');
+        expect(container!.textContent).toContain('metadataWorkspace.groupMetaAlbum');
         await pickFilter('no-cover');
-        expect(container!.querySelector('[data-metadata-issue-grouped="false"]')).not.toBeNull();
+        expect(container!.querySelector('[data-metadata-issue-grouped="true"]')).not.toBeNull();
+        expect(groupIds()).toEqual(['album']);
         expect(container!.querySelectorAll('[data-metadata-issue-row]').length).toBe(1);
+    });
+
+    it('其余问题统一按专辑分组，专辑名升序，无专辑排最后', async () => {
+        const rows = [
+            row({ songId: 'z', album: 'Zeta', issues: ['fake-lossless'] }),
+            row({ songId: 'a', album: 'Alpha', issues: ['fake-lossless'] }),
+            row({ songId: 'm', album: null, issues: ['fake-lossless'] }),
+        ];
+        await renderSection(rows);
+        await pickFilter('fake-lossless');
+        expect(groupIds()).toEqual(['album', 'album', 'album']);
+        const groups = Array.from(container!.querySelectorAll('[data-metadata-issue-group]'));
+        expect(groups.map(group => (group.querySelector('span')?.textContent ?? '').trim())).toEqual([
+            'Alpha',
+            'Zeta',
+            'metadataWorkspace.noAlbum',
+        ]);
+        expect(container!.textContent).toContain('metadataWorkspace.groupMetaAlbum');
     });
 
     it('同一专辑的封面不一致按专辑分组，并显示歌数与封面数', async () => {

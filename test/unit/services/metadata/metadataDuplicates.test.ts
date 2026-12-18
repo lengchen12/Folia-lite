@@ -6,9 +6,9 @@ import {
     annotateArtistVariants,
     annotateDuplicates,
     clampMetadataPage,
+    compareIssueGroupTitle,
     fileSizeLabel,
     formatOf,
-    isGroupedIssueFilter,
     metadataPageCount,
     metadataPageRows,
     selectIssueGroups,
@@ -185,14 +185,12 @@ describe('annotateAlbumCoverMismatch', () => {
     });
 });
 
-describe('isGroupedIssueFilter', () => {
-    it('只有关系型的三个问题分组，其余仍是逐首列出', () => {
-        expect(isGroupedIssueFilter('album-cover-mismatch')).toBe(true);
-        expect(isGroupedIssueFilter('artist-variant')).toBe(true);
-        expect(isGroupedIssueFilter('duplicate')).toBe(true);
-        expect(isGroupedIssueFilter('no-cover')).toBe(false);
-        expect(isGroupedIssueFilter('key-missing')).toBe(false);
-        expect(isGroupedIssueFilter('all')).toBe(false);
+describe('compareIssueGroupTitle', () => {
+    it('特殊符号最先，随后英文 A-Z，再中文按拼音 a-z；无名字放最后', () => {
+        const names = ['周杰伦', 'Zebra', '《专辑》', '陈奕迅', 'Abbey Road', '', 'Adele'];
+        expect([...names].sort(compareIssueGroupTitle)).toEqual([
+            '《专辑》', 'Abbey Road', 'Adele', 'Zebra', '陈奕迅', '周杰伦', '',
+        ]);
     });
 });
 
@@ -213,8 +211,27 @@ describe('selectIssueGroups', () => {
         expect(ars.distinctCount).toBe(2);
         expect(other.rows.map(item => item.songId).sort()).toEqual(['x', 'y']);
         expect(other.title).toBe('Other Album · Someone');
-        // 组之间歌多的在前。
-        expect(groups[0].rows.length).toBeGreaterThanOrEqual(groups[1].rows.length);
+        // 组之间按专辑名升序，不再按歌数排。
+        expect(groups.map(group => group.title)).toEqual([
+            'Abbey Road · The Beatles',
+            'Other Album · Someone',
+        ]);
+    });
+
+    it('同一专辑的封面不一致：组按专辑名升序（特殊符号→英文→中文拼音）', () => {
+        const albums = ['周杰伦', 'Zebra', '《专辑》', '陈奕迅', 'Abbey Road'];
+        const rows = annotateAlbumCoverMismatch(albums.flatMap((album, index) => [
+            row({ songId: `a-${index}`, album, artists: ['A'], artistDisplay: 'A', coverAssetId: `cover-${index}-1` }),
+            row({ songId: `b-${index}`, album, artists: ['A'], artistDisplay: 'A', coverAssetId: `cover-${index}-2` }),
+        ]));
+        const groups = selectIssueGroups(rows, 'album-cover-mismatch');
+        expect(groups.map(group => group.title)).toEqual([
+            '《专辑》 · A',
+            'Abbey Road · A',
+            'Zebra · A',
+            '陈奕迅 · A',
+            '周杰伦 · A',
+        ]);
     });
 
     it('歌手名多种写法：互为变体的几首歌合成一组，不同歌手各自成组或不成组', () => {
@@ -239,6 +256,19 @@ describe('selectIssueGroups', () => {
         expect(groups.some(group => group.rows.some(item => item.songId === 'z'))).toBe(false);
     });
 
+    it('歌手名多种写法：组按歌手名升序，不按歌数排', () => {
+        const rows = annotateArtistVariants([
+            row({ songId: 'z1', artists: ['Zara'], artistDisplay: 'Zara' }),
+            row({ songId: 'z2', artists: ['zara'], artistDisplay: 'zara' }),
+            row({ songId: 'z3', artists: ['ZARA'], artistDisplay: 'ZARA' }),
+            row({ songId: 'a1', artists: ['Adele'], artistDisplay: 'Adele' }),
+            row({ songId: 'a2', artists: ['adele'], artistDisplay: 'adele' }),
+        ]);
+        const groups = selectIssueGroups(rows, 'artist-variant');
+        expect(groups.map(group => group.rows.some(item => item.songId === 'a1') ? 'Adele' : 'Zara'))
+            .toEqual(['Adele', 'Zara']);
+    });
+
     it('疑似重复：同一簇合成一组，时长差太远的不并组', () => {
         const rows = annotateDuplicates([
             row({ songId: 'a', title: 'Faded', artistDisplay: 'Alan Walker', durationMs: 200000 }),
@@ -251,6 +281,33 @@ describe('selectIssueGroups', () => {
         expect(groups[0].rows.map(item => item.songId).sort()).toEqual(['a', 'b']);
         expect(groups[0].title).toContain('Faded');
         expect(groups[0].distinctCount).toBeNull();
+    });
+
+    it('疑似重复：组按歌名升序，不按歌数排', () => {
+        const rows = annotateDuplicates([
+            row({ songId: 'z1', title: 'Zebra', artistDisplay: 'A', durationMs: 200000 }),
+            row({ songId: 'z2', title: 'Zebra', artistDisplay: 'A', durationMs: 200500 }),
+            row({ songId: 'z3', title: 'Zebra', artistDisplay: 'A', durationMs: 201000 }),
+            row({ songId: 'a1', title: 'Abbey Road', artistDisplay: 'A', durationMs: 200000 }),
+            row({ songId: 'a2', title: 'abbey road!', artistDisplay: 'A', durationMs: 200500 }),
+        ]);
+        const groups = selectIssueGroups(rows, 'duplicate');
+        expect(groups.map(group => group.title.split(' · ')[0])).toEqual(['Abbey Road', 'Zebra']);
+    });
+
+    it('其余问题统一按专辑分组，组按专辑名升序，无专辑最后', () => {
+        const rows = [
+            row({ songId: 'z', album: 'Zeta', issues: ['fake-lossless'] }),
+            row({ songId: 'a', album: 'Alpha', issues: ['fake-lossless'] }),
+            row({ songId: 'm', album: null, issues: ['fake-lossless'] }),
+            row({ songId: 'a2', album: 'alpha!', issues: ['fake-lossless'] }),
+        ];
+        const groups = selectIssueGroups(rows, 'fake-lossless');
+        expect(groups.map(group => group.kind)).toEqual(['album', 'album', 'album']);
+        expect(groups.map(group => group.title)).toEqual(['Alpha', 'Zeta', '']);
+        expect(groups[0].rows.map(item => item.songId).sort()).toEqual(['a', 'a2']);
+        expect(groups[0].distinctCount).toBeNull();
+        expect(groups[2].id).toBe('album:');
     });
 
     it('组内按同一套排序，组 id 稳定', () => {

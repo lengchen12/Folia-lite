@@ -57,6 +57,7 @@ export const useBravaisSeam = ({
     getShape,
     onAxisSettled,
     tiltFor,
+    reserveWidth = 0,
 }: {
     frameRef: MutableRefObject<BravaisFrameState>;
     renderFrame: () => void;
@@ -78,6 +79,9 @@ export const useBravaisSeam = ({
     onAxisSettled?: () => void;
     /** 这一层的缝落定时整层倾斜多少度（bravaisTilt；排开口时据此多留边距）。 */
     tiltFor: (layer: BravaisLayer) => number;
+    /** 交接回墙时张开前的预留开口宽（BravaisStage 在缝合上 / 翻牌 / 张开期间给）：裁剪范围先按张开后的缝放宽，
+     *  磁贴与封面提前挂好，张开补间途中不再重新裁剪；0 = 不预留。 */
+    reserveWidth?: number;
 }) => {
     const level = useBravaisSeamStore(state => state.level);
     const [anchor, setAnchorState] = useState<BravaisAnchor>(NO_ANCHOR);
@@ -414,6 +418,12 @@ export const useBravaisSeam = ({
         frameRef.current.poster = isPoster;
         renderFrame();
     }, [frameRef, isPoster, renderFrame]);
+    // 预留开口宽要赶在同一个提交里的 view effect（BravaisStage 写 view 并首次裁剪）之前写进帧状态：首次裁剪就含张开后的缝。
+    useLayoutEffect(() => {
+        if (frameRef.current.reservedOpenWidth === reserveWidth) return;
+        frameRef.current.reservedOpenWidth = reserveWidth;
+        checkCull(true);
+    }, [checkCull, frameRef, reserveWidth]);
     useEffect(() => {
         frameRef.current.hidden = isFolded;
         tweenWidth(targetWidth);

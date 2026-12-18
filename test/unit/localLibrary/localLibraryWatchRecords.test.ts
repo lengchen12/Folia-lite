@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import {
+    collectLocalLibraryChangePaths,
     isObserverErrorRecord,
     isRelevantLocalLibraryChange,
     summarizeLocalLibraryChanges,
@@ -90,5 +91,52 @@ describe('summarizeLocalLibraryChanges', () => {
 
     it('summarises an empty batch as nothing to do', () => {
         expect(summarizeLocalLibraryChanges([])).toEqual({ relevantCount: 0, errored: false });
+    });
+});
+
+describe('collectLocalLibraryChangePaths', () => {
+    it('lists changed paths for appeared and modified records, deduplicated', () => {
+        expect(collectLocalLibraryChangePaths([
+            record('appeared', 'Disc 1', 'New Track.mp3'),
+            record('modified', 'Disc 1', 'Track 01.mp3'),
+            record('modified', 'Disc 1', 'Track 01.mp3'),
+            record('modified', 'Album', 'Track 01.lrc'),
+            record('appeared', '.DS_Store'),
+        ])).toEqual({
+            relevantCount: 4,
+            changedPaths: ['Disc 1/New Track.mp3', 'Disc 1/Track 01.mp3', 'Album/Track 01.lrc'],
+            needsFullScan: false,
+        });
+    });
+
+    it('asks for a full scan when something disappeared or moved', () => {
+        expect(collectLocalLibraryChangePaths([
+            record('modified', 'Album', 'track.mp3'),
+            record('disappeared', 'Album', 'gone.mp3'),
+        ])).toMatchObject({ relevantCount: 2, needsFullScan: true });
+        expect(collectLocalLibraryChangePaths([
+            { type: 'moved', relativePathComponents: ['Album', 'track.mp3'] },
+        ])).toMatchObject({ relevantCount: 1, needsFullScan: true });
+    });
+
+    it('asks for a full scan when the record cannot name a safe path', () => {
+        expect(collectLocalLibraryChangePaths([{ type: 'unknown' }])).toMatchObject({ needsFullScan: true });
+        expect(collectLocalLibraryChangePaths([{ type: 'appeared' }])).toMatchObject({ needsFullScan: true });
+        expect(collectLocalLibraryChangePaths([
+            record('appeared', 'Album', '..', 'escape.mp3'),
+        ])).toMatchObject({ needsFullScan: true });
+    });
+
+    it('asks for a full scan when an ignore file appears, since it changes rules for a whole subtree', () => {
+        expect(collectLocalLibraryChangePaths([
+            record('appeared', 'Album', '.foliaignore'),
+        ])).toMatchObject({ relevantCount: 1, needsFullScan: true });
+    });
+
+    it('reports nothing to do for an empty or irrelevant batch', () => {
+        expect(collectLocalLibraryChangePaths([
+            record('modified', 'Album', 'notes.txt'),
+            record('appeared', 'Album', 'track.part'),
+        ])).toEqual({ relevantCount: 0, changedPaths: [], needsFullScan: false });
     });
 });

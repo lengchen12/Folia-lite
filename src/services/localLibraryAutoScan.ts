@@ -1,6 +1,6 @@
 import { getDirHandles } from './db';
 import { LOCAL_MUSIC_UPDATED_EVENT, LocalFolderUnavailableError, resyncFolder } from './localMusicService';
-import { summarizeLocalLibraryChanges } from '../utils/localLibraryWatchRecords';
+import { collectLocalLibraryChangePaths, summarizeLocalLibraryChanges } from '../utils/localLibraryWatchRecords';
 import { useLocalLibrarySettingsStore } from '../stores/useLocalLibrarySettingsStore';
 import { usePlaybackStore } from '../stores/usePlaybackStore';
 import { useSettingsModalStore } from '../stores/useSettingsModalStore';
@@ -37,6 +37,8 @@ interface RootWatch {
     observer: FileSystemObserverLike;
     recursive: boolean;
     pendingCount: number;
+    pendingPaths: Set<string>;
+    pendingNeedsFullScan: boolean;
     quietTimer: ReturnType<typeof setTimeout> | null;
     maxTimer: ReturnType<typeof setTimeout> | null;
 }
@@ -104,6 +106,8 @@ export const isLocalLibraryAutoScanSupported = (): boolean => getFileSystemObser
 // ---------------------------------------------------------------------------
 
 const pendingScanRoots = new Set<string>();
+/** 排队根目录要扫的变化路径；`null` 表示必须整根全量（启动补扫、手动重扫、无法定位的变化）。 */
+const pendingScanPaths = new Map<string, Set<string> | null>();
 let scanRunning = false;
 /** Whether the launch scan has run: the first attach catches up on what changed while we were closed. */
 let startupScanDone = false;
@@ -143,7 +147,25 @@ const scheduleStartupCatchUpScan = (rootFolderNames: readonly string[]): void =>
 const queueScans = (rootFolderNames: readonly string[]): void => {
     if (rootFolderNames.length === 0) return;
     if (startCount === 0) return;
-    for (const rootFolderName of rootFolderNames) pendingScanRoots.add(rootFolderName);
+    for (const rootFolderName of rootFolderNames) {
+        pendingScanRoots.add(rootFolderName);
+        pendingScanPaths.set(rootFolderName, null);
+    }
+    void drainScanQueue();
+};
+
+/** Queues a rescan limited to the paths the watcher reported changing; a queued full scan stays full. */
+const queueIncrementalScan = (rootFolderName: string, changedPaths: readonly string[]): void => {
+    if (changedPaths.length === 0) return;
+    if (startCount === 0) return;
+    if (pendingScanRoots.has(rootFolderName) && pendingScanPaths.get(rootFolderName) === null) return;
+    let paths = pendingScanPaths.get(rootFolderName);
+    if (!paths) {
+        paths = new Set<string>();
+        pendingScanPaths.set(rootFolderName, paths);
+    }
+    for (const changedPath of changedPaths) paths.add(changedPath);
+    pendingScanRoots.add(rootFolderName);
     void drainScanQueue();
 };
 
@@ -157,10 +179,17 @@ const drainScanQueue = async (): Promise<void> => {
         while (pendingScanRoots.size > 0) {
             const rootFolderName = pendingScanRoots.values().next().value as string;
             pendingScanRoots.delete(rootFolderName);
+            const changedPaths = pendingScanPaths.get(rootFolderName);
+            pendingScanPaths.delete(rootFolderName);
 
             try {
                 // 文件夹读不到时不弹提示（没有人在等这次扫描），原因只记在 lastError 里。
-                await resyncFolder(rootFolderName, { announceUnavailable: false });
+                await resyncFolder(
+                    rootFolderName,
+                    changedPaths
+                        ? { announceUnavailable: false, changedPaths: Array.from(changedPaths) }
+                        : { announceUnavailable: false },
+                );
                 patchState({ lastScanAt: Date.now(), lastScanRootFolderName: rootFolderName, lastError: null });
             } catch (error) {
                 if (error instanceof LocalFolderUnavailableError) {
@@ -203,12 +232,21 @@ const clearWatchTimers = (watch: RootWatch) => {
 const flushWatch = (watch: RootWatch) => {
     clearWatchTimers(watch);
     const changeCount = watch.pendingCount;
+    const needsFullScan = watch.pendingNeedsFullScan;
+    const changedPaths = Array.from(watch.pendingPaths);
     watch.pendingCount = 0;
+    watch.pendingNeedsFullScan = false;
+    watch.pendingPaths.clear();
 
     if (changeCount === 0 || watches.get(watch.rootFolderName) !== watch) return;
 
-    console.log(`[LocalLibraryWatch] ${changeCount} change(s) under "${watch.rootFolderName}", queueing an incremental rescan.`);
-    queueScans([watch.rootFolderName]);
+    if (needsFullScan || changedPaths.length === 0) {
+        console.log(`[LocalLibraryWatch] ${changeCount} change(s) under "${watch.rootFolderName}", queueing a full rescan.`);
+        queueScans([watch.rootFolderName]);
+        return;
+    }
+    console.log(`[LocalLibraryWatch] ${changeCount} change(s) under "${watch.rootFolderName}", queueing a targeted rescan of ${changedPaths.length} path(s).`);
+    queueIncrementalScan(watch.rootFolderName, changedPaths);
 };
 
 const scheduleWatchFlush = (watch: RootWatch) => {
@@ -251,9 +289,15 @@ const handleRecords = (rootFolderName: string, records: readonly LocalLibraryCha
         return;
     }
 
-    if (summary.relevantCount === 0) return;
+    const collection = collectLocalLibraryChangePaths(records);
+    if (collection.relevantCount === 0) return;
 
-    watch.pendingCount += summary.relevantCount;
+    if (collection.needsFullScan) {
+        watch.pendingNeedsFullScan = true;
+    } else {
+        for (const changedPath of collection.changedPaths) watch.pendingPaths.add(changedPath);
+    }
+    watch.pendingCount += collection.relevantCount;
     scheduleWatchFlush(watch);
 };
 
@@ -280,6 +324,8 @@ const attachWatch = async (
             observer,
             recursive,
             pendingCount: 0,
+            pendingPaths: new Set<string>(),
+            pendingNeedsFullScan: false,
             quietTimer: null,
             maxTimer: null,
         });
@@ -463,7 +509,10 @@ export const startLocalLibraryAutoScan = (): void => {
     unsubscribeSettings = useLocalLibrarySettingsStore.subscribe((next, previous) => {
         if (next.autoScanEnabled === previous.autoScanEnabled) return;
         patchState({ enabled: next.autoScanEnabled });
-        if (!next.autoScanEnabled) pendingScanRoots.clear();
+        if (!next.autoScanEnabled) {
+            pendingScanRoots.clear();
+            pendingScanPaths.clear();
+        }
         void refreshRoots();
     });
 
@@ -491,6 +540,7 @@ export const stopLocalLibraryAutoScan = (): void => {
     }
 
     pendingScanRoots.clear();
+    pendingScanPaths.clear();
     clearStartupScanTimer();
     // 下次真正 start 时重新走一次「首屏后补扫」。
     startupScanDone = false;

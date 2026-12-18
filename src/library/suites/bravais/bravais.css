@@ -694,7 +694,9 @@
 }
 
 /* 换层（push / back）那 300ms：翻牌期间不做阴影与滤镜的重栅格，落定后由 600ms 过渡自己长回来。
- * data-bravais-settling 由 useBravaisDisplay 的 markSettling 写着（时长 = 翻牌总时长 + 80ms）。 */
+ * data-bravais-settling 由 useBravaisDisplay 的 markSettling 写着（时长 = 翻牌总时长 + 80ms）。
+ * 交接回来时缝张开的 opening 段不在 settling 里（等它落定，展开的正在播放卡才能动），由 bravaisHandoff.css 的
+ * data-wall-handoff 全程盖住阴影与滤镜，交接结束再长回来。 */
 [data-bravais-settling] .bravais-tile-face {
     box-shadow: none !important;
     filter: none !important;

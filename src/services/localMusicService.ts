@@ -87,14 +87,16 @@ interface FileEntryForImport {
 }
 
 interface LocalLyricFileCandidate {
-    file: File;
+    relativePath: string;
     format?: ExplicitFileTimedLyricFormat;
+    priority: number;
 }
 
-// 同一首歌可以同时有 track.lrc / track.yrc / track.fia：按用户定的格式顺序逐个试，
-// 第一个「能解析出带时间轴的行」的才算赢家；全都读不出时间轴时才退回排最前的那个（纯文本兜底）。
-interface ScoredLocalLyricFileCandidate extends LocalLyricFileCandidate {
-    priority: number;
+export interface LocalFolderScanOptions {
+    /** 强制执行一遍：跳过「版本没变就不读」的快路径（「重构元数据」用）。 */
+    force?: boolean;
+    /** 只重扫这些监听器报来的变化路径（相对根目录）；不传或为空走全量。 */
+    changedPaths?: readonly string[];
 }
 
 interface SnapshotTraversalResult {
@@ -173,8 +175,10 @@ interface ImportDiffPlan {
     totalAudioFiles: number;
     relevantFileCount: number;
     lrcMap: Map<string, LocalLyricFileCandidate[]>;
-    tlrcMap: Map<string, File>;
-    coverMap: Map<string, File>;
+    tlrcMap: Map<string, string>;
+    coverMap: Map<string, string>;
+    /** 本次遍历真正读到的文件：惰性解析侧车/封面时优先复用，不再按路径重新打开。 */
+    traversedFilesByPath: Map<string, SnapshotTraversalFile>;
     snapshot: LocalLibrarySnapshot;
 }
 
@@ -717,6 +721,235 @@ async function loadFoliaIgnoreMatcher(
     }
 }
 
+/**
+ * 增量快照补丁的范围：只标出监听器报来的变化路径，整棵旧树原样保留、只重读这些点。
+ * 删/改名的对账、忽略规则变更等无法靠补丁确定的情况都由 `collectLocalLibraryChangePaths`
+ * 拦下走全量，这里只处理「文件出现 / 内容被改 / 新目录出现」。
+ */
+interface IncrementalSnapshotScopeNode {
+    self: boolean;
+    children: Map<string, IncrementalSnapshotScopeNode>;
+}
+
+function buildIncrementalSnapshotScope(changedPaths: readonly string[]): IncrementalSnapshotScopeNode {
+    const root: IncrementalSnapshotScopeNode = { self: false, children: new Map() };
+    for (const changedPath of changedPaths) {
+        const components = changedPath.split('/').filter(Boolean);
+        if (components.length === 0 || components.some(component => (
+            component === '.' || component === '..' || component.includes('\\')
+        ))) {
+            throw new Error(`Invalid changed path "${changedPath}".`);
+        }
+        let node = root;
+        for (const component of components) {
+            let child = node.children.get(component);
+            if (!child) {
+                child = { self: false, children: new Map() };
+                node.children.set(component, child);
+            }
+            node = child;
+        }
+        node.self = true;
+    }
+    return root;
+}
+
+/**
+ * Re-reads only the directories and files named by `changedPaths` and grafts them onto the
+ * previous snapshot. Unchanged branches keep their previous node objects, so a single edited file
+ * does not re-list or re-read the whole root.
+ *
+ * Anything the patch cannot resolve with certainty (an entry that disappeared, a type that flipped
+ * between file and directory in an unexpected place, an unreadable handle) throws; the caller then
+ * falls back to `buildSnapshotTree` for the full reconciliation.
+ */
+async function buildIncrementalSnapshotTree(
+    dirHandle: FileSystemDirectoryHandle,
+    rootFolderName: string,
+    previousTree: LocalLibrarySnapshotNode,
+    changedPaths: readonly string[],
+    ignoredFolderPaths: ReadonlySet<string>,
+    notes: SnapshotTraversalNotes,
+    filesByPath: Map<string, SnapshotTraversalFile>,
+): Promise<SnapshotTraversalResult> {
+    if (previousTree.relativePath !== rootFolderName) {
+        throw new Error(`Previous snapshot root "${previousTree.relativePath}" does not match "${rootFolderName}".`);
+    }
+    const scope = buildIncrementalSnapshotScope(changedPaths);
+    if (scope.children.size === 0) {
+        return { tree: previousTree, relevantFileCount: 0, filesByPath };
+    }
+
+    const sortByName = <T extends { name: string }>(items: T[]): T[] => (
+        items.sort((left, right) => left.name.localeCompare(right.name))
+    );
+
+    const patchDirectory = async (
+        handle: FileSystemDirectoryHandle,
+        previousNode: LocalLibrarySnapshotNode,
+        scopeNode: IncrementalSnapshotScopeNode,
+        inheritedIgnoreMatchers: readonly FoliaIgnoreMatcher[],
+    ): Promise<{ node: LocalLibrarySnapshotNode; relevantFileCount: number; }> => {
+        const currentPath = previousNode.relativePath;
+        const directoryRelativePath = currentPath === rootFolderName
+            ? ''
+            : currentPath.slice(rootFolderName.length + 1);
+
+        let ignoreHandle: FileSystemFileHandle | undefined;
+        try {
+            ignoreHandle = await handle.getFileHandle('.foliaignore');
+        } catch {
+            ignoreHandle = undefined;
+        }
+        const localIgnoreMatcher = await loadFoliaIgnoreMatcher(ignoreHandle, directoryRelativePath, handle.name);
+        const ignoreMatchers = localIgnoreMatcher.ruleCount > 0
+            ? [...inheritedIgnoreMatchers, localIgnoreMatcher]
+            : inheritedIgnoreMatchers;
+        notes.ignoreRuleCount += localIgnoreMatcher.ruleCount;
+
+        const files = previousNode.files.slice();
+        const children = previousNode.children.slice();
+        let relevantFileCount = 0;
+
+        const findFileIndex = (name: string) => files.findIndex(file => file.name === name);
+        const findChildIndex = (name: string) => children.findIndex(child => child.name === name);
+
+        for (const [name, childScope] of scopeNode.children) {
+            const entryPath = `${currentPath}/${name}`;
+            const importRelativePath = entryPath.startsWith(`${rootFolderName}/`)
+                ? entryPath.slice(rootFolderName.length + 1)
+                : entryPath;
+            if (ignoredFolderPaths.has(entryPath)) continue;
+
+            const previousChildIndex = findChildIndex(name);
+            const previousChild = previousChildIndex >= 0 ? children[previousChildIndex] : undefined;
+
+            // 同一路径下还有变化的子路径：只进这一层目录继续补，整个目录不必重扫。
+            if (childScope.children.size > 0) {
+                if (isIgnoredByFoliaMatchers(ignoreMatchers, importRelativePath, true)) continue;
+                if (findFileIndex(name) >= 0) {
+                    throw new Error(`Changed path "${entryPath}" descends through what used to be a file.`);
+                }
+                let directoryHandle: FileSystemDirectoryHandle;
+                try {
+                    directoryHandle = await handle.getDirectoryHandle(name);
+                } catch {
+                    throw new Error(`Could not open changed directory "${entryPath}".`);
+                }
+                if (!previousChild) {
+                    const scanned = await buildSnapshotTree(
+                        directoryHandle,
+                        entryPath,
+                        rootFolderName,
+                        ignoreMatchers,
+                        filesByPath,
+                        ignoredFolderPaths,
+                        notes,
+                    );
+                    children.push(scanned.tree);
+                    relevantFileCount += scanned.relevantFileCount;
+                    sortByName(children);
+                    continue;
+                }
+                const patched = await patchDirectory(directoryHandle, previousChild, childScope, ignoreMatchers);
+                children[previousChildIndex] = patched.node;
+                relevantFileCount += patched.relevantFileCount;
+                sortByName(children);
+                continue;
+            }
+
+            // 变化的就是这个名字本身：先当文件读，读不到文件再当目录（新建目录／整个换了内容）。
+            let fileHandle: FileSystemFileHandle | null;
+            try {
+                fileHandle = await handle.getFileHandle(name);
+            } catch {
+                fileHandle = null;
+            }
+
+            if (fileHandle) {
+                let file: File;
+                try {
+                    file = await fileHandle.getFile();
+                } catch {
+                    throw new Error(`Could not read changed file "${entryPath}".`);
+                }
+                if (isIgnoredByFoliaMatchers(ignoreMatchers, importRelativePath, false)) continue;
+
+                const kind = getSnapshotFileKind(file.name);
+                if (kind === 'other') continue;
+
+                const relativePath = `${currentPath}/${file.name}`;
+                const updatedFile: LocalLibrarySnapshotFile = {
+                    name: file.name,
+                    relativePath,
+                    kind,
+                    size: file.size,
+                    lastModified: file.lastModified,
+                    signature: buildFileSignature(relativePath, file.size, file.lastModified),
+                };
+                const existingFileIndex = files.findIndex(fileEntry => fileEntry.name === file.name);
+                if (existingFileIndex >= 0) files[existingFileIndex] = updatedFile;
+                else files.push(updatedFile);
+                const replacedChildIndex = findChildIndex(file.name);
+                if (replacedChildIndex >= 0) children.splice(replacedChildIndex, 1);
+                filesByPath.set(relativePath, { handle: fileHandle, file });
+                relevantFileCount += 1;
+                sortByName(files);
+                continue;
+            }
+
+            // 不是文件：当作目录整支重扫（新建目录，或者原来的文件被换成了目录）。
+            if (isIgnoredByFoliaMatchers(ignoreMatchers, importRelativePath, true)) continue;
+            let directoryHandle: FileSystemDirectoryHandle;
+            try {
+                directoryHandle = await handle.getDirectoryHandle(name);
+            } catch {
+                // 文件既读不到又不是目录：多半是删了或改名了。删除对账必须走全量，这里不猜。
+                throw new Error(`Changed entry "${entryPath}" is neither a readable file nor a directory.`);
+            }
+            const scanned = await buildSnapshotTree(
+                directoryHandle,
+                entryPath,
+                rootFolderName,
+                ignoreMatchers,
+                filesByPath,
+                ignoredFolderPaths,
+                notes,
+            );
+            const existingFileIndex = findFileIndex(name);
+            if (existingFileIndex >= 0) files.splice(existingFileIndex, 1);
+            if (previousChildIndex >= 0) children[previousChildIndex] = scanned.tree;
+            else children.push(scanned.tree);
+            relevantFileCount += scanned.relevantFileCount;
+            sortByName(children);
+        }
+
+        if (
+            relevantFileCount === 0
+            && files.length === previousNode.files.length
+            && children.length === previousNode.children.length
+            && files.every((file, index) => file === previousNode.files[index])
+            && children.every((child, index) => child === previousNode.children[index])
+        ) {
+            return { node: previousNode, relevantFileCount: 0 };
+        }
+
+        return {
+            node: {
+                name: previousNode.name,
+                relativePath: currentPath,
+                hash: hashSnapshotNode(currentPath, files, children),
+                files,
+                children,
+            },
+            relevantFileCount,
+        };
+    };
+
+    const patched = await patchDirectory(dirHandle, previousTree, scope, []);
+    return { tree: patched.node, relevantFileCount: patched.relevantFileCount, filesByPath };
+}
+
 function flattenSnapshotFiles(node: LocalLibrarySnapshotNode, target = new Map<string, LocalLibrarySnapshotFile>()) {
     node.files.forEach(file => {
         target.set(file.relativePath, file);
@@ -731,11 +964,36 @@ async function collectImportDiffPlan(
     existingSongs: LocalSong[],
     previousSnapshot: LocalLibrarySnapshot | null,
     lyricFormatOrder: LocalLyricFileFormat[],
-    force = false
+    force = false,
+    changedPaths?: readonly string[],
 ): Promise<ImportDiffPlan> {
     const ignoredFolderPaths = previousSnapshot?.ignoredFolderPaths || [];
-    const notes: SnapshotTraversalNotes = { unreadablePaths: new Set(), ignoreRuleCount: 0 };
-    const traversalResult = await buildSnapshotTree(dirHandle, rootFolderName, rootFolderName, [], new Map(), new Set(ignoredFolderPaths), notes);
+    const ignoredPathSet = new Set(ignoredFolderPaths);
+    let notes: SnapshotTraversalNotes = { unreadablePaths: new Set(), ignoreRuleCount: 0 };
+    let traversalResult: SnapshotTraversalResult;
+    const incrementalPaths = !force && changedPaths && changedPaths.length > 0 && previousSnapshot?.tree
+        ? changedPaths
+        : null;
+    if (incrementalPaths && previousSnapshot?.tree) {
+        try {
+            traversalResult = await buildIncrementalSnapshotTree(
+                dirHandle,
+                rootFolderName,
+                previousSnapshot.tree,
+                incrementalPaths,
+                ignoredPathSet,
+                notes,
+                new Map(),
+            );
+            console.log(`[LocalMusic][Import] Patched ${incrementalPaths.length} changed path(s) under "${rootFolderName}" incrementally.`);
+        } catch (error) {
+            console.warn('[LocalMusic][Import] Incremental rescan could not be applied; falling back to a full scan:', error);
+            notes = { unreadablePaths: new Set(), ignoreRuleCount: 0 };
+            traversalResult = await buildSnapshotTree(dirHandle, rootFolderName, rootFolderName, [], new Map(), ignoredPathSet, notes);
+        }
+    } else {
+        traversalResult = await buildSnapshotTree(dirHandle, rootFolderName, rootFolderName, [], new Map(), ignoredPathSet, notes);
+    }
     const { unreadablePaths } = notes;
     const snapshot: LocalLibrarySnapshot = {
         rootFolderName,
@@ -764,9 +1022,9 @@ async function collectImportDiffPlan(
             groups.set(key, [value]);
         }
     };
-    const lyricCandidates = new Map<string, ScoredLocalLyricFileCandidate[]>();
-    const translationLyricCandidates = new Map<string, { file: File; priority: number; }>();
-    const coverCandidates = new Map<string, { file: File; priority: number; }>();
+    const lyricCandidates = new Map<string, LocalLyricFileCandidate[]>();
+    const translationLyricCandidates = new Map<string, { relativePath: string; priority: number; }>();
+    const coverCandidates = new Map<string, { relativePath: string; priority: number; }>();
 
     currentFiles.forEach((file) => {
         const previousFile = previousFiles.get(file.relativePath);
@@ -842,14 +1100,6 @@ async function collectImportDiffPlan(
 
     for (const snapshotFile of allRelevantFiles) {
         const traversedFile = traversalResult.filesByPath.get(snapshotFile.relativePath);
-        if (!traversedFile) {
-            // 沿用上一次快照的那一支（目录这次读不到）本来就没有句柄，不用报。
-            if (!isUnderAnyPath(snapshotFile.relativePath, unreadablePaths)) {
-                console.warn(`[LocalMusic][Import] Missing traversed file handle for "${snapshotFile.relativePath}".`);
-            }
-            continue;
-        }
-
         const pathSegments = snapshotFile.relativePath.split('/');
         const folderName = pathSegments.slice(0, -1).join('/');
 
@@ -861,11 +1111,11 @@ async function collectImportDiffPlan(
             if (snapshotFile.kind === 'translationLyric') {
                 const existingTranslationLyric = translationLyricCandidates.get(baseName);
                 if (!existingTranslationLyric || priority < existingTranslationLyric.priority) {
-                    translationLyricCandidates.set(baseName, { file: traversedFile.file, priority });
+                    translationLyricCandidates.set(baseName, { relativePath: snapshotFile.relativePath, priority });
                 }
             } else {
                 const existingLyrics = lyricCandidates.get(baseName);
-                const candidate = { file: traversedFile.file, priority, format };
+                const candidate: LocalLyricFileCandidate = { relativePath: snapshotFile.relativePath, priority, format };
                 if (existingLyrics) {
                     existingLyrics.push(candidate);
                 } else {
@@ -881,7 +1131,7 @@ async function collectImportDiffPlan(
             const existingCover = coverCandidates.get(folderKey);
 
             if (!existingCover || priority < existingCover.priority) {
-                coverCandidates.set(folderKey, { file: traversedFile.file, priority });
+                coverCandidates.set(folderKey, { relativePath: snapshotFile.relativePath, priority });
             }
             continue;
         }
@@ -894,25 +1144,40 @@ async function collectImportDiffPlan(
         // 已经整支保留的歌不再对账（子目录读到一半才出错时，它的一部分文件可能已经有句柄了）。
         if (existingSong && keptUnreadableSongIds.has(existingSong.id)) continue;
 
-        if (
+        const needsRebuild = (
             force
             || changedAudioPaths.has(snapshotFile.relativePath)
             || !existingSong
             || existingSong.embeddedMetadataVersion !== EMBEDDED_METADATA_VERSION
             || existingSong.localCoverNeedsAssetMigration
             || needsLyricPayloadRepair(existingSong)
-        ) {
+        );
+        if (needsRebuild) {
+            let entryFile = traversedFile;
+            if (!entryFile) {
+                try {
+                    entryFile = await resolveSnapshotFileForImport(dirHandle, rootFolderName, snapshotFile.relativePath);
+                } catch (error) {
+                    // 目录这次读不到时沿用旧快照的那一支没有句柄：保留该行不动，不当作被删。
+                    if (!isUnderAnyPath(snapshotFile.relativePath, unreadablePaths)) {
+                        console.warn(`[LocalMusic][Import] Missing traversed file handle for "${snapshotFile.relativePath}".`, error);
+                    }
+                    continue;
+                }
+            }
             changedEntries.push({
-                handle: traversedFile.handle,
-                file: traversedFile.file,
+                handle: entryFile.handle,
+                file: entryFile.file,
                 folderName,
                 relativePath: snapshotFile.relativePath,
             });
             continue;
         }
 
-        fileHandleMap.set(existingSong.id, traversedFile.handle);
-        existingSong.fileHandle = traversedFile.handle;
+        if (traversedFile) {
+            fileHandleMap.set(existingSong.id, traversedFile.handle);
+            existingSong.fileHandle = traversedFile.handle;
+        }
         existingSong.fileSize = snapshotFile.size;
         existingSong.fileLastModified = snapshotFile.lastModified;
         existingSong.fileSignature = snapshotFile.signature;
@@ -931,10 +1196,11 @@ async function collectImportDiffPlan(
             values
                 .slice()
                 .sort((left, right) => left.priority - right.priority)
-                .map(({ file, format: valueFormat }) => ({ file, format: valueFormat })),
+                .map(({ relativePath, priority, format: valueFormat }) => ({ relativePath, priority, format: valueFormat })),
         ])),
-        tlrcMap: new Map(Array.from(translationLyricCandidates.entries()).map(([baseName, value]) => [baseName, value.file])),
-        coverMap: new Map(Array.from(coverCandidates.entries()).map(([folderKey, value]) => [folderKey, value.file])),
+        tlrcMap: new Map(Array.from(translationLyricCandidates.entries()).map(([baseName, value]) => [baseName, value.relativePath])),
+        coverMap: new Map(Array.from(coverCandidates.entries()).map(([folderKey, value]) => [folderKey, value.relativePath])),
+        traversedFilesByPath: traversalResult.filesByPath,
         snapshot
     };
 }
@@ -945,13 +1211,17 @@ async function collectImportDiffPlan(
 async function pickSidecarLyricFile(
     candidates: LocalLyricFileCandidate[],
     fileName: string,
+    resolveSidecarFile: (relativePath: string) => Promise<File | null>,
 ): Promise<{ content: string; format?: ExplicitFileTimedLyricFormat } | null> {
     let fallback: { content: string; format?: ExplicitFileTimedLyricFormat } | null = null;
 
     for (const candidate of candidates) {
+        const candidateFile = await resolveSidecarFile(candidate.relativePath);
+        if (!candidateFile) continue;
+        const candidateName = candidate.relativePath.split('/').pop() || candidate.relativePath;
         let content: string;
         try {
-            content = await readLyricFile(candidate.file);
+            content = await readLyricFile(candidateFile);
         } catch (error) {
             console.error(`[LocalMusic] Failed to read local lyric for ${fileName}`, error);
             continue;
@@ -965,21 +1235,57 @@ async function pickSidecarLyricFile(
         try {
             const parsed = await LyricParserFactory.parse({ type: 'local', lrcContent: content, formatHint: format });
             if (parsed && parsed.lines.some(line => line.endTime > line.startTime)) return read;
-            console.warn(`[LocalMusic] Sidecar lyric "${candidate.file.name}" has no timed lines; trying the next file.`);
+            console.warn(`[LocalMusic] Sidecar lyric "${candidateName}" has no timed lines; trying the next file.`);
         } catch (error) {
-            console.warn(`[LocalMusic] Sidecar lyric "${candidate.file.name}" did not parse; trying the next file.`, error);
+            console.warn(`[LocalMusic] Sidecar lyric "${candidateName}" did not parse; trying the next file.`, error);
         }
     }
 
     return fallback;
 }
 
+async function resolveSnapshotFileForImport(
+    dirHandle: FileSystemDirectoryHandle,
+    rootFolderName: string,
+    relativePath: string,
+): Promise<SnapshotTraversalFile> {
+    const relativePathFromRoot = relativePath.startsWith(`${rootFolderName}/`)
+        ? relativePath.slice(rootFolderName.length + 1)
+        : relativePath;
+    const handle = await resolveFileHandleFromDirHandle(dirHandle, relativePathFromRoot);
+    return { handle, file: await handle.getFile() };
+}
+
+function createSidecarFileResolver(
+    traversedFilesByPath: ReadonlyMap<string, SnapshotTraversalFile>,
+    dirHandle: FileSystemDirectoryHandle,
+    rootFolderName: string,
+): (relativePath: string) => Promise<File | null> {
+    const pendingByPath = new Map<string, Promise<File | null>>();
+    return (relativePath: string): Promise<File | null> => {
+        const traversed = traversedFilesByPath.get(relativePath);
+        if (traversed) return Promise.resolve(traversed.file);
+        let pending = pendingByPath.get(relativePath);
+        if (!pending) {
+            pending = resolveSnapshotFileForImport(dirHandle, rootFolderName, relativePath)
+                .then(entry => entry.file)
+                .catch((error: unknown) => {
+                    console.warn(`[LocalMusic][Import] Failed to resolve sidecar file "${relativePath}":`, error);
+                    return null;
+                });
+            pendingByPath.set(relativePath, pending);
+        }
+        return pending;
+    };
+}
+
 async function buildImportedSong(
     entry: FileEntryForImport,
     lrcMap: Map<string, LocalLyricFileCandidate[]>,
-    tlrcMap: Map<string, File>,
-    coverMap: Map<string, File>,
+    tlrcMap: Map<string, string>,
+    coverMap: Map<string, string>,
     coverBlobCache: Map<string, Promise<PreparedLocalCoverBlob | undefined>>,
+    resolveSidecarFile: (relativePath: string) => Promise<File | null>,
     includeEmbeddedMetadata = true,
     existingSong?: LocalSong
 ): Promise<{ song: LocalSong | null; metrics: ImportPreparationMetrics; }> {
@@ -1016,7 +1322,7 @@ async function buildImportedSong(
     // 所以先把盘上的外挂读进镜像，再决定播放槽位（`localLyricsContent`）。
     const sidecarLyricCandidates = lrcMap.get(baseName);
     const sidecarLyricPick = sidecarLyricCandidates && sidecarLyricCandidates.length > 0
-        ? await pickSidecarLyricFile(sidecarLyricCandidates, file.name)
+        ? await pickSidecarLyricFile(sidecarLyricCandidates, file.name, resolveSidecarFile)
         : null;
     if (sidecarLyricPick) {
         localSidecarLyricsContent = sidecarLyricPick.content;
@@ -1070,22 +1376,31 @@ async function buildImportedSong(
             ? await getLocalSong(existingSong.id)
             : existingSong;
         localTranslationLyricsContent = withPayload?.localTranslationLyricsContent;
-    } else if (tlrcMap.has(baseName)) {
-        try {
-            localTranslationLyricsContent = await readLyricFile(tlrcMap.get(baseName)!);
-        } catch (e) {
-            console.error(`[LocalMusic] Failed to read local translation lyric for ${file.name}`, e);
+    } else {
+        const translationRelativePath = tlrcMap.get(baseName);
+        if (translationRelativePath) {
+            const translationFile = await resolveSidecarFile(translationRelativePath);
+            if (translationFile) {
+                try {
+                    localTranslationLyricsContent = await readLyricFile(translationFile);
+                } catch (e) {
+                    console.error(`[LocalMusic] Failed to read local translation lyric for ${file.name}`, e);
+                }
+            }
         }
     }
     const lyricReadMs = performance.now() - lyricReadStartedAt;
 
     let folderCover: PreparedLocalCoverBlob | undefined;
     const coverReadStartedAt = performance.now();
-    if (coverMap.has(entry.folderName)) {
+    const coverRelativePath = coverMap.get(entry.folderName);
+    if (coverRelativePath) {
         if (!coverBlobCache.has(entry.folderName)) {
             coverBlobCache.set(entry.folderName, (async () => {
                 try {
-                    return (await prepareLocalCoverBlob(coverMap.get(entry.folderName)!)) || undefined;
+                    const coverFile = await resolveSidecarFile(coverRelativePath);
+                    if (!coverFile) return undefined;
+                    return (await prepareLocalCoverBlob(coverFile)) || undefined;
                 } catch (error) {
                     console.warn(`[LocalMusic] Failed to read folder cover for ${entry.folderName}:`, error);
                     return undefined;
@@ -1534,7 +1849,7 @@ async function hydrateImportedSongsInBackground(rootFolderName: string, songs: L
 
 
 // Import folder using File System Access API (if supported)
-export async function importFolder(expectedRootName?: string, options: { force?: boolean } = {}): Promise<LocalSong[]> {
+export async function importFolder(expectedRootName?: string, options: LocalFolderScanOptions = {}): Promise<LocalSong[]> {
     // Request access in the user gesture before waiting for other library writes.
     try {
         const dirHandle = await getImportDirectoryHandle(expectedRootName);
@@ -1546,7 +1861,7 @@ export async function importFolder(expectedRootName?: string, options: { force?:
     }
 }
 
-async function importFolderContents(dirHandle: FileSystemDirectoryHandle, expectedRootName?: string, options: { force?: boolean } = {}): Promise<LocalSong[]> {
+async function importFolderContents(dirHandle: FileSystemDirectoryHandle, expectedRootName?: string, options: LocalFolderScanOptions = {}): Promise<LocalSong[]> {
     try {
         const importStartedAt = performance.now();
 
@@ -1595,7 +1910,8 @@ async function importFolderContents(dirHandle: FileSystemDirectoryHandle, expect
             existingRootSongs,
             previousSnapshot,
             useLyricSettingsStore.getState().localLyricFormatOrder,
-            options.force === true
+            options.force === true,
+            options.changedPaths,
         );
         console.log(`[LocalMusic][Import] Traversed ${diffPlan.relevantFileCount} relevant files in ${formatImportDuration(performance.now() - traversalStartedAt)}.`);
 
@@ -1630,6 +1946,7 @@ async function importFolderContents(dirHandle: FileSystemDirectoryHandle, expect
         const metadataStartedAt = performance.now();
         const existingSongsByPath = new Map(existingRootSongs.map(song => [song.filePath, song]));
         const coverBlobCache = new Map<string, Promise<PreparedLocalCoverBlob | undefined>>();
+        const resolveSidecarFile = createSidecarFileResolver(diffPlan.traversedFilesByPath, dirHandle, rootFolderName);
         const processedSongs = await mapWithConcurrency(diffPlan.changedEntries, IMPORT_CONCURRENCY, async (entry) => {
             try {
                 return await buildImportedSong(
@@ -1638,6 +1955,7 @@ async function importFolderContents(dirHandle: FileSystemDirectoryHandle, expect
                     diffPlan.tlrcMap,
                     diffPlan.coverMap,
                     coverBlobCache,
+                    resolveSidecarFile,
                     false,
                     existingSongsByPath.get(entry.relativePath)
                 );
@@ -2368,9 +2686,7 @@ async function removeImportedRootContents(rootFolderName: string): Promise<void>
     notifyLocalMusicUpdated();
 }
 
-export interface LocalFolderRescanOptions {
-    /** 强制执行一遍：跳过「版本没变就不读」的快路径（「重构元数据」用）。 */
-    force?: boolean;
+export interface LocalFolderRescanOptions extends LocalFolderScanOptions {
     /**
      * 文件夹这次读不到（LocalFolderUnavailableError）时要不要在界面上说一声。默认说：手动重扫的人得知道为什么没反应。
      * 自动扫描传 false，它只把原因记在自己的状态里。不管说不说，错都照样抛给调用方。
