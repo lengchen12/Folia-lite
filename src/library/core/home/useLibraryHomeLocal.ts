@@ -1,6 +1,8 @@
 import { useEffect, useMemo, useRef, useSyncExternalStore } from 'react';
 import { useTranslation } from 'react-i18next';
+import type { TFunction } from 'i18next';
 import type { LocalLibraryGroup, LocalPlaylist, LocalSong } from '../../../types';
+import type { LocalLibraryAssignment, LocalLibraryEntity } from '../../../types/localLibrary';
 import type { LibraryDirectoryBatchConfig, LibraryDirectoryBatchController, LibraryDirectoryNode, LibraryDirectorySelectionType } from '../directory/directory.contract';
 import type { LibraryLocalCatalogSnapshot } from './home.contract';
 import type { LibraryHomeCard, LibraryLocalDirectoryTreesResource, LibraryLocalDirectoryTreesSnapshot } from './homeModel.contract';
@@ -10,6 +12,8 @@ import {
     localBatchSelectionType,
     localHomeSectionOfRow,
     LOCAL_HOME_SECTIONS,
+    type LocalArtistInfoResolver,
+    type LocalHomeGroups,
     type LocalHomeRow,
     type LocalHomeSectionKey,
 } from './localHomeModel';
@@ -40,6 +44,21 @@ export type LibraryHomeLocal = {
     batchSelectionType: LibraryDirectorySelectionType | null;
 };
 
+type BuiltGroupsCacheEntry = {
+    localSongs: LocalSong[];
+    localPlaylists: LocalPlaylist[];
+    t: TFunction;
+    ready: boolean;
+    entities: LocalLibraryEntity[];
+    assignments: LocalLibraryAssignment[];
+    artistInfo: LocalArtistInfoResolver;
+    groups: LocalHomeGroups;
+};
+
+// 首页在探索（Lattice）与该页之间切换时会卸载重挂：分组（按实体聚合歌曲、挑封面）只取决于下面这几份输入，
+// 留下上一次的结果，重挂时引用没变就直接复用，少一次切回来时的重复分组与封面排序。
+let builtGroupsCache: BuiltGroupsCacheEntry | null = null;
+
 export const useLibraryHomeLocal = ({
     localSongs,
     localPlaylists,
@@ -62,14 +81,31 @@ export const useLibraryHomeLocal = ({
         photoUrl: (entityId: string, size?: number) => artistPhotoUrlOf(entityId, size ?? 512),
         bioSummary: (entityId: string) => artistBioSummaryOf(entityId),
     }), [artistInfoVersion]);
-    const builtGroups = useMemo(() => buildLocalHomeGroups(
-        localSongs,
-        localPlaylists,
-        t,
-        ready ? { entities, assignments } : undefined,
-        getLocalCoverAssetUrl,
-        artistInfo,
-    ), [artistInfo, assignments, entities, localPlaylists, localSongs, ready, t]);
+    const builtGroups = useMemo(() => {
+        const cache = builtGroupsCache;
+        if (
+            cache
+            && cache.localSongs === localSongs
+            && cache.localPlaylists === localPlaylists
+            && cache.t === t
+            && cache.ready === ready
+            && cache.entities === entities
+            && cache.assignments === assignments
+            && cache.artistInfo === artistInfo
+        ) {
+            return cache.groups;
+        }
+        const groups = buildLocalHomeGroups(
+            localSongs,
+            localPlaylists,
+            t,
+            ready ? { entities, assignments } : undefined,
+            getLocalCoverAssetUrl,
+            artistInfo,
+        );
+        builtGroupsCache = { localSongs, localPlaylists, t, ready, entities, assignments, artistInfo, groups };
+        return groups;
+    }, [artistInfo, assignments, entities, localPlaylists, localSongs, ready, t]);
     // 自定义封面盖在自动封面上：分组本身照旧按歌推出来，换封面不必重新分组。
     const coverOverrides = useLocalCollectionCoverUrls();
     const groups = useMemo(() => ({

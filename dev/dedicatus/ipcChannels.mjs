@@ -49,6 +49,7 @@ export const IPC_CHANNELS = {
     'desktop-lyric-get-state': { level: 'first-party', why: '只回主窗口，别处回 null（内联校验）' },
     'desktop-lyric-set': { level: 'first-party', why: '只收主窗口的（内联校验）' },
     'gpu-preference-state': { level: 'first-party', why: '只回主窗口，别处回 null（内联校验）' },
+    'gpu-preference-active': { level: 'first-party', why: '只在用户点「检测」时读当前渲染显卡；complete GPU 信息会停 GPU 进程约半秒，不能随设置页打开自动调' },
     'has-audio-cache': { level: 'first-party', why: '按歌问有没有缓存，等于听歌记录（firstParty）' },
     'has-local-cover-asset': { level: 'first-party', why: '查本地歌曲封面（firstParty）' },
     'key-capture-active': { level: 'any', why: '只改调用者自己那个窗口的菜单键拦截' },

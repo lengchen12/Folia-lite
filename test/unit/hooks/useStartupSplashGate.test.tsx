@@ -7,7 +7,7 @@ const { markStartupOnce } = vi.hoisted(() => ({ markStartupOnce: vi.fn() }));
 vi.mock('../../../src/services/debug/startupTrace', () => ({ markStartupOnce }));
 
 import { useStartupSplashGate } from '../../../src/hooks/useStartupSplashGate';
-import { resetSplashHideForTests, SPLASH_MIN_VISIBLE_MS } from '../../../src/utils/appSplash';
+import { resetSplashHideForTests } from '../../../src/utils/appSplash';
 import {
     markStartupHomeRowApplied,
     markStartupLibraryLoaded,
@@ -24,7 +24,7 @@ import { usePlaybackStore } from '../../../src/stores/usePlaybackStore';
 import { useStartupPageStore } from '../../../src/stores/useStartupPageStore';
 
 // test/unit/hooks/useStartupSplashGate.test.tsx
-// 启动遮罩统一门：遮罩至少显示到 F 淡入播完且落地页就绪才淡出；
+// 启动遮罩统一门：落地页一就绪立即淡出（不等 F 动画）；
 // 到看门狗时限仍不就绪也强制淡出并留日志；direct（远程控制窗口）挂载即隐藏；
 // 延迟落墙（open play on launch + lattice）要等会话恢复给出队列结论。
 
@@ -89,7 +89,7 @@ describe('useStartupSplashGate — direct windows', () => {
 });
 
 describe('useStartupSplashGate — readiness gate', () => {
-    it('waits until the home target is ready and the minimum visible time has passed', async () => {
+    it('waits until the home target is ready and then hides immediately', async () => {
         setStartElapsed(0);
         mount();
         expect(isHiding()).toBe(false);
@@ -99,10 +99,7 @@ describe('useStartupSplashGate — readiness gate', () => {
             markStartupHomeRowApplied();
             markStartupSurfaceReady('home');
         });
-        // Ready before the fade-in has finished: the splash stays for the rest of the minimum.
-        expect(isHiding()).toBe(false);
-
-        await waitFor(isHiding, SPLASH_MIN_VISIBLE_MS + 1500);
+        await waitFor(isHiding, 500);
         expect(markStartupOnce).toHaveBeenCalledWith('splashGateReleased', 'home');
     });
 

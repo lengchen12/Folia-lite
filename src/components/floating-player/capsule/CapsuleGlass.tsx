@@ -10,7 +10,6 @@
 import { useId, useMemo, useRef, type CSSProperties, type ReactNode } from 'react';
 import { IMMERSIVE_GLASS_BEVEL, useImmersiveGlassStore } from '../../../stores/useImmersiveGlassStore';
 import CapsuleRefraction from './CapsuleRefraction';
-import { useGlassPointerLight } from '../../glass/useGlassPointerLight';
 import {
     CAPSULE_EXPANDED_HEIGHT_PX,
     CAPSULE_QUICK_HEIGHT_PX,
@@ -139,7 +138,6 @@ export const CapsuleGlass: React.FC<CapsuleGlassProps> = ({
     // 没有「形变期退回模糊」这一步：四态高度是已知常量，位移图跟着 `height` 同步重建，
     // 切换形态时玻璃始终在，不会闪出一层磨砂。
     const glassOn = refracting;
-    useGlassPointerLight(glassRef, glassOn);
     const dataGlass: GlassPhase = refracting ? 'on' : 'off';
     const glassFilter = `url(#${filterId}) saturate(${CAPSULE_GLASS_SATURATE})`;
     // 厚度是物理量：它得同时改变「边缘有多亮」「内侧的光晕有多宽」「投在地上的影子有多远」。

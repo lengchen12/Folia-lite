@@ -447,6 +447,11 @@ export type LibrarySuiteManifest = {
      */
     stageWallHandoff?: boolean;
     /**
+     * 空闲时预取这套 suite 的懒加载块（stage 与 surface 的 chunk / CSS）。宿主在页面空下来时先调用这里，例如
+     * 冷启动落在探索页、第一次切回首页墙时，不用等点下去那一刻才现加载；实现只需发起动态 import，不必返回 Promise。
+     */
+    preload?: (target: LibrarySurfaceId | 'stage') => void;
+    /**
      * 外观动作（B2，见 ./suiteChrome）：只出现在命令面板里的 suite 自有操作。这里静态声明元数据，命令由命令面板按它
      * 生成（id 为 `<suiteId>-<动作 id>`）；运行时由 suite 用 useLibrarySuiteChromeRegistration 注册实现，只有注册着的
      * 那套 suite 的动作可用。不声明则没有外观动作（grid 与 TUI 都不声明：网格的局部动作走 grid surface）。

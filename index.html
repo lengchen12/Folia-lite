@@ -13,7 +13,6 @@
     <link rel="icon" type="image/svg+xml" href="/icon.svg" />
     <link rel="apple-touch-icon" href="/icon.svg" />
     <title>Folia</title>
-    <script src="/runtime-config.js"></script>
   <!-- 这里原来是上游 web 版的 importmap：把 react 等裸模块名指向一个 CDN，让浏览器自己
        去取框架。本地版由 Vite 从 node_modules 解析并打包，页面从不以裸模块名 import，所以它
        只是一条「让 Chromium 真的去外网取模块」的死配置，与纯本地目标冲突，已删除。 -->
@@ -87,9 +86,15 @@
         flex-direction: column;
         align-items: center;
         gap: 28px;
+        /* 不设淡入：启动窗口在首帧绘制后才显示，F 一露脸就是完整的。
+           淡出时 F 再自己收小、变淡，和主页做一次交替淡出淡入。 */
+        opacity: 1;
+        transition: opacity 280ms ease, transform 280ms cubic-bezier(0.4, 0, 0.2, 1);
+      }
+
+      #app-splash.is-hiding .app-splash-inner {
         opacity: 0;
-        /* 延迟淡入：命中缓存的秒开不会闪一下遮罩内容。 */
-        animation: app-splash-in 420ms ease 180ms forwards;
+        transform: scale(0.94);
       }
 
       /* 四块色块拼成的 F（版型同 public/icon.svg 里那个 F：竖笔 + 上横 + 中横 + 下竖，
@@ -160,12 +165,6 @@
         height: 23.53%;
         background-color: var(--splash-c4);
         animation-name: app-splash-foot-slide, app-splash-foot-color;
-      }
-
-      @keyframes app-splash-in {
-        to {
-          opacity: 1;
-        }
       }
 
       /* 一圈里四块各向右滑 100/250 = 40% 的容器宽度，容器就向左退 40%，首尾相接。 */
@@ -341,11 +340,6 @@
       }
 
       @media (prefers-reduced-motion: reduce) {
-        #app-splash .app-splash-inner {
-          opacity: 1;
-          animation: none;
-        }
-
         /* 不动，保持拼好的 F。 */
         #app-splash .app-splash-blocks,
         #app-splash .app-splash-blocks span {
@@ -389,7 +383,7 @@
     <script>
       (function () {
         try {
-          // 遮罩起点：启动门据此计算遮罩已显示多久（至少等 F 淡入播完 600ms）。
+          // 遮罩起点：启动门据此计算遮罩已显示多久（落地页一就绪即淡出，不再等 F 动画）。
           window.__FOLIA_SPLASH_START__ = performance.now();
           // 需要透明背景的入口不能盖遮罩：Electron 的透明播放背景 / 壁纸窗口（main.cjs 传 splash=0）
           // 会在桌面上闪一个黑块。
@@ -412,6 +406,8 @@
       })();
     </script>
     <div id="root"></div>
+    <!-- 运行时配置很小，放到遮罩标记之后加载，不让它挡在首屏样式与 F 的前面。 -->
+    <script src="/runtime-config.js"></script>
     <script type="module" src="/src/index.tsx"></script>
   </body>
 </html>

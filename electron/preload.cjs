@@ -180,6 +180,7 @@ contextBridge.exposeInMainWorld('electron', {
         return () => ipcRenderer.removeListener('wallpaper-accessibility-suggested', listener);
     },
     getGpuPreferenceState: () => ipcRenderer.invoke('gpu-preference-state'),
+    getActiveGpu: () => ipcRenderer.invoke('gpu-preference-active'),
     getWallpaperDisplays: () => ipcRenderer.invoke('wallpaper-displays-get'),
     setWallpaperDisplay: (displayId) => ipcRenderer.invoke('wallpaper-display-set', displayId),
     onWallpaperDisplaysChanged: (callback) => {

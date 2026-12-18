@@ -141,7 +141,7 @@ describe('evaluateStartupSplash', () => {
         target: StartupSurface | null,
         readiness: StartupReadinessSnapshot,
         elapsedMs: number,
-        minVisibleMs = 600,
+        minVisibleMs = 0,
         maxWaitMs = 8000,
     ) => evaluateStartupSplash({ target, readiness, elapsedMs, minVisibleMs, maxWaitMs });
 
@@ -153,17 +153,14 @@ describe('evaluateStartupSplash', () => {
         expect(evaluate(null, readinessWith(), 700)).toBe('wait');
     });
 
-    it('does not release before the minimum visible time', () => {
-        expect(evaluate('home', readySnapshotFor('home'), 599)).toBe('wait');
+    it('releases as soon as the target is ready when the minimum is zero', () => {
+        expect(evaluate('home', readySnapshotFor('home'), 0)).toBe('ready');
     });
 
-    it('releases once the minimum passed and the target is ready', () => {
-        expect(evaluate('home', readySnapshotFor('home'), 600)).toBe('ready');
+    it('can still respect an explicit minimum visible time', () => {
+        expect(evaluate('home', readySnapshotFor('home'), 599, 600)).toBe('wait');
+        expect(evaluate('home', readySnapshotFor('home'), 600, 600)).toBe('ready');
         expect(evaluate('home', readySnapshotFor('home'), 5000)).toBe('ready');
-    });
-
-    it('releases immediately when reduced motion zeroes the minimum', () => {
-        expect(evaluate('home', readySnapshotFor('home'), 0, 0)).toBe('ready');
     });
 
     it('times out at max wait, even when would otherwise be ready', () => {

@@ -35,4 +35,19 @@ applyMotionCssVariables(document.documentElement);
 // 布局档位写进 <html data-layout-band>：JS 断点与 CSS media/container 查询都读它。
 installLayoutBand();
 
-void import('./bootstrap');
+// 先把启动屏交给浏览器画出来，再加载并执行整个应用（bootstrap 的依赖图很大，同步求值会
+// 把首帧挡在后面）。窗口在首帧绘制后才显示（main.cjs 的 ready-to-show），所以 F 一出现
+// 就是完整的，不会先等几百毫秒的黑屏。
+let bootstrapStarted = false;
+const startBootstrap = (): void => {
+    if (bootstrapStarted) return;
+    bootstrapStarted = true;
+    void import('./bootstrap');
+};
+if (typeof window.requestAnimationFrame === 'function') {
+    window.requestAnimationFrame(() => window.requestAnimationFrame(startBootstrap));
+} else {
+    window.setTimeout(startBootstrap, 0);
+}
+// 窗口隐藏或帧被节流时 rAF 可能不来，别让应用一直停在启动屏上。
+window.setTimeout(startBootstrap, 400);

@@ -157,9 +157,9 @@ export const BravaisHomeLocal: React.FC<BravaisHomeSourceCommonProps & {
     // localActions 每次渲染都是新数组：按内容比较。
     // eslint-disable-next-line react-hooks/exhaustive-deps
     ], [menuKey, t]);
-    // 看板快照：门卡读的是同一份窗口榜单，不在这里另算终身计数。
-    const { snapshot: historySnapshot } = useHistoryBoard();
-    const songsById = useMemo(() => new Map(localSongs.map(song => [song.id, song])), [localSongs]);
+    // 看板快照：门卡读的是同一份窗口榜单，不在这里另算终身计数。只有站在历史看板那一行才读库
+    // （其余四行挂载时白读一次几十毫秒，冷启动第一次切墙的掉帧有它一份）。
+    const { snapshot: historySnapshot } = useHistoryBoard(activeSection.key === 'history');
     const latest = useRef({ homeActions, onOpenGridView });
     latest.current = { homeActions, onOpenGridView };
     // 看板上的每张卡都自带一组歌与自己的类型（专辑 / 艺人），点开就落在它自己那一页。
@@ -174,16 +174,17 @@ export const BravaisHomeLocal: React.FC<BravaisHomeSourceCommonProps & {
 
     // 历史看板的门卡：顺序只认快照（窗口榜单），快照没读好就留空，
     // 免得先闪一版「终身计数」的榜、再被换掉。
-    const historyCards = useMemo(
-        () => buildHistoryDoorCards({
+    const historyCards = useMemo(() => {
+        if (activeSection.key !== 'history' || !historySnapshot) return NO_CARDS;
+        const songsById = new Map(localSongs.map(song => [song.id, song]));
+        return buildHistoryDoorCards({
             snapshot: historySnapshot,
             songsById,
             t,
             // 榜单卡自带一张预览封面（组内最近加入的那首），真正的马赛克拼贴在点进去的集合页上。
             coverUrlFor: songs => getLocalCoverUrl([...songs], getLocalCoverAssetUrl),
-        }),
-        [historySnapshot, songsById, t],
-    );
+        });
+    }, [activeSection.key, historySnapshot, localSongs, t]);
 
     // ESC 的上一级：从历史看板（第五行）退回文件夹行。
     // 只有在真有地方可退时才把 onBack 交出去，folders 行不白吞 ESC。

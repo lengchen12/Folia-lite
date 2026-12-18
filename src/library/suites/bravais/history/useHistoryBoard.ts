@@ -14,11 +14,16 @@ export type HistoryBoardState = {
     snapshot: HistoryBoardSnapshot | null;
 };
 
-export const useHistoryBoard = (): HistoryBoardState => {
+/**
+ * enabled=false 时不读库（仍保留上次读到的快照）：首页四个非历史行挂载时不该白读一次看板，
+ * 只有真的站在历史看板那一行才加载（读一次库要几十毫秒）。
+ */
+export const useHistoryBoard = (enabled = true): HistoryBoardState => {
     const days = useHistoryBoardSettingsStore(state => state.days);
     const [state, setState] = useState<HistoryBoardState>({ loading: true, snapshot: null });
 
     useEffect(() => {
+        if (!enabled) return undefined;
         let cancelled = false;
         setState(previous => ({ loading: true, snapshot: previous.snapshot }));
         void loadHistoryBoard({ days })
@@ -32,7 +37,7 @@ export const useHistoryBoard = (): HistoryBoardState => {
         return () => {
             cancelled = true;
         };
-    }, [days]);
+    }, [days, enabled]);
 
     return state;
 };

@@ -5479,7 +5479,36 @@ app.whenReady().then(async () => {
 
 
 
-  const startupWindow = createWindow();
+  // 普通桌面启动先以隐藏窗口加载，等 Chromium 画出启动屏首帧（ready-to-show）再显示：
+  // 否则窗口在 HTML/样式与首帧绘制之前就露出几百毫秒的白/黑空窗。壁纸窗口与冒烟模式
+  // 需要窗口保持原来的立即可见行为（壁纸要交给 helper 挂到桌面层）。
+  const deferStartupShow = !isWallpaperModeEnabled() && process.env.FOLIA_SMOKE !== '1';
+  const startupWindow = createWindow({ showImmediately: !deferStartupShow });
+  if (deferStartupShow && startupWindow && !startupWindow.isDestroyed()) {
+    let startupShowRevealed = false;
+    let startupShowFallbackTimer = null;
+    const revealStartupWindow = () => {
+      if (startupShowRevealed || !startupWindow || startupWindow.isDestroyed()) {
+        return;
+      }
+      startupShowRevealed = true;
+      if (startupShowFallbackTimer !== null) {
+        clearTimeout(startupShowFallbackTimer);
+        startupShowFallbackTimer = null;
+      }
+      startupWindow.show();
+      startupWindow.focus();
+      refreshTrayMenu();
+    };
+    startupWindow.once('ready-to-show', revealStartupWindow);
+    // 首帧万一迟迟画不出来（GPU 卡住等），四秒后无论如何先把窗口显出来。
+    startupShowFallbackTimer = setTimeout(() => {
+      if (!startupShowRevealed && startupWindow && !startupWindow.isDestroyed()) {
+        startupTrace.mark('main', 'windowShowFallback');
+      }
+      revealStartupWindow();
+    }, 4000);
+  }
   // 冒烟（契约 T6 / P1）：FOLIA_SMOKE=1 时打印 origin、数据根与实际曲库条数后退出，
   // 给 dev/packaging/verifyRelease.mjs 判断「解压就能用」而不需要人点。
   if (process.env.FOLIA_SMOKE === '1' && startupWindow) {
@@ -5568,7 +5597,9 @@ app.whenReady().then(async () => {
       }, 3000);
     });
   }
-  focusMainWindow();
+  if (!deferStartupShow) {
+    focusMainWindow();
+  }
   if (process.env.FOLIA_PENDING_DESKTOP_LYRIC === '1') {
     delete process.env.FOLIA_PENDING_DESKTOP_LYRIC;
     if (!isWallpaperModeEnabled()) {
@@ -5916,19 +5947,29 @@ ipcMain.handle('clear-browser-cache', firstParty('clear-browser-cache', async ()
   return { freedBytes: Math.max(0, before - after), remainingBytes: after };
 }));
 
-// The GPU choice this run started with and the adapter Chromium took; null off Windows, where the
-// setting is not offered, or when the asking page is not the main window.
+// The GPU choice this run started with; null off Windows, where the setting is not offered, or when
+// the asking page is not the main window. Answers at once: reading the active adapter is the slow
+// complete GPU info request and is only done by 'gpu-preference-active' when the user asks for it.
 ipcMain.handle('gpu-preference-state', async (event) => {
   if (process.platform !== 'win32' || !isTrustedMainWindowContents(event.sender)) {
     return null;
   }
-  let activeGpu = null;
+  return { applied: gpuPreferenceApplied.preference, source: gpuPreferenceApplied.source };
+});
+
+// The adapter Chromium renders on, read only on demand (the settings page's 检测 button): on
+// Windows the complete GPU info request holds the GPU process about half a second, freezing the
+// frames of every window, so opening a settings page must never trigger it.
+ipcMain.handle('gpu-preference-active', async (event) => {
+  if (process.platform !== 'win32' || !isTrustedMainWindowContents(event.sender)) {
+    return null;
+  }
   try {
-    activeGpu = await readActiveGpu();
+    return await readActiveGpu();
   } catch (error) {
     console.warn('[Gpu] Could not read the active adapter for the settings page', error);
+    return null;
   }
-  return { applied: gpuPreferenceApplied.preference, source: gpuPreferenceApplied.source, activeGpu };
 });
 
 // The settings page's choice of the display wallpaper mode uses (see "Wallpaper display choice").

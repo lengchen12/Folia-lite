@@ -118,6 +118,22 @@ export const libraryStageHandsOffWall = (suiteId: string): boolean => {
 };
 
 /**
+ * 空闲时预取某个 surface 的懒加载组件（宿主在页面空下来时调用，避免第一次切换时现加载 chunk / CSS）。
+ * 与 resolveLibrarySurface 一样按生效 suite 解析，回退时取默认 suite；没声明 preload 的 suite 什么也不做。
+ */
+export const preloadLibrarySurface = (surface: LibrarySurfaceId, suiteId: string): void => {
+    const resolved = SUITE_INDEX.resolve(surface, suiteId);
+    resolved.suite.preload?.(surface);
+};
+
+/** 空闲时预取生效 suite 的 stage 组件；没有 stage 或没声明 preload 时什么也不做。 */
+export const preloadLibraryStage = (suiteId: string): void => {
+    const stage = resolveLibraryStage(suiteId);
+    if (!stage) return;
+    SUITE_INDEX.get(stage.suiteId)?.preload?.('stage');
+};
+
+/**
  * 「完成」（返回按钮）时忘掉这一层的布局记录：问**每一套**可用的 suite，不只是正在渲染它的那套
  * （在 TUI 里看完的集合，下次在网格里打开也从头开始）。没有布局记录的 suite 不声明 layout。
  */

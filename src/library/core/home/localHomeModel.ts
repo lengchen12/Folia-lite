@@ -30,14 +30,19 @@ export type LocalArtistInfoResolver = {
 
 /** 一组本地歌的自动封面（最近加入、带封面的那首的封面）。集合封面对话框预览「恢复默认」后的样子也用它。 */
 export const getLocalCoverUrl = (songs: LocalSong[], coverAssetUrl: LocalCoverAssetUrlResolver): string | undefined => {
-    const sortedSongs = [...songs].sort((a, b) => (b.addedAt || 0) - (a.addedAt || 0));
-    const preferredSong = sortedSongs.find(song => {
+    // 不复制排序：按「最近加入且带封面的那首」线性扫一遍（并列时保留输入里先出现的那首，与稳定排序后 find 一致）。
+    let preferredSong: LocalSong | undefined;
+    let preferredAddedAt = -Infinity;
+    for (const song of songs) {
+        const addedAt = song.addedAt || 0;
+        if (preferredSong && addedAt <= preferredAddedAt) continue;
         const hasEmbeddedCover = Boolean(coverAssetUrl(song.localCoverAssetId));
-        if (song.useOnlineCover) {
-            return song.onlineMetadata?.coverUrl || hasEmbeddedCover;
-        }
-        return hasEmbeddedCover || song.onlineMetadata?.coverUrl;
-    });
+        const hasOnlineCover = Boolean(song.onlineMetadata?.coverUrl);
+        const hasCover = song.useOnlineCover ? hasOnlineCover || hasEmbeddedCover : hasEmbeddedCover || hasOnlineCover;
+        if (!hasCover) continue;
+        preferredSong = song;
+        preferredAddedAt = addedAt;
+    }
 
     if (!preferredSong) return undefined;
 
@@ -146,10 +151,14 @@ export const buildLocalHomeGroups = (
         const song = songsById.get(assignment.songId);
         if (!song) return;
         assignment.artistEntityIds.forEach(entityId => {
-            assignmentsByEntityId.set(entityId, [...(assignmentsByEntityId.get(entityId) || []), song]);
+            const artistSongs = assignmentsByEntityId.get(entityId);
+            if (artistSongs) artistSongs.push(song);
+            else assignmentsByEntityId.set(entityId, [song]);
         });
         if (assignment.albumEntityId) {
-            assignmentsByEntityId.set(assignment.albumEntityId, [...(assignmentsByEntityId.get(assignment.albumEntityId) || []), song]);
+            const albumSongs = assignmentsByEntityId.get(assignment.albumEntityId);
+            if (albumSongs) albumSongs.push(song);
+            else assignmentsByEntityId.set(assignment.albumEntityId, [song]);
         }
     });
 

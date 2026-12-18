@@ -62,6 +62,13 @@ const buttonsOf = (rowId: string) => [...container.querySelectorAll<HTMLButtonEl
 const lookButtons = () => buttonsOf('libraryWallLook');
 const windowButtons = () => buttonsOf('libraryWallWindows');
 const pressed = (buttons: HTMLButtonElement[]) => buttons.map(button => button.getAttribute('aria-pressed'));
+/** The text a reader sees: Segmented draws the chosen label inside the mark under aria-hidden. */
+const shownText = (node: Node): string => {
+    if (node.nodeType === Node.TEXT_NODE) return node.textContent ?? '';
+    if (node.nodeType !== Node.ELEMENT_NODE) return '';
+    if ((node as Element).getAttribute('aria-hidden') === 'true') return '';
+    return [...node.childNodes].map(shownText).join('');
+};
 
 /** A closed Reveal leaves the document once its closing has run. */
 const waitForUnfold = async () => {
@@ -125,14 +132,14 @@ describe('BravaisWallGroup', () => {
         gate.isBravaisActive = true;
         await render();
 
-        expect(lookButtons().map(button => button.textContent)).toEqual([
+        expect(lookButtons().map(shownText)).toEqual([
             'options.libraryWallLookSolid',
             'options.libraryWallLookPartial',
             'options.libraryWallLookClear',
         ]);
         expect(pressed(lookButtons())).toEqual(['false', 'true', 'false']);
 
-        expect(windowButtons().map(button => button.textContent)).toEqual(['1', '2', '3', '4', '5', '6']);
+        expect(windowButtons().map(shownText)).toEqual(['1', '2', '3', '4', '5', '6']);
         expect(pressed(windowButtons())).toEqual(['false', 'false', 'true', 'false', 'false', 'false']);
         expect(container.querySelector('[data-settings-row="libraryWallWindows"]')?.textContent)
             .toContain('options.libraryWallWindowsOption:{"count":3,"percent":25}');
@@ -157,7 +164,8 @@ describe('BravaisWallGroup', () => {
         expect(windowButtons()).toEqual([]);
 
         act(() => lookButtons()[1].click());
-        expect(windowButtons().find(button => button.getAttribute('aria-pressed') === 'true')?.textContent).toBe('5');
+        const picked = windowButtons().find(button => button.getAttribute('aria-pressed') === 'true');
+        expect(picked ? shownText(picked) : null).toBe('5');
     });
 
     // The group is drawn only under bravais, so the settings search may only offer it then.

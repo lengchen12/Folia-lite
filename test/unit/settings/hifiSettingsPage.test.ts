@@ -95,7 +95,14 @@ const click = async (element: Element) => {
         element.dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true, detail: 1 }));
     });
 };
-const buttonWithText = (text: string) => [...document.querySelectorAll('button')].find(item => item.textContent === text);
+/** The text a reader sees: Segmented draws the chosen label inside the mark under aria-hidden. */
+const shownText = (node: Node): string => {
+    if (node.nodeType === Node.TEXT_NODE) return node.textContent ?? '';
+    if (node.nodeType !== Node.ELEMENT_NODE) return '';
+    if ((node as Element).getAttribute('aria-hidden') === 'true') return '';
+    return [...node.childNodes].map(shownText).join('');
+};
+const buttonWithText = (text: string) => [...document.querySelectorAll('button')].find(item => shownText(item) === text);
 /** mpv is the chosen engine. */
 const MPV = { folia_hifi_enabled: 'true' };
 const unmount = async () => {

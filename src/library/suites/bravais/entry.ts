@@ -51,6 +51,10 @@ const BravaisStage = React.lazy(() => import('./BravaisStage'));
 const BravaisHome = React.lazy(() => import('./BravaisHome'));
 const BravaisCollection = React.lazy(() => import('./BravaisCollection'));
 const BravaisArtist = React.lazy(() => import('./BravaisArtist'));
+// 空闲预取（宿主在页面空下来时调 manifest.preload）：与上面的 React.lazy 指向同一批 chunk，提前取下来并解析，
+// 冷启动落在探索页时第一次切回首页墙不用等它们加载。
+const preloadBravaisHome = () => import('./BravaisHome');
+const preloadBravaisStage = () => import('./BravaisStage');
 
 // 集合页（B7 齐了 grid 的 23 个，入口见设计稿 §10.2）：聚焦卡主按钮（播放 / 入队）、文字链接（专辑 / 歌手）与「⋯」
 // （移出 / 不喜欢、手动匹配、加入歌单）；缝里的播放全部 / 入队、过滤输入位（缝自己的，墙上直接打字）、收藏星标、元数据行的续传、
@@ -214,6 +218,10 @@ const bravais: LibrarySuiteManifest = {
     stage: BravaisStage,
     // 进 / 出 Lattice 走翻牌交接（设计稿 §7「进入队列」；stage 里的 useBravaisWallHandoff）。
     stageWallHandoff: true,
+    preload: target => {
+        if (target === 'home') void preloadBravaisHome();
+        else if (target === 'stage') void preloadBravaisStage();
+    },
     surfaces: {
         home: { component: BravaisHome, actions: HOME_ACTIONS },
         collection: { component: BravaisCollection, actions: COLLECTION_ACTIONS },

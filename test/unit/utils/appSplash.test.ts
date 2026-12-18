@@ -40,8 +40,8 @@ afterEach(() => {
 });
 
 describe('splash timing constants', () => {
-    it('keeps the minimum long enough for the fade-in and has a bounded watchdog', () => {
-        expect(SPLASH_MIN_VISIBLE_MS).toBe(600);
+    it('releases as soon as the landing page is ready and has a bounded watchdog', () => {
+        expect(SPLASH_MIN_VISIBLE_MS).toBe(0);
         expect(SPLASH_MAX_WAIT_MS).toBe(8000);
     });
 });

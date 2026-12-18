@@ -1,6 +1,6 @@
 /* src/components/glass/glassSurface.css
    普通玻璃面的表面光泽与厚度：
-   - ::before 画在内容之下：顶部定向高光、内侧柔光、指针光斑与按压光池；
+   - ::before 画在内容之下：顶部定向高光、内侧柔光与底部光池；
    - ::after 画一圈 1px 渐变边框（高光 / 细微色散 / 底暗边），只动光泽，不覆盖宿主背景。
    胶囊有自己的折射皮（CapsuleGlass.tsx + capsule.css），这里排除它。 */
 
@@ -19,17 +19,13 @@
     background:
         radial-gradient(120% 85% at 16% -12%, rgba(255, 255, 255, 0.16), transparent 46%),
         linear-gradient(180deg, rgba(255, 255, 255, 0.07) 0%, rgba(255, 255, 255, 0) 26%, rgba(0, 0, 0, 0) 74%, rgba(0, 0, 0, 0.14) 100%),
-        radial-gradient(ellipse 58% 46% at 50% 104%, rgba(255, 255, 255, calc(0.08 + var(--glass-press, 0) * 0.18)), transparent 72%),
-        radial-gradient(circle 160px at var(--glass-light-x, 50%) var(--glass-light-y, 0%), rgba(255, 255, 255, calc(var(--glass-light-o, 0) * 0.20)), transparent 70%);
+        radial-gradient(ellipse 58% 46% at 50% 104%, rgba(255, 255, 255, 0.08), transparent 72%);
     box-shadow:
         inset 0 0 0 1px rgba(255, 255, 255, 0.10),
         inset 0 1px 0 rgba(255, 255, 255, 0.22),
         inset 0 -1px 0 rgba(0, 0, 0, 0.22),
         inset 0 0 26px rgba(255, 255, 255, 0.035);
-    transform: scale(calc(1 - var(--glass-press, 0) * 0.035));
-    transition:
-        transform 180ms cubic-bezier(0.22, 1, 0.36, 1),
-        opacity 220ms ease;
+    transition: opacity 220ms ease;
 }
 
 [data-glass='on']:not(.capsule):not(.fpf__scrim):not(.qp__scrim):not(.hdp__scrim):not([aria-hidden])::before,
@@ -45,8 +41,7 @@
     background:
         radial-gradient(120% 85% at 16% -12%, rgba(255, 255, 255, 0.34), transparent 46%),
         linear-gradient(180deg, rgba(255, 255, 255, 0.16) 0%, rgba(255, 255, 255, 0) 28%, rgba(0, 0, 0, 0) 72%, rgba(0, 0, 0, 0.05) 100%),
-        radial-gradient(ellipse 58% 46% at 50% 104%, rgba(255, 255, 255, calc(0.12 + var(--glass-press, 0) * 0.2)), transparent 72%),
-        radial-gradient(circle 160px at var(--glass-light-x, 50%) var(--glass-light-y, 0%), rgba(255, 255, 255, calc(var(--glass-light-o, 0) * 0.34)), transparent 70%);
+        radial-gradient(ellipse 58% 46% at 50% 104%, rgba(255, 255, 255, 0.12), transparent 72%);
     box-shadow:
         inset 0 0 0 1px rgba(255, 255, 255, 0.5),
         inset 0 1px 0 rgba(255, 255, 255, 0.76),
@@ -91,7 +86,6 @@
     [data-glass]:not(.capsule)::before,
     [data-glass]:not(.capsule)::after {
         transition: none;
-        transform: none;
     }
 }
 

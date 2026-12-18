@@ -1,6 +1,6 @@
 // src/hooks/useStartupSplashGate.ts
 // 启动遮罩的统一门（A1 + 统一走门）：
-// - 遮罩至少要显示到 F 淡入播完（SPLASH_MIN_VISIBLE_MS，reduced-motion 时为 0）；
+// - 落地页一就绪立即淡出，不等 F 动画（SPLASH_MIN_VISIBLE_MS 现为 0）；
 // - 落地页按自己的口径报告就绪（startupReadiness）；
 // - 两道门槛都满足才 hideAppSplash()；到 SPLASH_MAX_WAIT_MS 仍未满足则强制淡出并留日志。
 // 远程控制窗口走 direct：挂载即隐藏，与改前一致。
@@ -45,12 +45,6 @@ const readStaticInputs = (): StartupStaticInputs => ({
     hasSearchRoute: typeof window !== 'undefined' && parseSearchHash(window.location.hash) !== null,
 });
 
-const prefersReducedMotion = (): boolean => (
-    typeof window !== 'undefined'
-    && typeof window.matchMedia === 'function'
-    && window.matchMedia('(prefers-reduced-motion: reduce)').matches
-);
-
 const hasSplashElement = (): boolean => (
     typeof document !== 'undefined' && document.getElementById('app-splash') !== null
 );
@@ -87,7 +81,7 @@ export const useStartupSplashGate = ({ direct = false }: { direct?: boolean } = 
             currentView,
         };
         const target = resolveStartupSplashTarget(inputs);
-        const minVisibleMs = prefersReducedMotion() ? 0 : SPLASH_MIN_VISIBLE_MS;
+        const minVisibleMs = SPLASH_MIN_VISIBLE_MS;
         const elapsedMs = splashElapsedMs();
         const evaluation = evaluateStartupSplash({
             target,

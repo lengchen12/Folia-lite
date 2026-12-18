@@ -27,6 +27,9 @@ const Lattice = lazy(loadLattice);
 import { useVisualizerAroundWall, wallExitCompleted, WALL_LAYER } from './components/app/lattice/wallLayer';
 import { useMorphKeepsHost } from './components/collectionFlight';
 import { markStartupOnce } from './services/debug/startupTrace';
+import { preloadLibraryStage, preloadLibrarySurface } from './library/registry';
+import { useLibrarySuiteStore } from './library/core/suite/useLibrarySuiteStore';
+import { whenIdle } from './utils/whenIdle';
 import LegacyModelsPrompt from './components/modal/LegacyModelsPrompt';
 import LyricExportDialogHost from './components/panelTab/LyricExportDialogHost';
 import HistoryDayPanel from './components/app/overlays/history-day/HistoryDayPanel';
@@ -1813,6 +1816,23 @@ export default function App() {
         const timer = setTimeout(() => { void loadLattice(); }, 1500);
         return () => clearTimeout(timer);
     }, [hasHomeWallPeer]);
+    // 反向预取：冷启动落在探索（Lattice）时首页墙还没挂过，第一次切到目录 / 歌手 / 专辑 / 歌单卡片墙要现加载
+    // bravais 的首页与 stage chunk（含 160 KB CSS）并解析模块，点下去那一帧明显掉帧。页面空下来先取下来，和上面预取 Lattice 对称。
+    const librarySuiteId = useLibrarySuiteStore(state => state.suite);
+    useEffect(() => {
+        if (currentView !== 'lattice') return undefined;
+        let cancelIdle: (() => void) | undefined;
+        const timer = setTimeout(() => {
+            cancelIdle = whenIdle(() => {
+                preloadLibrarySurface('home', librarySuiteId);
+                preloadLibraryStage(librarySuiteId);
+            }, 1200);
+        }, 300);
+        return () => {
+            clearTimeout(timer);
+            cancelIdle?.();
+        };
+    }, [currentView, librarySuiteId]);
     const { shouldKeepHomeMounted, shouldShowHomeSurface, shouldRevealHomeSurface } = buildHomeSurfacePresentation({
         currentView,
         isPanelOpen,

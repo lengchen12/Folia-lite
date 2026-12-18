@@ -755,15 +755,21 @@ declare global {
       /** macOS wallpaper mode with Stage Manager on and the desktop icons shown, without the Accessibility grant the click guard needs (issue #698). */
       onWallpaperAccessibilitySuggested?: (callback: () => void) => () => void;
       /**
-       * Windows only: the GPU choice this run started with (a later change waits for a restart), whether
-       * it came from the setting or a command-line switch, and the name of the adapter Chromium renders
-       * on. null off Windows or when the asking page is not the main window.
+       * Windows only: the GPU choice this run started with (a later change waits for a restart) and
+       * whether it came from the setting or a command-line switch. null off Windows or when the asking
+       * page is not the main window. Answers at once; the active adapter is read by getActiveGpu.
        */
       getGpuPreferenceState?: () => Promise<{
           applied: 'auto' | 'high-performance' | 'low-power';
           source: 'setting' | 'command-line';
-          activeGpu: string | null;
       } | null>;
+      /**
+       * Windows only: reads the name of the adapter Chromium renders on, on demand (the settings page's
+       * 检测 button). This asks for the complete GPU info, which on Windows stops the GPU process about
+       * half a second and freezes every window's frames, so opening the page never calls it. null off
+       * Windows, when the asking page is not the main window, or when no active adapter could be read.
+       */
+      getActiveGpu?: () => Promise<string | null>;
       /** The connected displays and the display chosen for wallpaper mode. null when the asking page is not the main window. */
       getWallpaperDisplays?: () => Promise<ElectronWallpaperDisplaysState | null>;
       /** Chooses a connected display by id, or automatic with null; a running wallpaper moves at once. Answers the new state. */

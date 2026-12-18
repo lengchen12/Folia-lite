@@ -6,7 +6,6 @@ import { useImmersiveGlassStore } from '../../stores/useImmersiveGlassStore';
 import { getDisplacementMapAsync } from './displacementCache';
 import { useGlassBudget } from './glassBudget';
 import { GlassFilterDefs } from './GlassFilterDefs';
-import { useGlassPointerLight } from './useGlassPointerLight';
 import {
     GLASS_PRESETS,
     GLASS_SATURATE,
@@ -146,9 +145,6 @@ export function useGlassSurface({
         attached.current = null;
         if (timer.current !== null) window.clearTimeout(timer.current);
     }, []);
-
-    // 指针光斑 / 按压光池只写 CSS 变量，供 CSS 表面层使用；关闭沉浸光感时不挂监听。
-    useGlassPointerLight(targetRef, settings.enabled);
 
     const material = resolveGlassMaterial(preset, settings, size, daylight, {
         unsupported,

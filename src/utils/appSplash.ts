@@ -1,13 +1,13 @@
 // src/utils/appSplash.ts
-// 控制 index.html 内联的首屏加载遮罩：启动门确认 F 淡入播完且落地页就绪后淡出，淡出结束再从 DOM 摘掉。
+// 控制 index.html 内联的首屏加载遮罩：启动门确认落地页就绪且遮罩已露够时间后淡出，淡出结束再从 DOM 摘掉。
 import { markStartupOnce } from '../services/debug/startupTrace';
 
 const SPLASH_ELEMENT_ID = 'app-splash';
 // 与 index.html 中 #app-splash 的 transition 时长保持一致。
 const FADE_OUT_MS = 320;
 
-/** 与 index.html 的 app-splash-in 对齐：180ms 延迟 + 420ms 淡入，F 至少完整播一遍。 */
-export const SPLASH_MIN_VISIBLE_MS = 600;
+/** 不等 F 动画：落地页一就绪就淡入主页（2026-12-18 按用户口径，最小可见时间 0）。 */
+export const SPLASH_MIN_VISIBLE_MS = 0;
 /** 看门狗：到时仍未就绪也强制淡出，绝不把窗口永久盖住。 */
 export const SPLASH_MAX_WAIT_MS = 8000;
 

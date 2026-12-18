@@ -4,11 +4,23 @@
 > 进探索页还会闪一下「正在加载曲库」。目标：**F 动画完整播完后淡出，淡出时落地页已经是就绪画面**。
 > 方案已定：**A1（保留动画到它自己的 600ms 结束）+ 统一走门（一个门决定何时隐藏，所有落地面各自报告就绪）**。
 
+> **2026-12-18 修订（冷启动体验）**：原方案里 F 的 180ms 延迟 + 420ms 淡入本身成了「先白/黑屏几百毫秒，
+> 再缓慢冒出 F」的来源，且主窗口在首帧绘制前就显示。现改为：
+> 1. `index.html` 的 `.app-splash-inner` **不再淡入**（去掉 `opacity:0` 与 `app-splash-in` 延迟动画），
+>    F 首帧即完整可见；淡出时 F 自己 `opacity→0 + scale(0.94)`（280ms）与 `#app-splash` 320ms 淡出叠成
+>    「交替淡出淡入」切到已就绪的主页。`<script src="/runtime-config.js">` 从 `<head>` 移到 body 遮罩标记之后。
+> 2. `src/index.tsx` 把 `import('./bootstrap')` 推迟到首帧绘制之后（双 rAF，400ms 兜底），
+>    不再让 bootstrap 的整张依赖图挡住启动屏首绘。
+> 3. `electron/main.cjs` 普通桌面启动用 `createWindow({ showImmediately: false })` 隐藏创建窗口，
+>    在 `ready-to-show`（首帧已画出）才 `show()+focus()`，4s 兜底并打 `windowShowFallback`；
+>    壁纸模式与 `FOLIA_SMOKE=1` 保持立即可见。窗口不再出现首帧前的白/黑空窗。
+> 4. `SPLASH_MIN_VISIBLE_MS` 改为 0（2026-12-18 用户口径：主页一就绪不管 F 播到哪一步都直接淡入主页）；其余统一走门口径不变。
+> 10§ 里的测试/验收口径不变；`splashHidden` 仍由 `hideAppSplash` 在 320ms 后打点。
+
 ## 0. 行为定义（先看这一页）
 
 - **门槛**：同一个「门」同时看两件事——
-  1. 动画播完：从 `index.html` 解析遮罩起算，至少 `SPLASH_MIN_VISIBLE_MS = 600ms`
-     （`app-splash-in` = 180ms 延迟 + 420ms 淡入，`index.html:92`、`:165-171`；漂移循环继续跑，不要求等 2400ms）。
+  1. 最小可见时间：`SPLASH_MIN_VISIBLE_MS = 0`（不再等 F 动画；落地页就绪即淡出）。
   2. 落地页就绪：见 §3 的四种落地面口径（首页 / 探索墙 / 队列墙 / 播放页）。
 - **淡出**：两道门槛都满足 → `hideAppSplash()` 加 `is-hiding`（320ms 淡出，`index.html:67-70`）→ 元素移除。
 - **看门狗**：从遮罩解析起 `SPLASH_MAX_WAIT_MS = 8000ms` 仍未满足 → 强制淡出并打 `splashGateTimeout`，绝不把窗口永久盖住。
@@ -147,7 +159,7 @@ let restoreOutcome = 'none';
 ### 5.1 `src/utils/appSplash.ts`（改）
 
 - 新增常量并写注释配对 `index.html`：
-  - `SPLASH_MIN_VISIBLE_MS = 600`（`app-splash-in` 180ms + 420ms，`index.html:92,165-171`）
+  - `SPLASH_MIN_VISIBLE_MS = 0`（落地页就绪即淡出）
   - `SPLASH_MAX_WAIT_MS = 8000`
 - 新增 `splashElapsedMs(): number`：读 `window.__FOLIA_SPLASH_START__`（见 §5.2）作起点；没有则退回 `0`/`performance.now()`。测试/无 DOM 环境返回 0。
 - `hideAppSplash()` 加幂等守卫（`hideStarted` 模块变量；元素已不在时也安全），其余行为不变（加 `is-hiding` → `FADE_OUT_MS = 320` 移除 → `markStartupOnce('splashHidden')`）。
@@ -217,7 +229,7 @@ export const AppSplashGate: React.FC<{ children: React.ReactNode }> = ({ childre
 6. **第二窗口 playback handoff**（`canRestoreSession === false`，`App.tsx:750`）：恢复 effect 立即 `emitQueueDecided` + `markStartupRestoreSettled('skipped')`，不白等 8s。
 7. **远程控制窗口**（`remote=1`）：`direct: !isMainAppSurface` → 挂载即隐藏，和改前一样。
 8. **`splash=0`（壁纸）**：inline 脚本已删元素，hook 见元素不存在即返回（`hideAppSplash` 也安全）。
-9. **`splash=bare`（透明主窗）**：元素在、无底色 → 走门；`minVisibleMs` 仍生效（F 淡入 600ms），之后淡出无底色问题。
+9. **`splash=bare`（透明主窗）**：元素在、无底色 → 走门；落地页就绪即淡出，无底色问题。
 10. **`prefers-reduced-motion: reduce`**：`minVisibleMs=0`。
 11. **StrictMode / dev 双调 effect**：所有 mark 幂等；`hideAppSplash` 幂等；计时器在 cleanup 清掉。
 12. **首次启动的引导弹窗**（`useStartupExperienceGate`）：不影响门，弹窗渲染在 App 内、遮罩退场后可见。
