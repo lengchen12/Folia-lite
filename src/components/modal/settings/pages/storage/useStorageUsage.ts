@@ -3,8 +3,15 @@ import { useEffect, useState } from 'react';
 // 占用总览（M2-07 第 1 组）：数字由主进程量，渲染端只负责显示。
 // 主进程那一侧有 300 ms 预算，超了会带 `partial` 回来；这里同样不重试，一次挂载量一次。
 
+export interface CoverStorageUsage {
+    total: number;
+    original: number;
+    thumbnails: Record<string, number>;
+    legacy: number;
+}
+
 export interface StorageUsage {
-    covers: number;
+    covers: CoverStorageUsage;
     audioCache: number;
     artifacts: number;
     logs: number;

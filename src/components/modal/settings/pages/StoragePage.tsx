@@ -18,7 +18,7 @@ import {
     getSpectrumCacheStats,
     type SpectrumCacheStats,
 } from '../../../../services/spectrum/spectrumClient';
-import { formatBytes, useStorageUsage } from './storage/useStorageUsage';
+import { formatBytes, useStorageUsage, type CoverStorageUsage } from './storage/useStorageUsage';
 import { closeSettings } from '../../../../stores/useSettingsModalStore';
 import { Button, Group, Row, Value, useSettingsKitTheme, type SettingsOptionDef } from '../kit';
 import { openLyricExportDialog } from '../../../../stores/useLyricExportDialogStore';
@@ -254,6 +254,18 @@ const StoragePage: React.FC = () => {
     };
 
     const value = (bytes: number | undefined) => (usage === null ? '—' : formatBytes(bytes ?? 0));
+    const coverValue = (covers: CoverStorageUsage | undefined) => {
+        if (covers === undefined) return '—';
+        const parts = [
+            t('options.usageCoversOriginal', { size: formatBytes(covers.original) }),
+            ...[256, 512, 1024].map(width => t('options.usageCoversThumbnail', {
+                width,
+                size: formatBytes(covers.thumbnails[String(width)] ?? 0),
+            })),
+        ];
+        if (covers.legacy > 0) parts.push(t('options.usageCoversLegacy', { size: formatBytes(covers.legacy) }));
+        return parts.join(' | ');
+    };
 
     return (
         <>
@@ -262,7 +274,7 @@ const StoragePage: React.FC = () => {
                     <Row key={category} option={option}>
                         <Value>
                             {category === 'cover'
-                                ? value(usage?.covers)
+                                ? coverValue(usage?.covers)
                                 : cacheSizes[category]}
                         </Value>
                         <Button onClick={() => clearRow(category)} disabled={isCleaning === category}>

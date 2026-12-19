@@ -225,6 +225,7 @@ exports[`store contract > keeps every localStorage key the stores read or write 
   "video_layer_opacity",
   "video_layer_url",
   "visualizer_background_mode",
+  "visualizer_double_click_switch",
   "visualizer_frame_rate",
   "visualizer_glow_blur_quantize",
   "visualizer_mode",

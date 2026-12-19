@@ -286,6 +286,7 @@ export const STORAGE_KEYS = [
     'web:video_layer_opacity',
     'web:video_layer_url',
     'web:visualizer_background_mode',
+    'web:visualizer_double_click_switch',
     'web:visualizer_frame_rate',
     'web:visualizer_glow_blur_quantize',
     'web:visualizer_mode',

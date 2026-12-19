@@ -6642,15 +6642,29 @@ ipcMain.handle('reveal-artifact', firstParty('reveal-artifact', async (_event, f
  * 三条约束（M2-07）：① 只读——不碰任何文件内容；② 跳过符号链接，别把用户的整盘算进来；
  * ③ 有时间预算，超了就带着 partial 标记返回已量到的部分，调用方缓存 60 秒再用。
  */
-/** Thumbnail bytes only: the .bin covers are library data, not a cache the row may free. */
-async function measureCoverThumbnailBytes(directory) {
-  let total = 0;
+/**
+ * Cover bytes in userData: the `.bin` originals (library data, the only copy) and every derived
+ * `.N.jpg` thumbnail, broken out per width so the settings row can say what makes up the total.
+ */
+async function measureLocalCoverAssets(directory) {
+  let original = 0;
+  const thumbnails = { 256: 0, 512: 0, 1024: 0 };
   const entries = await fsp.readdir(directory, { withFileTypes: true }).catch(() => []);
   for (const entry of entries) {
-    if (!entry.isFile() || !/\.\d+\.jpg$/.test(entry.name)) continue;
-    total += (await fsp.stat(path.join(directory, entry.name)).catch(() => ({ size: 0 }))).size;
+    if (!entry.isFile()) continue;
+    const isOriginal = entry.name.endsWith('.bin');
+    const thumbnailMatch = isOriginal ? null : /\.(\d+)\.jpg$/.exec(entry.name);
+    if (!isOriginal && !thumbnailMatch) continue;
+    const { size } = await fsp.stat(path.join(directory, entry.name)).catch(() => ({ size: 0 }));
+    if (isOriginal) {
+      original += size;
+      continue;
+    }
+    const width = Number(thumbnailMatch[1]);
+    thumbnails[width] = (thumbnails[width] ?? 0) + size;
   }
-  return { bytes: total, partial: false };
+  const thumbnailBytes = Object.values(thumbnails).reduce((sum, bytes) => sum + bytes, 0);
+  return { original, thumbnails, total: original + thumbnailBytes };
 }
 
 async function measureDirectoryBytes(directory, budgetMs = 300) {
@@ -6701,7 +6715,7 @@ async function getStorageUsage() {
   const startedAt = Date.now();
   const [legacyCovers, localCovers, audioCache, artifacts, logs, chromiumCache, crashLogs] = await Promise.all([
     measureDirectoryBytes(getCoverCacheDirectory()),
-    measureCoverThumbnailBytes(getLocalCoverAssetDirectory(app.getPath('userData'))),
+    measureLocalCoverAssets(getLocalCoverAssetDirectory(app.getPath('userData'))),
     measureDirectoryBytes(getAudioCacheDirectory()),
     measureDirectoryBytes(path.join(app.getPath('userData'), 'artifacts')),
     measureDirectoryBytes(app.getPath('logs')),
@@ -6712,14 +6726,19 @@ async function getStorageUsage() {
     // 只量后者会让「日志」一栏漏掉崩溃记录，清除按钮也只清一半。
     measureCrashLogBytes(),
   ]);
-  const covers = { bytes: legacyCovers.bytes + localCovers.bytes, partial: legacyCovers.partial || localCovers.partial };
+  const covers = {
+    total: legacyCovers.bytes + localCovers.total,
+    original: localCovers.original,
+    thumbnails: localCovers.thumbnails,
+    legacy: legacyCovers.bytes,
+  };
   const usage = {
-    covers: covers.bytes,
+    covers,
     audioCache: audioCache.bytes,
     artifacts: artifacts.bytes,
     logs: logs.bytes + crashLogs.bytes,
     chromiumCache: chromiumCache.bytes,
-    partial: covers.partial || audioCache.partial || artifacts.partial || logs.partial || chromiumCache.partial || crashLogs.partial,
+    partial: legacyCovers.partial || audioCache.partial || artifacts.partial || logs.partial || chromiumCache.partial || crashLogs.partial,
     elapsedMs: Date.now() - startedAt,
   };
   if (usage.partial || usage.elapsedMs > 300) {

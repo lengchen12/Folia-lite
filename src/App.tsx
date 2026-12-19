@@ -118,6 +118,7 @@ import { useLocalLibraryCatalog } from './hooks/useLocalLibraryCatalog';
 import { usePlaybackVisualizerBridge } from './components/app/playback/bridges/usePlaybackVisualizerBridge';
 import { useLyricReadHead } from './components/app/playback/bridges/useLyricReadHead';
 import { useRandomVisualizerMode } from './hooks/useRandomVisualizerMode';
+import { useVisualizerDoubleClickSwitch } from './hooks/useVisualizerDoubleClickSwitch';
 import { useSessionRestoreController } from './components/app/playback/restore/useSessionRestoreController';
 import { useSongThemeAutoGeneration } from './hooks/useSongThemeAutoGeneration';
 import { useThemeController } from './hooks/useThemeController';
@@ -1878,6 +1879,7 @@ export default function App() {
     useEffect(() => {
         setVisualizerParked(!shouldMountVisualizer);
     }, [shouldMountVisualizer]);
+    const handleVisualizerDoubleClick = useVisualizerDoubleClickSwitch(currentView === 'player' && visualizerArmed);
     const blursVisualizerBackdrop = resolveVisualizerBackdropBlur({ shouldRevealHomeSurface, backdropBlur: libraryBackdropBlur });
 
     // The two automix decks are identical and interchangeable. Every handler below ignores the
@@ -2166,6 +2168,7 @@ export default function App() {
             data-library-backdrop-blur={blursVisualizerBackdrop || undefined}
             style={visualizerBackdropStyle(blursVisualizerBackdrop)}
             onClick={handleContainerClick}
+            onDoubleClick={handleVisualizerDoubleClick}
         >
             <PlayerBottomBarLayoutContext.Provider value={currentView === 'player'}>
                 {visualizerArmed && <SceneHost {...visualizerRendererModel} songThemePair={songThemePair} animateStyleSwitch />}

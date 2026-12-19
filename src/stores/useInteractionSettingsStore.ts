@@ -16,6 +16,7 @@ const SLIDE_TARGET_KEY = 'grid_action_button_slide_target';
 const PALETTE_HOTKEY_KEY = 'grid_command_palette_hotkey';
 const QUEUE_PALETTE_KEEP_OPEN_KEY = 'queue_palette_keep_open';
 const VISUALIZER_PICKER_KEEP_OPEN_KEY = 'visualizer_picker_keep_open';
+const VISUALIZER_DOUBLE_CLICK_SWITCH_KEY = 'visualizer_double_click_switch';
 const CUSTOM_SHORTCUT_LETTER_KEY = 'custom_shortcut_letter';
 const CUSTOM_SHORTCUT_COMMAND_KEY = 'custom_shortcut_command';
 const GLOBAL_SHORTCUT_BINDINGS_KEY = 'global_shortcut_bindings';
@@ -111,6 +112,11 @@ export type InteractionSettingsState = {
     queuePaletteKeepOpen: boolean;
     /** Keep the visualizer picker open after choosing a mode, so modes can be tried one after another. */
     visualizerPickerKeepOpen: boolean;
+    /**
+     * Double-clicking the player page's visual surface rerolls the lyric animation from the random
+     * pool. On by default: double-click is otherwise unused there; the switch turns the gesture off.
+     */
+    visualizerDoubleClickSwitch: boolean;
     /** Alt + this letter runs `customShortcutCommandId`. Null means no shortcut is defined. */
     customShortcutLetter: string | null;
     customShortcutCommandId: string | null;
@@ -126,6 +132,7 @@ export type InteractionSettingsState = {
     handleToggleGridCommandPaletteHotkey: (enable: boolean) => void;
     setQueuePaletteKeepOpen: (enable: boolean) => void;
     setVisualizerPickerKeepOpen: (enable: boolean) => void;
+    setVisualizerDoubleClickSwitch: (enable: boolean) => void;
     setCustomShortcutLetter: (letter: string | null) => void;
     setCustomShortcutCommandId: (commandId: string | null) => void;
     setGlobalShortcutBinding: (slot: number, patch: Partial<GlobalShortcutBinding>) => void;
@@ -137,6 +144,7 @@ export const useInteractionSettingsStore = create<InteractionSettingsState>((set
     gridCommandPaletteHotkey: getStoredBoolean(PALETTE_HOTKEY_KEY, false),
     queuePaletteKeepOpen: getStoredBoolean(QUEUE_PALETTE_KEEP_OPEN_KEY, false),
     visualizerPickerKeepOpen: getStoredBoolean(VISUALIZER_PICKER_KEEP_OPEN_KEY, false),
+    visualizerDoubleClickSwitch: getStoredBoolean(VISUALIZER_DOUBLE_CLICK_SWITCH_KEY, true),
     customShortcutLetter: readShortcutLetter(),
     customShortcutCommandId: getStoredString(CUSTOM_SHORTCUT_COMMAND_KEY, '') || null,
     globalShortcutBindings: readGlobalShortcutBindings(),
@@ -157,6 +165,10 @@ export const useInteractionSettingsStore = create<InteractionSettingsState>((set
     setVisualizerPickerKeepOpen: (enable) => {
         setStoredBoolean(VISUALIZER_PICKER_KEEP_OPEN_KEY, enable);
         set({ visualizerPickerKeepOpen: enable });
+    },
+    setVisualizerDoubleClickSwitch: (enable) => {
+        setStoredBoolean(VISUALIZER_DOUBLE_CLICK_SWITCH_KEY, enable);
+        set({ visualizerDoubleClickSwitch: enable });
     },
     setCustomShortcutLetter: (letter) => {
         const normalised = letter && /^[a-z]$/i.test(letter) ? letter.toLowerCase() : null;

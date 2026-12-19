@@ -21,3 +21,13 @@ export const pickRandomVisualizerMode = (
     const candidates = alternatives.length > 0 ? alternatives : selected;
     return candidates[Math.floor(random() * candidates.length)];
 };
+
+/** Picks a different style for a reroll the listener asked for; null when the pool leaves no alternative. */
+export const rerollVisualizerMode = (
+    modes: readonly VisualizerMode[],
+    current: VisualizerMode,
+    random: () => number = Math.random,
+): VisualizerMode | null => {
+    const next = pickRandomVisualizerMode(modes, current, random);
+    return next === current ? null : next;
+};

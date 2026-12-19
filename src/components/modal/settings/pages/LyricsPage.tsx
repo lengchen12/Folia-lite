@@ -16,6 +16,7 @@ import { ChosenSceneName } from '../../../scenes/settings/SceneWindow';
 import { getVisualizerModeLabel } from '../../../visualizer/registry';
 import { usePlayerChromeSettingsStore } from '../../../../stores/usePlayerChromeSettingsStore';
 import { useVisualizerSettingsStore } from '../../../../stores/useVisualizerSettingsStore';
+import { useInteractionSettingsStore } from '../../../../stores/useInteractionSettingsStore';
 import { openLyricsTranslationWorkspace, openLyricsWorkspace } from '../../../../stores/useLyricsWorkspaceStore';
 import { closeSettings } from '../../../../stores/useSettingsModalStore';
 import { readWordDistribution, saveWordDistribution, type WordDistribution } from '../../../../services/lyrics/wordDistributionPreference';
@@ -45,6 +46,7 @@ const WORKSPACE: SettingsGroupDef = {
 
 const O = {
     lyricsAnimation: option(RENDER, 'lyricsAnimationAdjust', 'options.lyricsAnimationAdjust'),
+    doubleClickSwitch: option(RENDER, 'doubleClickVisualizerSwitch', 'options.doubleClickVisualizerSwitch'),
     scene: option(RENDER, 'scene', 'ui.scene'),
     // Not a row of its own: it lives in the scene window, so a search for it lands on the group with the scene row.
     soundTracing: option(RENDER, 'soundTracing', 'ui.soundTracing'),
@@ -78,6 +80,8 @@ const LyricsPage: React.FC = () => {
     const { onOpenVisPlayground, onOpenSceneWindow } = useSettingsPage();
     const visualizerMode = useVisualizerSettingsStore(state => state.visualizerMode);
     const randomEnabled = useVisualizerSettingsStore(state => state.randomVisualizerModePerSong);
+    const doubleClickSwitch = useInteractionSettingsStore(state => state.visualizerDoubleClickSwitch);
+    const setDoubleClickSwitch = useInteractionSettingsStore(state => state.setVisualizerDoubleClickSwitch);
     const { nativeBlurEnabled, handleTogglePlayerPageNativeBlur } = usePlayerChromeSettingsStore(useShallow(state => ({
         nativeBlurEnabled: state.enablePlayerPageNativeBlur,
         handleTogglePlayerPageNativeBlur: state.handleTogglePlayerPageNativeBlur,
@@ -353,6 +357,9 @@ const LyricsPage: React.FC = () => {
                 )}
                 <Row option={O.lyricsAnimation} hint={t('options.lyricsRendererDesc')} onClick={onOpenVisPlayground}>
                     <Value>{randomEnabled ? t('ui.visualizerRandom') : getVisualizerModeLabel(visualizerMode, t)}</Value>
+                </Row>
+                <Row option={O.doubleClickSwitch} hint={t('options.doubleClickVisualizerSwitchDesc')}>
+                    <Toggle checked={doubleClickSwitch} onChange={setDoubleClickSwitch} />
                 </Row>
                 <Row option={O.scene} hint={t('options.sceneWindowDesc')} tag={t('ui.sceneBeta')} onClick={onOpenSceneWindow}>
                     <Value><ChosenSceneName /></Value>
