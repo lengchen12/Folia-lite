@@ -39,7 +39,7 @@ export interface LyricExportManifest {
 
 /**
  * Hands out file names unique within the archive. Compared case-insensitively because Windows and
- * macOS would otherwise merge `Song.lrc` and `song.lrc` on extraction.
+ * Case-insensitive extraction would otherwise merge `Song.lrc` and `song.lrc`.
  */
 export const createUniqueNameAllocator = () => {
     const taken = new Set<string>();

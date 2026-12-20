@@ -46,7 +46,7 @@ describe('the audio workspace', () => {
         expect(useAudioWorkspaceStore.getState().section).toBe('output');
     });
 
-    it('names the five sections in the order the rail draws them', () => {
-        expect(AUDIO_WORKSPACE_SECTIONS).toEqual(['listening', 'remix', 'flow', 'inspect', 'output']);
+    it('names the seven sections in the order the rail draws them', () => {
+        expect(AUDIO_WORKSPACE_SECTIONS).toEqual(['listening', 'loudness', 'remix', 'flow', 'inspect', 'output', 'batch']);
     });
 });

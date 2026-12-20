@@ -1,0 +1,187 @@
+// test/unit/services/stemMixer/stemBatch.test.ts
+// 批量生成伴奏：按歌单顺序逐首处理、取消后不继续、缺失歌曲/无分离能力都能落在一个清晰的结果里。
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+
+const mocks = vi.hoisted(() => ({
+    getLocalPlaylists: vi.fn(),
+    getLocalSong: vi.fn(),
+    getLocalSongs: vi.fn(),
+    readTrackBytes: vi.fn(),
+    decodeTrackAtRate: vi.fn(),
+    runStemPass: vi.fn(),
+    modelsPresent: vi.fn(),
+    gpuStemsUsable: vi.fn(),
+    saveStemArtifact: vi.fn(),
+}));
+
+vi.mock('@/services/localPlaylistService', () => ({ getLocalPlaylists: mocks.getLocalPlaylists }));
+vi.mock('@/services/db', () => ({ getLocalSong: mocks.getLocalSong, getLocalSongs: mocks.getLocalSongs }));
+vi.mock('@/services/playbackAdapters', () => ({
+    buildUnifiedLocalSong: ({ localSong }: { localSong: { id: string; title?: string } }) => ({
+        id: localSong.id,
+        title: localSong.title ?? '',
+        durationMs: 2 * 60 * 1000,
+    }),
+}));
+vi.mock('@/services/beatFx/beatFxSource', () => ({ readTrackBytes: mocks.readTrackBytes }));
+vi.mock('@/services/playbackRecovery/representationRegistry', () => ({
+    getPlaybackAnalysisTarget: (song: { id: string }) => ({ key: `key-${song.id}`, representation: 'source' }),
+}));
+vi.mock('@/services/analysis/trackBytes', () => ({ decodeTrackAtRate: mocks.decodeTrackAtRate }));
+vi.mock('@/services/analysis/trackAudio', () => ({ decodeAtRate: vi.fn() }));
+vi.mock('@/services/analysis/stemPass', () => ({ runStemPass: mocks.runStemPass }));
+vi.mock('@/services/analysis/beatThisGpu', () => ({ gpuStemsUsable: mocks.gpuStemsUsable }));
+vi.mock('@/services/analysis/modelAvailability', () => ({ modelsPresent: mocks.modelsPresent }));
+
+import {
+    cancelStemBatch,
+    getStemBatchState,
+    resetStemBatch,
+    startStemBatch,
+    stereoInstrumental,
+    subscribeStemBatch,
+} from '@/services/stemMixer/stemBatch';
+
+const audioBuffer = (left: number[], right: number[]) => ({
+    length: left.length,
+    numberOfChannels: 2,
+    getChannelData: (channel: number) => Float32Array.from(channel === 0 ? left : right),
+});
+
+const fillVocals = async (options: { readers: () => Array<{ channel?: string; window: { samples: Float32Array }; read: (final: number, end: boolean) => void }> }) => {
+    for (const reader of options.readers()) {
+        reader.window.samples.fill(reader.channel === 'right' ? 0.05 : 0.1);
+        reader.read(reader.window.samples.length, true);
+    }
+    return true;
+};
+
+const originalWindow = globalThis.window;
+
+describe('batch instrumental generation', () => {
+    beforeEach(() => {
+        vi.clearAllMocks();
+        resetStemBatch();
+        Object.defineProperty(globalThis, 'window', {
+            configurable: true,
+            value: { electron: { saveStemArtifact: mocks.saveStemArtifact } },
+        });
+        mocks.getLocalPlaylists.mockResolvedValue([
+            { id: 'p1', name: 'Night drive', songIds: ['s1', 'missing', 's2'] },
+        ]);
+        mocks.getLocalSong.mockImplementation(async (id: string) => (
+            id === 'missing' ? null : { id, title: `Song ${id}`, fileName: `${id}.mp3` }
+        ));
+        mocks.getLocalSongs.mockResolvedValue([
+            { id: 's1', title: 'Song s1', fileName: 's1.mp3' },
+            { id: 's2', title: 'Song s2', fileName: 's2.mp3' },
+        ]);
+        mocks.readTrackBytes.mockResolvedValue({ bytes: new Uint8Array([1, 2]), source: 'original' });
+        mocks.decodeTrackAtRate.mockResolvedValue(audioBuffer([0.5, 0.25], [0.4, 0.2]));
+        mocks.runStemPass.mockImplementation(fillVocals);
+        mocks.modelsPresent.mockReturnValue({ htdemucs_gpu: true });
+        mocks.gpuStemsUsable.mockReturnValue(true);
+        mocks.saveStemArtifact.mockResolvedValue({ path: 'D:/artifacts/instrumental.wav' });
+    });
+
+    afterEach(() => {
+        Object.defineProperty(globalThis, 'window', { configurable: true, value: originalWindow });
+        resetStemBatch();
+    });
+
+    it('subtracts the separated vocals per channel and clips to Int16', () => {
+        const out = stereoInstrumental(
+            Float32Array.from([0.5, -1.2, 0.25]),
+            Float32Array.from([0.4, 0.1, 0.2]),
+            Float32Array.from([0.1, -0.2, 0.25]),
+            Float32Array.from([0.05, 0.3, 0.2]),
+        );
+        expect(Array.from(out)).toEqual([
+            Math.round(0.4 * 32767), Math.round(0.35 * 32767),
+            -32767, Math.round(-0.2 * 32767),
+            0, 0,
+        ]);
+    });
+
+    it('processes a playlist in order, skips missing songs, and records the saved output', async () => {
+        const listener = vi.fn();
+        const unsubscribe = subscribeStemBatch(listener);
+        await startStemBatch('p1');
+
+        const state = getStemBatchState();
+        expect(mocks.getLocalPlaylists).toHaveBeenCalledTimes(1);
+        expect(mocks.runStemPass).toHaveBeenCalledTimes(2);
+        expect(mocks.saveStemArtifact).toHaveBeenCalledTimes(2);
+        expect(state.running).toBe(false);
+        expect(state.total).toBe(2);
+        expect(state.completed).toBe(2);
+        expect(state.rows.map(row => row.outcome)).toEqual(['done', 'skipped', 'done']);
+        expect(state.rows[1].reason).toBe('missingSong');
+        expect(state.rows[0].outputPath).toBe('D:/artifacts/instrumental.wav');
+        expect(listener).toHaveBeenCalled();
+        unsubscribe();
+    });
+
+    it('cancels the rest of the playlist and leaves a running flag off', async () => {
+        let release: (() => void) | undefined;
+        mocks.decodeTrackAtRate.mockImplementationOnce(() => new Promise((resolve) => {
+            release = () => resolve(audioBuffer([0.5, 0.25], [0.4, 0.2]));
+        }));
+        const run = startStemBatch('p1');
+        await vi.waitFor(() => expect(mocks.decodeTrackAtRate).toHaveBeenCalled());
+        cancelStemBatch();
+        release?.();
+        await run;
+
+        const state = getStemBatchState();
+        expect(state.running).toBe(false);
+        expect(state.cancelling).toBe(false);
+        expect(mocks.runStemPass).not.toHaveBeenCalled();
+        expect(state.rows.map(row => row.outcome)).toEqual(['cancelled', 'skipped', 'cancelled']);
+    });
+
+    it('records a skip when the stem model cannot run and marks remaining songs when separation fails', async () => {
+        mocks.modelsPresent.mockReturnValue({ htdemucs_gpu: false });
+        await startStemBatch('p1');
+        expect(getStemBatchState().error).toBe('unavailable');
+        expect(getStemBatchState().rows.filter(row => row.reason === 'noSeparation')).toHaveLength(2);
+
+        resetStemBatch();
+        mocks.modelsPresent.mockReturnValue({ htdemucs_gpu: true });
+        mocks.runStemPass.mockResolvedValue(false);
+        await startStemBatch('p1');
+        const state = getStemBatchState();
+        expect(state.running).toBe(false);
+        expect(state.rows.every(row => row.outcome === 'skipped' || row.outcome === 'done')).toBe(true);
+        expect(state.rows.filter(row => row.reason === 'noSeparation')).toHaveLength(2);
+    });
+
+    it('ignores a second start while the first is still loading playlists', async () => {
+        let release: (() => void) | undefined;
+        mocks.getLocalPlaylists.mockImplementationOnce(() => new Promise((resolve) => {
+            release = () => resolve([{ id: 'p1', name: 'Night drive', songIds: ['s1'] }]);
+        }));
+        const first = startStemBatch('p1');
+        const second = startStemBatch('p1');
+        expect(mocks.getLocalPlaylists).toHaveBeenCalledTimes(1);
+        release?.();
+        await Promise.all([first, second]);
+
+        expect(mocks.runStemPass).toHaveBeenCalledTimes(1);
+        expect(getStemBatchState().rows.map(row => row.outcome)).toEqual(['done']);
+    });
+
+    it('keeps the previous batch records when the next batch cannot read playlists', async () => {
+        await startStemBatch('p1');
+        const before = getStemBatchState().rows;
+        const warn = vi.spyOn(console, 'warn').mockImplementation(() => undefined);
+        mocks.getLocalPlaylists.mockRejectedValueOnce(new Error('db busy'));
+        await startStemBatch('p1');
+        warn.mockRestore();
+
+        const state = getStemBatchState();
+        expect(state.running).toBe(false);
+        expect(state.error).toBe('loadPlaylists');
+        expect(state.rows).toEqual(before);
+    });
+});

@@ -11,6 +11,7 @@ import StemMixerSection from '../panelTab/equalizer/StemMixerSection';
 import HifiBypassNotice from '../hifi/HifiBypassNotice';
 import ExternalPlayerNotice from '../panelTab/ExternalPlayerNotice';
 import { useAudioSettingsStore } from '../../stores/useAudioSettingsStore';
+import { useHifiSettingsStore } from '../../stores/useHifiSettingsStore';
 import { useAudioEqualizerDraft } from '../audio-workspace/useAudioEqualizerDraft';
 import { openAudioWorkspace } from '../../stores/useAudioWorkspaceStore';
 
@@ -27,6 +28,7 @@ const AudioEqualizerDialog: React.FC<AudioEqualizerDialogProps> = ({ isDaylight 
     const isOpen = useAudioSettingsStore(state => state.isAudioEqualizerOpen);
     const close = useAudioSettingsStore(state => state.closeAudioEqualizer);
     const eq = useAudioEqualizerDraft(isOpen);
+    const setHifiEnabled = useHifiSettingsStore(state => state.setEnabled);
     const mountedRef = useRef(false);
 
     /*
@@ -58,6 +60,7 @@ const AudioEqualizerDialog: React.FC<AudioEqualizerDialogProps> = ({ isDaylight 
             onChoose={eq.choosePreset}
             canReset={eq.canResetPreset}
             onReset={eq.resetActiveCustomSlot}
+            disabled={eq.readOnly}
         />
     );
 
@@ -82,7 +85,7 @@ const AudioEqualizerDialog: React.FC<AudioEqualizerDialogProps> = ({ isDaylight 
                         <span className="whitespace-nowrap text-xs text-[color:var(--st-t2)] max-sm:sr-only">
                             {t(eq.draft.enabled ? 'ui.equalizerEnabled' : 'ui.equalizerDisabled')}
                         </span>
-                        <Toggle checked={eq.draft.enabled} onChange={eq.setEnabled} disabled={eq.isHifiRoute} />
+                        <Toggle checked={eq.draft.enabled} onChange={eq.setEnabled} disabled={eq.routeReadOnly} />
                     </label>
                 </div>
             )}
@@ -97,13 +100,11 @@ const AudioEqualizerDialog: React.FC<AudioEqualizerDialogProps> = ({ isDaylight 
                         {t('options.audioWorkspaceOpen')}
                     </Button>
                 </div>
-                <HifiBypassNotice />
+                <HifiBypassNotice onSwitchToWeb={() => setHifiEnabled(false)} />
                 <ExternalPlayerNotice />
                 <ModCurveNotice />
-                {eq.isHifiRoute ? (
-                    // Out of reach on HiFi as well: a preset would write a sound that is not heard.
-                    <div inert className="opacity-40">{presetChips}</div>
-                ) : presetChips}
+                {/* Out of reach on HiFi as well: a preset would write a sound that is not heard. */}
+                <div inert={eq.readOnly || undefined} className={eq.readOnly ? 'opacity-40' : ''}>{presetChips}</div>
                 {/* Dimmed while processing is off, and still in reach: an edit turns processing on. */}
                 {/* While a mod's curve plays they are read-only: keep it as a custom slot first. */}
                 <div

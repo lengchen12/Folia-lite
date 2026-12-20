@@ -20,15 +20,12 @@ import {
     verdictDescription,
     verdictTitle,
 } from './hifiSignalText';
-import { useHifiOutputProbe } from './useHifiOutputProbe';
-import { readHifiPlatform, useHifiSignalPath, useHifiTrackDeferred, useIsHifiRoute } from './useHifiSignalPath';
+import { useHifiSignalPath, useHifiTrackDeferred, useIsHifiRoute } from './useHifiSignalPath';
 
 // src/components/hifi/HifiSignalPathPanel.tsx
-// HiFi 信号链路面板：顶上一行大字说结论（原生直通 / 经 DoP 原生输出 DSD / 采样率直通（经 PipeWire）/ 已转换 /
-// 经过系统混音器 / 尚未确认），下面从源文件到输出设备逐级列出每一级的状态、格式和改动；Linux 上经 PipeWire 时最后一级是
-// PipeWire 报的设备，逐项列出检查、没切采样率时的原因和配置，并总是注明那只是 PipeWire 报的、要看 DAC 的指示确认。
+// HiFi 信号链路面板：顶上一行大字说结论（原生直通 / 经 DoP 原生输出 DSD / 已转换 /
+// 经过系统混音器 / 尚未确认），下面从源文件到输出设备逐级列出每一级的状态、格式和改动。
 // 底部注明 HiFi 绕过了哪些功能。在 AppOverlays 里挂一次，开关由 hifiPanelStore 管；Web 路线显示引擎与应用转码情况。
-// PipeWire 的探测（useHifiOutputProbe）也挂在这里：面板关着时照样在跑，徽标的结论要用它。
 
 const VERDICT_LOOK: Record<HifiSignalVerdict, { icon: LucideIcon; className: string }> = {
     'bit-perfect': { icon: BadgeCheck, className: 'text-[color:var(--st-ok)]' },
@@ -80,7 +77,7 @@ type StageRowProps = {
 const StageRow: React.FC<StageRowProps> = ({ stage, path, origin, deviceLabel, isLast }) => {
     const { t, i18n } = useTranslation();
     const format = formatStageFormat(stage, t, i18n.language);
-    const description = describeStage(stage, path, origin, t, readHifiPlatform());
+    const description = describeStage(stage, path, origin, t);
 
     return (
         <li className="flex gap-3">
@@ -136,8 +133,6 @@ const HifiSignalPathPanel: React.FC = () => {
     const audioDevice = useHifiSettingsStore(state => state.audioDevice);
     const audioDeviceLabel = useHifiSettingsStore(state => state.audioDeviceLabel);
 
-    useHifiOutputProbe(isOpen);
-
     const look = path ? (isValuePreservingPath(path) ? VALUE_PRESERVING_LOOK : VERDICT_LOOK[path.verdict]) : null;
     const deviceLabel = path && audioDeviceLabel && path.output.device === audioDevice ? audioDeviceLabel : null;
 
@@ -160,7 +155,7 @@ const HifiSignalPathPanel: React.FC = () => {
                             <p role="status" className="text-lg font-semibold leading-7">{verdictTitle(path.verdict, t)}</p>
                             <p className="mt-0.5 text-[13px] leading-5 text-[color:var(--st-t2)]">
                                 {/* 恢复出来还没载入的曲目：按下播放、mpv 载入之后才有结论。 */}
-                                {deferred ? t('hifi.signal.verdictDesc.notLoaded') : verdictDescription(path, t, readHifiPlatform())}
+                                {deferred ? t('hifi.signal.verdictDesc.notLoaded') : verdictDescription(path, t)}
                             </p>
                         </div>
                     </section>

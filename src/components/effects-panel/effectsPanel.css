@@ -1,5 +1,5 @@
 /* src/components/effects-panel/effectsPanel.css
-   「播放特效」浮层：和歌曲信息面板同一副玻璃，钉在窗口左下角、让开底部胶囊。 */
+   「歌词可视化」浮层：和歌曲信息面板同一副玻璃，钉在窗口左下角、让开底部胶囊。 */
 
 .effects-panel {
     position: fixed;

@@ -5,19 +5,23 @@ import { create } from 'zustand';
 // 'audio-workspace'），这里只记「开着没」和「停在哪个分区」：分区是用户此刻的意图，
 // 命令面板的深链与快速条都只改这一个值。
 //
-// 五个分区按意图分，不按后端链路分：
-// listening（听感：预设 / 均衡 / 效果 / 响度）、remix（改造这首：去人声、分轨、场景与节拍特效）、
+// 七个分区按意图分，不按后端链路分：
+// listening（均衡与效果：开关 / 预设 / 均衡 / 效果）、loudness（响度：ReplayGain 与应用增益）、
+// remix（人声与伴奏：分轨、场景与节拍特效）、
 // flow（衔接：淡入淡出、交叉淡化、智能过渡、过渡动画）、inspect（看这首：波形、节拍网格、
-// 逐字对齐、HiFi 影子频谱）、output（输出：路由、设备、独占、DoP、软件音量、格式兼容）。
+// 逐字对齐、HiFi 影子频谱）、output（输出：路由、设备、独占、DoP、软件音量、格式兼容）、
+// batch（批量伴奏：按歌单逐首生成去掉人声的 WAV）。
 
-export type AudioWorkspaceSection = 'listening' | 'remix' | 'flow' | 'inspect' | 'output';
+export type AudioWorkspaceSection = 'listening' | 'loudness' | 'remix' | 'flow' | 'inspect' | 'output' | 'batch';
 
 export const AUDIO_WORKSPACE_SECTIONS: readonly AudioWorkspaceSection[] = [
     'listening',
+    'loudness',
     'remix',
     'flow',
     'inspect',
     'output',
+    'batch',
 ];
 
 type AudioWorkspaceState = {

@@ -23,7 +23,8 @@ import { useAudioSettingsStore } from '../../stores/useAudioSettingsStore';
 // 预设与开关是「一点就该生效」的，所以它们同时更新草稿与 store。
 //
 // 只读的三种情形：模组曲线正在响（这时听到的不是用户的设置）、HiFi 路线（mpv 出声，这些 Web 处理链不参与）、
-// 外部播放器接管。只读时所有写入被拦下，界面自己负责变淡并说明原因。
+// 外部播放器接管。只读时编辑与预设写入被拦下；总开关只在路线只读（HiFi/外部）时拦下，模组曲线期间仍可停用处理。
+// 界面自己负责变淡并说明原因。
 //
 // `active` 决定「什么时候把 store 的值抄进草稿」：窗口在打开时抄，工作台在分区可见时抄。
 // 抄的时机只在打开/切换分区/外部值变化时发生，所以正在拖的那份草稿不会被自己抄回去。
@@ -42,12 +43,18 @@ export type AudioEqualizerDraft = {
     curveHeard: boolean;
     isHifiRoute: boolean;
     isExternalRoute: boolean;
+    /** 引擎不走 Web 处理链（HiFi / 外部播放器）：连总开关也不给动。模组曲线期间开关仍可停用处理。 */
+    routeReadOnly: boolean;
     /** 三种「调了也听不到」的情形之一。 */
     readOnly: boolean;
     presetIds: readonly AudioEqualizerModeId[];
     /** 亮起的预设；曲线在响时没有亮起的。 */
     chosenPreset: AudioEqualizerModeId | null;
     canResetPreset: boolean;
+    /** 正在编辑的自定义槽；内置预设或模组曲线响起时为 null。 */
+    activeCustomSlotId: AudioEqualizerCustomSlotId | null;
+    /** 草稿与已保存设置不同：拖动中为真，松手保存后回到假。 */
+    isDraftDirty: boolean;
     setEnabled: (enabled: boolean) => void;
     choosePreset: (presetId: AudioEqualizerModeId) => void;
     resetActiveCustomSlot: () => void;
@@ -78,9 +85,12 @@ export const useAudioEqualizerDraft = (active: boolean): AudioEqualizerDraft => 
     const curveHeard = Boolean(modCurve) && !modCurveSuspended;
     const isHifiRoute = useIsHifiRoute();
     const isExternalRoute = useIsExternalPlayerRoute();
+    const routeReadOnly = isHifiRoute || isExternalRoute;
     const readOnly = curveHeard || isHifiRoute || isExternalRoute;
     const [draft, setDraft] = useState<AudioEqualizerSettings>(heard);
     const draftRef = useRef(draft);
+    const resolvedDraft = useMemo(() => resolveAudioEqualizerSettings(draft), [draft]);
+    const isDraftDirty = !areAudioEqualizerSettingsEqual(resolvedDraft, ownSettings);
 
     const updateDraft = useCallback((next: AudioEqualizerSettings) => {
         draftRef.current = next;
@@ -112,16 +122,19 @@ export const useAudioEqualizerDraft = (active: boolean): AudioEqualizerDraft => 
     }, [updateDraft]);
 
     const updateBandDraft = useCallback((index: number, value: number) => {
+        if (readOnly) return;
         const gains = [...draftRef.current.gains];
         gains[index] = value;
         writeCustomDraft(gains, { ...draftRef.current.effects });
-    }, [writeCustomDraft]);
+    }, [readOnly, writeCustomDraft]);
 
     const updateEffectDraft = useCallback((id: AudioEffectId, value: number) => {
+        if (readOnly) return;
         writeCustomDraft([...draftRef.current.gains], { ...draftRef.current.effects, [id]: value });
-    }, [writeCustomDraft]);
+    }, [readOnly, writeCustomDraft]);
 
     const choosePreset = useCallback((presetId: AudioEqualizerModeId) => {
+        if (readOnly) return;
         const source = isAudioEqualizerCustomSlotId(presetId)
             ? draftRef.current.customSlots[getAudioEqualizerCustomSlotIndex(presetId)]
             : AUDIO_SOUND_PRESETS[presetId];
@@ -134,10 +147,11 @@ export const useAudioEqualizerDraft = (active: boolean): AudioEqualizerDraft => 
         };
         updateDraft(next);
         commitSettings(next);
-    }, [commitSettings, updateDraft]);
+    }, [commitSettings, readOnly, updateDraft]);
 
     // 复位只清自定义槽；内建预设不可编辑，没什么可撤销的。
     const resetActiveCustomSlot = useCallback(() => {
+        if (readOnly) return;
         const slotId = isAudioEqualizerCustomSlotId(draftRef.current.preset) ? draftRef.current.preset : null;
         if (!slotId) return;
 
@@ -154,13 +168,14 @@ export const useAudioEqualizerDraft = (active: boolean): AudioEqualizerDraft => 
         };
         updateDraft(next);
         commitSettings(next);
-    }, [commitSettings, updateDraft]);
+    }, [commitSettings, readOnly, updateDraft]);
 
     // 开关停掉处理、保留所有值。
     const setEnabled = useCallback((enabled: boolean) => {
+        if (routeReadOnly) return;
         updateDraft({ ...draftRef.current, enabled });
         commitEnabled(enabled);
-    }, [commitEnabled, updateDraft]);
+    }, [commitEnabled, routeReadOnly, updateDraft]);
 
     // 只读时不写；没改过的松手（按键、焦点经过、按到推子上）也不写——任何写入都会结束一条被按住的曲线。
     const commitDraft = useCallback(() => {
@@ -175,10 +190,13 @@ export const useAudioEqualizerDraft = (active: boolean): AudioEqualizerDraft => 
         curveHeard,
         isHifiRoute,
         isExternalRoute,
+        routeReadOnly,
         readOnly,
         presetIds: AUDIO_EQUALIZER_PRESET_IDS,
         chosenPreset: curveHeard ? null : draft.preset,
         canResetPreset: !curveHeard && isAudioEqualizerCustomSlotId(draft.preset),
+        activeCustomSlotId: !curveHeard && isAudioEqualizerCustomSlotId(draft.preset) ? draft.preset : null,
+        isDraftDirty,
         setEnabled,
         choosePreset,
         resetActiveCustomSlot,

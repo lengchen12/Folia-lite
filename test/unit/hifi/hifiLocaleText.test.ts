@@ -24,10 +24,8 @@ const KEYS = [
     'hifi.player.badgeChip',
     'hifi.signal.verdictDesc.sharedMixer',
     'hifi.signal.verdictDesc.sharedMixerExclusiveOn',
-    'hifi.signal.verdictDesc.sharedMixerLinux',
     'hifi.signal.verdictDesc.notLoaded',
     'hifi.signal.outputDirect',
-    'hifi.settings.deviceLinuxHint',
     'hifi.settings.deviceDirect',
     'hifi.settings.engine',
     'hifi.settings.engineDesc',
@@ -104,7 +102,7 @@ describe('HiFi locale texts', () => {
         for (const text of Object.values(textsOf('hifi.settings.engineMpv'))) expect(text).toMatch(/^mpv/);
     });
 
-    it('says exclusive mode takes the system media controls away (Windows and macOS: Linux has no switch)', () => {
+    it('says exclusive mode takes the system media controls away', () => {
         const exclusive = textsOf('hifi.settings.exclusiveDesc');
         expect(exclusive.en).toMatch(/system media controls are unavailable/);
         expect(exclusive['zh-CN']).toMatch(/系统媒体控制也不可用/);
@@ -120,7 +118,7 @@ describe('HiFi locale texts', () => {
         const mark = textsOf('hifi.settings.deviceDirect');
         expect(mark.en).toBe('Direct');
         expect(mark.in).toBe('Langsung');
-        for (const key of ['hifi.settings.deviceLinuxHint', 'hifi.settings.deviceDirectNote', 'hifi.signal.verdictDesc.sharedMixerLinux']) {
+        for (const key of ['hifi.settings.deviceDirectNote']) {
             const texts = textsOf(key);
             expect(texts.en).toContain('marked Direct');
             expect(texts['zh-CN']).toContain(`「${mark['zh-CN']}」`);
@@ -128,9 +126,8 @@ describe('HiFi locale texts', () => {
         }
     });
 
-    it('no longer tells Linux to turn on exclusive mode for a shared output', () => {
-        expect(String(read(en, 'hifi.signal.verdictDesc.sharedMixer'))).not.toMatch(/linux|hw:/i);
-        expect(String(read(en, 'hifi.signal.verdictDesc.sharedMixerLinux'))).not.toMatch(/exclusive/i);
+    it('never mentions Linux or hw: devices in a shared-output verdict', () => {
+        expect(String(read(en, 'hifi.signal.verdictDesc.sharedMixer'))).not.toMatch(/linux|hw:|pipewire|pulseaudio/i);
     });
 });
 

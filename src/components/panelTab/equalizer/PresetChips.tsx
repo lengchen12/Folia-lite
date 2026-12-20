@@ -16,9 +16,12 @@ type PresetChipsProps = {
     /** False while a built-in preset is chosen: there is nothing to clear, and the button is dimmed. */
     canReset: boolean;
     onReset: () => void;
+    /** 工作台把重置收进顶部操作条时，不要在这里再放第二颗。 */
+    showReset?: boolean;
+    disabled?: boolean;
 };
 
-const PresetChips: React.FC<PresetChipsProps> = ({ presetIds, chosen, onChoose, canReset, onReset }) => {
+const PresetChips: React.FC<PresetChipsProps> = ({ presetIds, chosen, onChoose, canReset, onReset, showReset = true, disabled = false }) => {
     const { t } = useTranslation();
 
     return (
@@ -30,7 +33,8 @@ const PresetChips: React.FC<PresetChipsProps> = ({ presetIds, chosen, onChoose, 
                         type="button"
                         onClick={() => onChoose(presetId)}
                         aria-pressed={chosen === presetId}
-                        className={`st-t-fast h-7 whitespace-nowrap rounded-lg px-3 text-[13px] transition-[background-color,color,scale] active:scale-[0.96] ${chosen === presetId
+                        disabled={disabled}
+                        className={`st-t-fast h-7 whitespace-nowrap rounded-lg px-3 text-[13px] transition-[background-color,color,scale] disabled:cursor-not-allowed disabled:opacity-40 ${!disabled ? 'active:scale-[0.96]' : ''} ${chosen === presetId
                             ? 'bg-[var(--st-accent)] text-[color:var(--st-on-accent)]'
                             : 'bg-[var(--st-fill)] text-[color:var(--st-t2)] hover:bg-[var(--st-fill2)] hover:text-[color:var(--st-t1)]'}`}
                     >
@@ -38,9 +42,11 @@ const PresetChips: React.FC<PresetChipsProps> = ({ presetIds, chosen, onChoose, 
                     </button>
                 ))}
             </div>
-            <PanelIconButton label={t('ui.equalizerReset')} disabled={!canReset} onClick={onReset}>
-                <RotateCcw size={16} />
-            </PanelIconButton>
+            {showReset && (
+                <PanelIconButton label={t('ui.equalizerReset')} disabled={disabled || !canReset} onClick={onReset}>
+                    <RotateCcw size={16} />
+                </PanelIconButton>
+            )}
         </div>
     );
 };

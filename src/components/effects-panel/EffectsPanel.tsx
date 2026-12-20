@@ -8,6 +8,7 @@ import ThemeNameRow from '../panelTab/controls/ThemeNameRow';
 import ThemeSourceRow from '../panelTab/controls/ThemeSourceRow';
 import AudioEqualizerDialog from '../panelTab/AudioEqualizerDialog';
 import SoundTiles from '../panelTab/controls/SoundTiles';
+import SmartBeatSettingsCard from '../visualizer/SmartBeatSettingsCard';
 import { useHifiSignalPath } from '../hifi/useHifiSignalPath';
 import { GroupLine } from '../panelTab/shell/GroupLine';
 import { useEffectsPanelStore } from '../../stores/useEffectsPanelStore';
@@ -24,9 +25,9 @@ import './effectsPanel.css';
 import { useGlassSurface } from '../glass/useGlassSurface';
 
 // src/components/effects-panel/EffectsPanel.tsx
-// 「播放特效」：和「歌曲信息」同一副板子（玻璃、圆角、左下角），装原来「控制」页里的外观那几行
+// 「歌词可视化」：和「歌曲信息」同一副板子（玻璃、圆角、左下角），装原来「控制」页里的外观那几行
 // （场景、歌词样式、背景类型、播放页透明背景、分词），加上主题那两行（来源、当前主题名），
-// 以及声音那几块（信号链路、音效器）。右下角那颗按钮去「播放特效详情」——完整工作台。
+// 以及声音那几块（信号链路、音效器）。右下角那颗按钮去「歌词可视化详情」——完整工作台。
 
 type EffectsPanelProps = {
     theme: Theme;
@@ -61,7 +62,7 @@ const EffectsPanel: React.FC<EffectsPanelProps> = ({
     const { t } = useTranslation();
     const open = useEffectsPanelStore(state => state.open);
     const close = useEffectsPanelStore(state => state.closeEffectsPanel);
-    // 临时浮层最多开一个：打开特效会顶掉队列/那一天。
+    // 临时浮层最多开一个：打开歌词可视化会顶掉队列/那一天。
     useFloatingPanelHost({ id: 'effects', open, onClose: close });
     const openSettings = useSettingsModalStore(state => state.openSettings);
     const visualizerMode = useVisualizerSettingsStore(state => state.visualizerMode);
@@ -188,6 +189,8 @@ const EffectsPanel: React.FC<EffectsPanelProps> = ({
                         <SoundTiles />
                     </>
                 )}
+                <GroupLine />
+                <SmartBeatSettingsCard t={t} />
                 <AudioEqualizerDialog isDaylight={isDaylight} />
             </div>
         </motion.aside>

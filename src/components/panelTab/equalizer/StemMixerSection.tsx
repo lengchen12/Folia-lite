@@ -92,7 +92,9 @@ const StemMixerSection: React.FC<StemMixerSectionProps> = ({ isHifiRoute, isExte
     const block: StemMixerBlock | null = stemMixerBlock({ automix: automixEnabled, hifi: isHifiRoute, external: isExternalRoute });
     // GPU 分不了：开关也够不着（命令面板按同一个判断不出现）。
     const deviceBlocked = block === 'noGpu' || block === 'tooSlow';
-    const live = enabled && block === null;
+    // Web 引擎下分轨强制开启（开关不可关）：此时即使 store 仍为 false，分轨已经在跑，导出也必须可用。
+    const mixerEnabled = enabled || forcedOn;
+    const live = mixerEnabled && block === null;
     // 开关会把这一首挪到 Web 引擎。记住是我们挪的只用于说明，不用于决定要不要送回 HiFi：面板会随
     // 音频工作台关掉再打开，ref 到那时已经丢了，用户关掉开关却还停在 Web 上（「必须切歌才会回独占」）。
     const movedForMixer = useRef(false);
@@ -133,7 +135,15 @@ const StemMixerSection: React.FC<StemMixerSectionProps> = ({ isHifiRoute, isExte
             ? t('ui.stemMixer.export.done')
             : exportPhase === 'failed' && exportFailure
                 ? t(`ui.stemMixer.export.failed.${exportFailure}`)
-                : t('ui.stemMixer.export.idle');
+                : exportPhase === 'idle' && !canStartExport
+                    ? t(
+                        live
+                            ? (status.phase !== 'ready'
+                                ? 'ui.stemMixer.export.waiting'
+                                : (!currentSong?.durationMs ? 'ui.stemMixer.export.noSong' : 'ui.stemMixer.export.needsLive'))
+                            : 'ui.stemMixer.export.needsLive',
+                    )
+                    : t('ui.stemMixer.export.idle');
 
     const exportRow = (
         <div className="flex flex-wrap items-center gap-2 border-t border-[color:var(--st-line)] px-4 py-3" data-stem-export="">
@@ -162,7 +172,7 @@ const StemMixerSection: React.FC<StemMixerSectionProps> = ({ isHifiRoute, isExte
                 <>
                     <button
                         type="button"
-                        className={`${CHIP_CLASS} ${CHIP_IDLE}`}
+                        className={`${CHIP_CLASS} ${CHIP_IDLE} disabled:cursor-not-allowed disabled:opacity-40`}
                         disabled={!canStartExport}
                         onClick={() => {
                             if (!currentSong?.durationMs) return;

@@ -4,21 +4,20 @@ import { useHifiSettingsStore } from '../../stores/useHifiSettingsStore';
 import { usePlaybackStore } from '../../stores/usePlaybackStore';
 import { hifiMediaShim } from '../../services/hifi/hifiMediaShim';
 import { useHifiTrackStore } from '../../services/hifi/hifiTrackStore';
-import { useMainProcessMediaControls } from './useHifiMpris';
+import { useNativeSmtcActive } from '../systemMediaControls/useNativeSmtc';
 
 // src/components/hifi/useHifiMediaSessionKeepAlive.ts
-// mpv 发声时页面里没有在放的媒体元素，Chromium 就不向系统登记媒体会话（Linux 的 MPRIS、Windows 的 SMTC、macOS 的正在播放）。
+// mpv 发声时页面里没有在放的媒体元素，Chromium 就不向系统登记媒体会话（Windows 的 SMTC）。
 // HiFi 在放时这里循环放一段音量为 0 的静音 WAV，让会话一直在；元数据和按键动作照旧由 useMediaSessionBridge 给。
 // 独占输出时不放：Chromium 在同一台设备上开一路流会挡住 mpv 的独占，那时系统媒体控制是已知的限制。
-// Linux 上不放：系统媒体控制由主进程登记的 MPRIS 给（useHifiMpris），保活那路流会挡住 PipeWire 切换采样率（#835）；
-// 主进程报登记不上时（没有会话总线等）照旧放，系统媒体控制总还有一路。
+// Windows 上开了「由 Folia 自己登记系统媒体控制」时也不放：SMTC 由主进程登记（useNativeSmtc），Chromium 的已经关了，
+// 独占输出时也有系统媒体控制。
 
 /** 写在保活元素上的属性，和 deck 的 data-playback-deck 区分开。 */
 export const KEEP_ALIVE_ATTRIBUTE = 'data-hifi-media-session-keep-alive';
 
 const SILENCE_SAMPLE_RATE = 44100;
-// 比 5 秒长一点：Chromium 的媒体代码有把 5 秒以内的媒体当作短促提示音（transient）的规则。Linux 上实测 1 秒的循环
-// 也登记成了可控制的会话（MPRIS 的 CanControl 为真，PlayPause 送到页面的 pause 处理），Windows 和 macOS 没测；多留这点余量只多占约半兆内存。
+// 比 5 秒长一点：Chromium 的媒体代码有把 5 秒以内的媒体当作短促提示音（transient）的规则；多留这点余量只多占约半兆内存。
 const SILENCE_SECONDS = 6;
 
 /** 一段 44.1 kHz、16 bit、单声道的静音 WAV：44 字节的头，后面的样本全是 0。 */
@@ -46,21 +45,17 @@ export const buildSilentWav = (seconds = SILENCE_SECONDS, sampleRate = SILENCE_S
 };
 
 /**
- * 输出是不是独占的：Windows 和 macOS 看独占开关（WASAPI 独占、Core Audio 的 hog 模式），Linux 上 ALSA 的 hw: 直连
- * 不论开关都独占设备。这时页面里再开一路 Chromium 的流会和 mpv 抢设备。
+ * 输出是不是独占的：Windows 看独占开关（WASAPI 独占）。这时页面里再开一路 Chromium 的流会和 mpv 抢设备。
  */
-export const isExclusiveHifiOutput = ({ platform, exclusive, audioDevice }: {
+export const isExclusiveHifiOutput = ({ platform, exclusive }: {
     platform: string | null;
     exclusive: boolean;
-    audioDevice: string;
-}): boolean => (
-    ((platform === 'win32' || platform === 'darwin') && exclusive) || /^alsa\/hw:/i.test(audioDevice)
-);
+}): boolean => platform === 'win32' && exclusive;
 
 export type KeepAliveAction = 'play' | 'pause' | 'remove';
 
 /**
- * 保活元素该做什么：不在 HiFi 路线上、输出独占或系统媒体控制由主进程给时拿掉，HiFi 在放时放，暂停、放完、载入中时停着。
+ * 保活元素该做什么：不在 HiFi 路线上或输出独占时拿掉，HiFi 在放时放，暂停、放完、载入中时停着。
  */
 export const keepAliveAction = ({ route, enginePlaying, exclusiveOutput, mainProcessMediaControls = false }: {
     route: PlaybackRoute;
@@ -164,12 +159,12 @@ export function useHifiMediaSessionKeepAlive() {
         setEnginePlaying(!hifiMediaShim.paused);
     }, [route, trackKey]);
 
-    const exclusiveOutput = isExclusiveHifiOutput({ platform: currentPlatform(), exclusive, audioDevice });
-    const mainProcessMediaControls = useMainProcessMediaControls();
-    const action = keepAliveAction({ route, enginePlaying, exclusiveOutput, mainProcessMediaControls });
+    const exclusiveOutput = isExclusiveHifiOutput({ platform: currentPlatform(), exclusive });
+    const nativeSmtc = useNativeSmtcActive();
+    const action = keepAliveAction({ route, enginePlaying, exclusiveOutput, mainProcessMediaControls: nativeSmtc });
 
     useEffect(() => {
-        if (route !== 'hifi' || !exclusiveOutput || mainProcessMediaControls) return;
+        if (route !== 'hifi' || !exclusiveOutput) return;
         // 一次会话记一次就够：换歌、换输出都会再进这个 effect，重复的同一句只是噪音。
         if (mediaSessionUnavailableReported) return;
         mediaSessionUnavailableReported = true;
@@ -177,7 +172,7 @@ export function useHifiMediaSessionKeepAlive() {
             platform: currentPlatform(),
             audioDevice,
         });
-    }, [audioDevice, exclusiveOutput, mainProcessMediaControls, route]);
+    }, [audioDevice, exclusiveOutput, route]);
 
     const keepAliveRef = useRef<MediaSessionKeepAlive | null>(null);
     useEffect(() => {

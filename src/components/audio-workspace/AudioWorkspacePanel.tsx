@@ -48,7 +48,7 @@ const AudioWorkspacePanel: React.FC<AudioWorkspacePanelProps> = ({ isDaylight, t
             scrim="none"
             className="w-[860px] max-w-[94vw] h-[620px] max-h-[86vh]"
         >
-            <div className="flex h-full min-h-0 flex-col gap-2 p-4" style={style} data-audio-workspace-surface="">
+            <div className="st-window flex h-full min-h-0 flex-col gap-2 p-4" style={style} data-audio-workspace-surface="">
                 <FloatingPanelHeader
                     title={title}
                     onClose={close}

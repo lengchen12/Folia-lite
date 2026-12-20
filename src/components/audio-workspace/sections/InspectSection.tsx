@@ -286,8 +286,7 @@ const InspectSection: React.FC<{ active: boolean }> = ({ active }) => {
             </div>
 
             <div className={card}>
-                <span className={title}>{t('audioWorkspace.inspectLyricReady', { source: 'ai', lines: 0 })}</span>
-                <span className={`mt-1 block ${hint}`}>
+                <span className={title}>
                     {lyricRecord
                         ? t('audioWorkspace.inspectLyricReady', { source: lyricRecord.source, lines: Object.keys(lyricRecord.lines).length })
                         : t('audioWorkspace.inspectLyricNone')}

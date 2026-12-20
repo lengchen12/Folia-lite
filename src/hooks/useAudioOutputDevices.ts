@@ -74,7 +74,7 @@ const writeSelectedDeviceLabel = (deviceId: string, label: string) => {
  * `enumerateDevices()` is the only web API that lists audio outputs, but Chromium enumerates video
  * inputs in the same call and spins up the video capture service to do it, without releasing it
  * afterwards (crbug 377749384). Electron enables `ReleaseVideoSourceProviderIfNotInUse` on Windows
- * and macOS so the service can shut down on an idle timer; browsers and Linux have no such escape.
+ * so the service can shut down on an idle timer; browsers have no such escape.
  * The same call also opens the microphone to reveal device labels, which registers this app in the
  * OS "recently used microphone" lists.
  *

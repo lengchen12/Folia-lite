@@ -81,11 +81,9 @@ export const verdictLabel = (verdict: HifiSignalVerdict, t: TFunction) => t(`hif
 export const verdictTitle = (verdict: HifiSignalVerdict, t: TFunction) => t(`hifi.signal.verdict.${VERDICT_KEY[verdict]}`);
 
 /**
- * 大字下面那句说明。经过系统混音器时按平台给出办法：Linux 上独占开关不起作用，只有选标着“直连”的 ALSA hw: 设备才绕过
- * PipeWire / PulseAudio；Windows、macOS 上独占没开就让它打开，开着还在混音说明这个输出设备不认独占，得换一个。
- * platform 是 window.electron.platform（'win32'、'darwin'、'linux'），不知道时为 null。
+ * 大字下面那句说明。经过系统混音器时：独占没开就让它打开，开着还在混音说明这个输出设备不认独占，得换一个。
  */
-export const verdictDescription = (path: HifiSignalPath, t: TFunction, platform: string | null = null) => {
+export const verdictDescription = (path: HifiSignalPath, t: TFunction) => {
     if (path.verdict === 'shared-mixer') {
         // 链路停在虚拟设备（EasyEffects 这类）上：PipeWire 报不出最后接到哪块声卡，不说它重采样了。
         if (isSystemDeviceUnknown(path.system)) return t('hifi.signal.verdictDesc.sharedMixerVirtual');
@@ -93,7 +91,6 @@ export const verdictDescription = (path: HifiSignalPath, t: TFunction, platform:
         // PipeWire 没报设备的采样率：不推断它重采样了。
         if (path.system && path.system.deviceRate === null) return t('hifi.signal.verdictDesc.sharedMixerUnknownRate');
         if (path.system) return t('hifi.signal.verdictDesc.sharedMixerPipewire');
-        if (platform === 'linux') return t('hifi.signal.verdictDesc.sharedMixerLinux');
         if (path.output.exclusive) return t('hifi.signal.verdictDesc.sharedMixerExclusiveOn');
     }
     // mpv 一路只把 32 位浮点转成了 s32，或只是转成了浮点：仍是「已转换」，但说清楚数值没变。PipeWire 那一级的改动另由那一级说。
@@ -357,25 +354,23 @@ export const isConversionLossless = (conversion: HifiSignalConversion) => (
 
 /**
  * 每一级格式之外的一句说明：传输看来源（本机曲库还是 Navidrome 原文件），处理级说绕过了什么，输出级说独占还是共享。
- * 没什么可说时为 null。platform 同 verdictDescription。
+ * 没什么可说时为 null。
  */
 export const describeStage = (
     stage: HifiSignalStage,
     path: HifiSignalPath,
     origin: 'local' | 'navidrome' | null,
     t: TFunction,
-    platform: string | null = null,
 ): string | null => {
     if (stage.id === 'transport' && origin) {
         return t(origin === 'navidrome' ? 'hifi.signal.transportNavidrome' : 'hifi.signal.transportLocal');
     }
     if (stage.id === 'process' && stage.status === 'bypassed') return t('hifi.signal.processBypassed');
     if (stage.id === 'output' && stage.status !== 'unknown') {
-        // 只看这一级实际有没有经过系统混音器，不看独占开关：PipeWire、PulseAudio 开着独占也照样混音，
-        // ALSA 的 hw: 直连关着独占也不经过混音器。Linux 上没有独占这回事，不经过混音器就是直连了设备。
+        // 只看这一级实际有没有经过系统混音器，不看独占开关。
         // 有 PipeWire 那一级时，混音器的事写在那一级里，这一级不再标改动，但输出照样是共享的。
         if (stage.conversions.includes('shared-mixer') || path.system) return t('hifi.signal.outputShared');
-        return t(platform === 'linux' ? 'hifi.signal.outputDirect' : 'hifi.signal.outputExclusive');
+        return t('hifi.signal.outputExclusive');
     }
     if (stage.id === 'system') return t('hifi.signal.systemReported');
     return null;

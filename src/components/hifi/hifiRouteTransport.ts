@@ -179,7 +179,7 @@ export const moveCurrentSongBackToHifi = (playSong: HifiPlaySong, label: string)
 };
 
 /**
- * 载入一直报 DEVICE_BUSY（别的程序独占着设备）：这一首留在 HiFi 路线上停着，不交给 Web 引擎。Windows、macOS 上 Web 引擎
+ * 载入一直报 DEVICE_BUSY（别的程序独占着设备）：这一首留在 HiFi 路线上停着，不交给 Web 引擎。Web 引擎
  * 在同一台设备上也出不了声：实测 Chromium 要么改从系统默认设备出声，要么卡在 0:00，设备放开后也不会自己恢复。
  * 意图用掉，状态写成暂停；之后按播放由 resumeHifiPlayback 再载一次。
  */

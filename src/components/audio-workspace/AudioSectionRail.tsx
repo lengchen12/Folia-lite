@@ -1,6 +1,6 @@
 import React from 'react';
 import { useTranslation } from 'react-i18next';
-import { Activity, ArrowLeftRight, Ear, SlidersHorizontal, Volume2 } from 'lucide-react';
+import { Activity, ArrowLeftRight, Ear, ListMusic, SlidersHorizontal, Volume1, Volume2 } from 'lucide-react';
 import {
     AUDIO_WORKSPACE_SECTIONS,
     useAudioWorkspaceStore,
@@ -8,23 +8,27 @@ import {
 } from '../../stores/useAudioWorkspaceStore';
 
 // src/components/audio-workspace/AudioSectionRail.tsx
-// 工作台左侧的分区导航：五个分区各一行，图标 + 名字，当前分区高亮。
+// 工作台左侧的分区导航：七个分区各一行，图标 + 名字，当前分区高亮。
 // 只是导航——所有读写都在分区自己身上，rail 不碰任何 store。
 
 const SECTION_ICONS: Record<AudioWorkspaceSection, typeof Ear> = {
     listening: Ear,
+    loudness: Volume1,
     remix: SlidersHorizontal,
     flow: ArrowLeftRight,
     inspect: Activity,
     output: Volume2,
+    batch: ListMusic,
 };
 
 const SECTION_LABEL_KEYS: Record<AudioWorkspaceSection, string> = {
     listening: 'audioWorkspace.sectionsListening',
+    loudness: 'audioWorkspace.sectionsLoudness',
     remix: 'audioWorkspace.sectionsRemix',
     flow: 'audioWorkspace.sectionsFlow',
     inspect: 'audioWorkspace.sectionsInspect',
     output: 'audioWorkspace.sectionsOutput',
+    batch: 'audioWorkspace.sectionsBatch',
 };
 
 const AudioSectionRail: React.FC = () => {

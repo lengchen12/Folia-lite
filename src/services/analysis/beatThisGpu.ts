@@ -25,7 +25,7 @@
 // and a 3.9 s htdemucs segment took 3-16 s instead of ~0.1 s (a user's 2026-11-14 log: RTX 4060
 // Laptop, minutes a track, hundreds of frames dropped a segment). Since then the runs are 'paced'
 // (gpuSlices.ts): cut by each dispatch's GPU time from timestamp queries into quarter-frame slices,
-// the next let go at the last one's completion or the next frame, up to four queued (one on macOS).
+// the next let go at the last one's completion or the next frame, up to four queued.
 // Measured on an RTX 5070 Ti at 120 Hz, one htdemucs segment, dev/htdemucs-wgsl/coexist.ts:
 //
 //   render GPU/frame   submit to done   none      stage     auto                      paced (4 queued)

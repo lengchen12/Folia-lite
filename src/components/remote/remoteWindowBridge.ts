@@ -96,8 +96,6 @@ export interface RemoteWindowPresentation {
     expandCover: boolean;
     /** The settings switch "text shade": with the transparent background the idle type sits on a soft dark shade. Off by default. */
     textShade: boolean;
-    /** False on native Wayland, where Electron cannot keep a window on top: both pin switches grey out. */
-    alwaysOnTopSupported: boolean;
 }
 
 const DEFAULT_REMOTE_WINDOW_PRESENTATION: RemoteWindowPresentation = {
@@ -105,7 +103,6 @@ const DEFAULT_REMOTE_WINDOW_PRESENTATION: RemoteWindowPresentation = {
     clickThrough: false,
     expandCover: true,
     textShade: false,
-    alwaysOnTopSupported: true,
 };
 
 export const useRemoteWindowPresentation = (): RemoteWindowPresentation => {
@@ -119,14 +116,12 @@ export const useRemoteWindowPresentation = (): RemoteWindowPresentation => {
                 clickThrough: Boolean(settings.clickThrough),
                 expandCover: settings.expandCover !== false,
                 textShade: settings.textShade === true,
-                alwaysOnTopSupported: settings.alwaysOnTopSupported !== false,
             };
             setPresentation(previous => (
                 previous.hideTitlebar === next.hideTitlebar
                     && previous.clickThrough === next.clickThrough
                     && previous.expandCover === next.expandCover
                     && previous.textShade === next.textShade
-                    && previous.alwaysOnTopSupported === next.alwaysOnTopSupported
                     ? previous
                     : next
             ));

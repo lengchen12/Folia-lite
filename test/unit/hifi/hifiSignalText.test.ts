@@ -28,8 +28,8 @@ import { cleanProbe, easyEffectsProbe, fixtureProbe } from './pipewireProbeFixtu
 // test/unit/hifi/hifiSignalText.test.ts
 // The words of the HiFi badge and signal-path sheet: the verdict labels and tones, the badge line
 // (output rate, source bit depth when bit-perfect, DSD64 for DoP), the stage format lines and the
-// conversions said in plain words, and the advice for a shared output by system. On Linux with a PipeWire
-// probe: the PipeWire step's check lines, why PipeWire did not switch the rate (allowed-rates, a busy
+// conversions said in plain words, and the advice for a shared output. With a PipeWire probe: the
+// PipeWire step's check lines, why PipeWire did not switch the rate (allowed-rates, a busy
 // device, Folia's own keep-alive, a forced clock rate) with the #835 config line or the command to undo it,
 // the rate-passthrough wording and badge tone, and a walk that ends at a virtual device (EasyEffects). Paths
 // come from the real buildSignalPath; the translator is a stand-in with the English texts these keys get.
@@ -56,7 +56,6 @@ const EN: Record<string, string> = {
     'hifi.signal.verdictDesc.convertedToFloat': 'mpv only converts the samples to floating point. Not bit-perfect.',
     'hifi.signal.verdictDesc.sharedMixer': 'The output device is shared with other apps. Turn on exclusive mode in the HiFi settings.',
     'hifi.signal.verdictDesc.sharedMixerExclusiveOn': 'Exclusive mode is on, but this output device does not take it. Choose another output device.',
-    'hifi.signal.verdictDesc.sharedMixerLinux': 'PipeWire or PulseAudio mixes this output. Choose a device marked direct.',
     'hifi.signal.verdictDesc.sharedMixerPipewire': 'PipeWire resamples this song. The PipeWire step says why.',
     'hifi.signal.verdictDesc.sharedMixerVirtual': 'The sound goes into a virtual device. The card behind it is unknown.',
     'hifi.signal.verdictDesc.sharedMixerUnknownRate': 'PipeWire does not report the device rate. Whether it resamples is unknown.',
@@ -205,13 +204,6 @@ const sharedPipewire = () => buildSignalPath(
     pcmSpec(16, 44100),
     engine({ currentAo: 'pipewire', audioDevice: 'auto', exclusive: true, audioParams: params('s16', 44100), audioOutParams: params('s16', 44100) }),
     settings,
-);
-
-/** A direct ALSA hw: device with the exclusive switch off: nothing mixes it all the same. */
-const alsaHwSwitchOff = () => buildSignalPath(
-    pcmSpec(16, 44100),
-    engine({ currentAo: 'alsa', audioDevice: 'alsa/hw:CARD=D10,DEV=0', exclusive: false, audioParams: params('s16', 44100), audioOutParams: params('s16', 44100) }),
-    { ...settings, exclusive: false },
 );
 
 /** WASAPI with the exclusive switch off: the Windows mixer has it. */
@@ -403,11 +395,11 @@ describe('conversions and stage notes', () => {
         expect(describeConversion('float-to-int', path, t, 'en')).toBe('32-bit float converted to 32-bit integer: values kept, only samples above 0 dBFS clipped');
         expect(isConversionLossless('float-to-int')).toBe(true);
         expect(isConversionLossless('format')).toBe(false);
-        expect(verdictDescription(path, t, 'win32')).toBe('mpv only converts 32-bit float to 32-bit integer. Not bit-perfect.');
+        expect(verdictDescription(path, t)).toBe('mpv only converts 32-bit float to 32-bit integer. Not bit-perfect.');
         // Resampled on top of it: the generic note, the float step still listed on its own.
         const resampled = buildSignalPath(floatFile, engine({ audioParams: params('float', 96000), audioOutParams: params('s32', 48000) }), settings);
         expect(stageOf(resampled, 'output').conversions).toEqual(['resample', 'float-to-int']);
-        expect(verdictDescription(resampled, t, 'win32')).toBe('mpv changes the signal before it reaches the output.');
+        expect(verdictDescription(resampled, t)).toBe('mpv changes the signal before it reaches the output.');
     });
 
     it('treats a path whose only changes keep every value as a note, not a warning', () => {
@@ -422,7 +414,7 @@ describe('conversions and stage notes', () => {
         const s16ToFloat = buildSignalPath(pcmSpec(16, 44100), engine({ audioParams: params('s16', 44100), audioOutParams: params('float', 44100) }), settings);
         expect(isValuePreservingPath(s16ToFloat)).toBe(true);
         expect(isConversionLossless('to-float')).toBe(true);
-        expect(verdictDescription(s16ToFloat, t, 'win32')).toBe('mpv only converts the samples to floating point. Not bit-perfect.');
+        expect(verdictDescription(s16ToFloat, t)).toBe('mpv only converts the samples to floating point. Not bit-perfect.');
 
         // Anything else on the way keeps the warning: resampling, DSD to PCM, a system mixer, a narrowing.
         const resampled = buildSignalPath(floatFile, engine({ audioParams: params('float', 96000), audioOutParams: params('s32', 48000) }), settings);
@@ -484,40 +476,31 @@ describe('conversions and stage notes', () => {
         expect(describeStage(stageOf(path, 'transport'), path, 'local', t)).toBe("Read byte for byte from your library through Folia's local bridge");
         expect(describeStage(stageOf(path, 'process'), path, 'local', t)).toBe('No equalizer, effects, ReplayGain or volume change');
         expect(describeStage(stageOf(path, 'output'), path, 'local', t)).toBe('Exclusive mode');
-        // PulseAudio mixes whatever the exclusive setting says.
+        // A shared output mixes whatever the exclusive setting says.
         expect(describeStage(stageOf(sharedPulse(), 'output'), sharedPulse(), 'local', t)).toBe('Shared mode');
         expect(describeStage(stageOf(path, 'source'), path, 'local', t)).toBeNull();
     });
 
     it('names the output mode after what the output does, not after the exclusive switch', () => {
-        // A direct hw: device with the switch off is not mixed: the verdict and the note must agree.
-        const direct = alsaHwSwitchOff();
-        expect(direct.verdict).toBe('bit-perfect');
-        expect(describeStage(stageOf(direct, 'output'), direct, 'local', t, 'linux')).toBe('Direct to the device');
         // PipeWire with the switch on is mixed all the same.
         const pipewire = sharedPipewire();
         expect(pipewire.verdict).toBe('shared-mixer');
-        expect(describeStage(stageOf(pipewire, 'output'), pipewire, 'local', t, 'linux')).toBe('Shared mode');
+        expect(describeStage(stageOf(pipewire, 'output'), pipewire, 'local', t)).toBe('Shared mode');
         // WASAPI follows the switch; Windows has an exclusive mode to name.
-        expect(describeStage(stageOf(sharedWasapi(), 'output'), sharedWasapi(), 'local', t, 'win32')).toBe('Shared mode');
-        expect(describeStage(stageOf(bitPerfect96(), 'output'), bitPerfect96(), 'local', t, 'win32')).toBe('Exclusive mode');
+        expect(describeStage(stageOf(sharedWasapi(), 'output'), sharedWasapi(), 'local', t)).toBe('Shared mode');
+        expect(describeStage(stageOf(bitPerfect96(), 'output'), bitPerfect96(), 'local', t)).toBe('Exclusive mode');
     });
 });
 
 describe('the advice for a shared output', () => {
-    it('points Linux at a direct device, whatever the exclusive switch says', () => {
-        expect(verdictDescription(sharedPipewire(), t, 'linux')).toBe('PipeWire or PulseAudio mixes this output. Choose a device marked direct.');
-        expect(verdictDescription(sharedPulse(), t, 'linux')).toBe('PipeWire or PulseAudio mixes this output. Choose a device marked direct.');
-    });
-
-    it('asks Windows and macOS to turn exclusive mode on only while it is off', () => {
-        expect(verdictDescription(sharedWasapi(), t, 'win32')).toBe('The output device is shared with other apps. Turn on exclusive mode in the HiFi settings.');
+    it('asks Windows to turn exclusive mode on only while it is off', () => {
+        expect(verdictDescription(sharedWasapi(), t)).toBe('The output device is shared with other apps. Turn on exclusive mode in the HiFi settings.');
         // Exclusive is on and the output still mixes: this device does not take exclusive mode.
-        expect(verdictDescription(sharedPulse(), t, 'darwin')).toBe('Exclusive mode is on, but this output device does not take it. Choose another output device.');
+        expect(verdictDescription(sharedPulse(), t)).toBe('Exclusive mode is on, but this output device does not take it. Choose another output device.');
     });
 
     it('leaves the other verdicts as they are', () => {
-        expect(verdictDescription(bitPerfect96(), t, 'linux')).toBe('Every sample reaches your DAC exactly as it is in the file.');
+        expect(verdictDescription(bitPerfect96(), t)).toBe('Every sample reaches your DAC exactly as it is in the file.');
     });
 });
 
@@ -543,7 +526,7 @@ describe('the PipeWire step', () => {
             'The device takes the channels mpv sends',
         ]);
         expect(formatStageFormat(stageOf(path, 'system'), t, 'en')).toBe('48 kHz · 32 bit · Stereo');
-        expect(describeStage(stageOf(path, 'system'), path, 'local', t, 'linux')).toBe('As PipeWire reports it (pw-dump)');
+        expect(describeStage(stageOf(path, 'system'), path, 'local', t)).toBe('As PipeWire reports it (pw-dump)');
         expect(describeConversion('resample', path, t, 'en', 'system')).toBe('Resampled from 96 kHz to 48 kHz');
         expect(describeConversion('filter', path, t, 'en', 'system')).toBe('Changed by filters in PipeWire: Equalizer Sink, remap-FL-FR-to-FR-FL');
     });
@@ -589,7 +572,7 @@ describe('the PipeWire step', () => {
             "Folia's stream is at 100% in PipeWire",
         ]);
         expect(formatStageFormat(stageOf(path, 'system'), t, 'en')).toBeNull();
-        expect(verdictDescription(path, t, 'linux')).toBe('The sound goes into a virtual device. The card behind it is unknown.');
+        expect(verdictDescription(path, t)).toBe('The sound goes into a virtual device. The card behind it is unknown.');
         // Nothing to infer about a card PipeWire does not show.
         expect(systemRateHints(path, t, 'en')).toEqual([]);
     });
@@ -599,7 +582,7 @@ describe('the PipeWire step', () => {
         expect(linesOf(path)[0]).toBe("PipeWire does not report the device's sample rate");
         // Nor a resample, a reason or a fix built on that missing rate.
         expect(stageOf(path, 'system').conversions).not.toContain('resample');
-        expect(verdictDescription(path, t, 'linux')).toBe('PipeWire does not report the device rate. Whether it resamples is unknown.');
+        expect(verdictDescription(path, t)).toBe('PipeWire does not report the device rate. Whether it resamples is unknown.');
         expect(systemRateHints(path, t, 'en')).toEqual([]);
     });
 
@@ -611,7 +594,7 @@ describe('the PipeWire step', () => {
     it('keeps the output step shared, now that PipeWire\'s step tells what the mixer did', () => {
         const path = onPipewire(96000, cleanProbe(96000));
         expect(stageOf(path, 'output').conversions).toEqual([]);
-        expect(describeStage(stageOf(path, 'output'), path, 'local', t, 'linux')).toBe('Shared mode');
+        expect(describeStage(stageOf(path, 'output'), path, 'local', t)).toBe('Shared mode');
     });
 });
 
@@ -619,12 +602,12 @@ describe('the verdict with PipeWire', () => {
     it('never calls rate passthrough bit-perfect, and points a resampled song at the PipeWire step', () => {
         const passing = onPipewire(96000, cleanProbe(96000));
         expect(passing.verdict).toBe('rate-passthrough');
-        expect(verdictDescription(passing, t, 'linux')).toBe('PipeWire reports the rate mpv sends. Not a bit-perfect check.');
+        expect(verdictDescription(passing, t)).toBe('PipeWire reports the rate mpv sends. Not a bit-perfect check.');
         expect(formatHifiBadge(passing, t, 'en').text).toBe('HiFi · Rate passthrough · 96 kHz / 24 bit');
 
         const resampled = onPipewire(96000, fixtureProbe());
         expect(resampled.verdict).toBe('shared-mixer');
-        expect(verdictDescription(resampled, t, 'linux')).toBe('PipeWire resamples this song. The PipeWire step says why.');
+        expect(verdictDescription(resampled, t)).toBe('PipeWire resamples this song. The PipeWire step says why.');
     });
 });
 

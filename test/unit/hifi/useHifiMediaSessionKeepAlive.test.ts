@@ -29,7 +29,6 @@ const { hifiMediaShim } = await import('@/services/hifi/hifiMediaShim');
 const { useHifiTrackStore } = await import('@/services/hifi/hifiTrackStore');
 const { usePlaybackStore } = await import('@/stores/usePlaybackStore');
 const { useHifiSettingsStore } = await import('@/stores/useHifiSettingsStore');
-const { useHifiMprisStatusStore } = await import('@/components/hifi/useHifiMpris');
 
 const keepAliveElement = () => document.querySelector<HTMLAudioElement>(`audio[${KEEP_ALIVE_ATTRIBUTE}]`);
 
@@ -57,11 +56,10 @@ beforeEach(() => {
     revokeObjectURL = vi.fn();
     URL.createObjectURL = createObjectURL as unknown as typeof URL.createObjectURL;
     URL.revokeObjectURL = revokeObjectURL as unknown as typeof URL.revokeObjectURL;
-    (window as unknown as { electron?: unknown }).electron = { platform: 'linux' };
+    (window as unknown as { electron?: unknown }).electron = { platform: 'win32' };
     usePlaybackStore.setState({ playbackRoute: 'web' });
     useHifiSettingsStore.setState({ exclusive: true, audioDevice: 'auto' });
     useHifiTrackStore.setState({ current: null });
-    useHifiMprisStatusStore.setState({ registered: null });
     hifiMediaShim.reset();
 });
 
@@ -99,19 +97,12 @@ describe('buildSilentWav', () => {
 
 describe('isExclusiveHifiOutput', () => {
     it.each([
-        ['win32', true, 'auto', true],
-        ['win32', false, 'wasapi/{guid}', false],
-        ['darwin', true, 'auto', true],
-        ['darwin', false, 'coreaudio/BuiltIn', false],
-        // PipeWire / PulseAudio mix whatever the switch says: a Chromium stream next to mpv is fine.
-        ['linux', true, 'auto', false],
-        ['linux', true, 'pipewire/alsa_output.usb', false],
-        ['linux', false, 'alsa/hw:CARD=D10,DEV=0', true],
-        ['linux', true, 'ALSA/hw:1,0', true],
-        ['linux', true, 'alsa/default', false],
-        [null, true, 'auto', false],
-    ] as const)('%s, exclusive %s, %s → %s', (platform, exclusive, audioDevice, expected) => {
-        expect(isExclusiveHifiOutput({ platform, exclusive, audioDevice })).toBe(expected);
+        ['win32', true, true],
+        ['win32', false, false],
+        // Browser / non-Electron fallback has no platform to guard.
+        [null, true, false],
+    ] as const)('%s, exclusive %s → %s', (platform, exclusive, expected) => {
+        expect(isExclusiveHifiOutput({ platform, exclusive })).toBe(expected);
     });
 });
 
@@ -127,10 +118,6 @@ describe('keepAliveAction', () => {
         expect(keepAliveAction({ route, enginePlaying, exclusiveOutput })).toBe(expected);
     });
 
-    it('removes it whenever main gives the system media controls (Linux MPRIS), playing or not', () => {
-        expect(keepAliveAction({ route: 'hifi', enginePlaying: true, exclusiveOutput: false, mainProcessMediaControls: true })).toBe('remove');
-        expect(keepAliveAction({ route: 'hifi', enginePlaying: false, exclusiveOutput: false, mainProcessMediaControls: true })).toBe('remove');
-    });
 });
 
 describe('createMediaSessionKeepAlive', () => {
@@ -251,7 +238,7 @@ describe('useHifiMediaSessionKeepAlive', () => {
         expect(keepAliveElement()?.paused).toBe(true);
     });
 
-    it('never opens a Chromium stream next to an exclusive output (Windows, macOS, ALSA hw:)', () => {
+    it('never opens a Chromium stream next to an exclusive WASAPI output', () => {
         (window as unknown as { electron?: unknown }).electron = { platform: 'win32' };
         useHifiSettingsStore.setState({ exclusive: true });
         mount();
@@ -263,42 +250,6 @@ describe('useHifiMediaSessionKeepAlive', () => {
         // Shared WASAPI: the keep-alive may run.
         act(() => useHifiSettingsStore.setState({ exclusive: false }));
         expect(keepAliveElement()?.paused).toBe(false);
-
-        // A direct ALSA device on Linux, whatever the switch says.
-        (window as unknown as { electron?: unknown }).electron = { platform: 'linux' };
-        act(() => useHifiSettingsStore.setState({ audioDevice: 'alsa/hw:CARD=D10,DEV=0' }));
-        expect(keepAliveElement()).toBeNull();
-    });
-
-    it('never opens a Chromium stream on Linux once main registers MPRIS: it would hold the PipeWire rate (#835)', () => {
-        (window as unknown as { electron?: unknown }).electron = {
-            platform: 'linux',
-            hifi: { setMprisState: vi.fn(), setMprisArtwork: vi.fn(), onMprisCommand: vi.fn(() => () => {}) },
-        };
-        useHifiSettingsStore.setState({ exclusive: false, audioDevice: 'auto' });
-        mount();
-        showHifiTrack('t1');
-        act(() => hifiMediaShim.markPlaying());
-        expect(keepAliveElement()).toBeNull();
-        expect(playSpy).not.toHaveBeenCalled();
-    });
-
-    it('falls back to the keep-alive on Linux when main reports it could not register MPRIS, and drops it once main can', () => {
-        (window as unknown as { electron?: unknown }).electron = {
-            platform: 'linux',
-            hifi: { setMprisState: vi.fn(), setMprisArtwork: vi.fn(), onMprisCommand: vi.fn(() => () => {}) },
-        };
-        useHifiSettingsStore.setState({ exclusive: false, audioDevice: 'auto' });
-        mount();
-        showHifiTrack('t1');
-        act(() => hifiMediaShim.markPlaying());
-        expect(keepAliveElement()).toBeNull();
-
-        act(() => useHifiMprisStatusStore.setState({ registered: false }));
-        expect(keepAliveElement()?.paused).toBe(false);
-
-        act(() => useHifiMprisStatusStore.setState({ registered: true }));
-        expect(keepAliveElement()).toBeNull();
     });
 
     it('removes the element when App unmounts', () => {

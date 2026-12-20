@@ -39,7 +39,6 @@ import './remote.css';
 // The type, the line that is also the progress bar, and the keys live in `.remote-pane`, which is
 // the glass surface. The queue hangs off the card.
 
-const REMOTE_CONTROL_DOCUMENT_TITLE = 'Folia Mini Player';
 const REMOTE_BACKGROUND_MODE_STORAGE_KEY = 'remote_background_mode';
 /** What the pointer lit stays lit this long after the pointer leaves. */
 const LIT_LINGER_MS = 800;
@@ -112,8 +111,8 @@ const RemoteControlApp: React.FC = () => {
         document.body.style.backgroundColor = 'transparent';
         document.documentElement.style.backgroundColor = 'transparent';
         document.body.style.overflow = 'visible';
-        document.title = REMOTE_CONTROL_DOCUMENT_TITLE;
-    }, []);
+        document.title = `Folia ${t('ui.remoteControl')}`;
+    }, [t]);
 
     useEffect(() => {
         window.localStorage.setItem(REMOTE_BACKGROUND_MODE_STORAGE_KEY, backgroundMode);
@@ -190,7 +189,6 @@ const RemoteControlApp: React.FC = () => {
 
                     <RemoteWindowTools
                         backgroundMode={backgroundMode}
-                        alwaysOnTopSupported={presentation.alwaysOnTopSupported}
                         onCycleBackgroundMode={() => setBackgroundMode(previous => (
                             previous === 'default' ? 'cover'
                                 : previous === 'cover' ? 'aura'

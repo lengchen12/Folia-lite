@@ -455,7 +455,7 @@ export type HifiSystemReport = {
     forceRate: number | null;
 };
 
-/** Linux：推给主进程 MPRIS 的 HiFi 播放状态（electron/hifi/mpris/mprisIpc.cjs 校验）。active 为假时主进程交还总线名。 */
+/** MPRIS 的 HiFi 播放状态（Linux 冻结分支）（electron/hifi/mpris/mprisIpc.cjs 校验）。active 为假时主进程交还总线名。 */
 export type HifiMprisState =
     | { active: false }
     | {

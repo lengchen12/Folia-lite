@@ -52,18 +52,18 @@ describe('versions', () => {
 describe('library path', () => {
     const touch = (file: string) => { mkdirSync(path.dirname(file), { recursive: true }); writeFileSync(file, ''); return file; };
 
-    it('a packaged app loads resources/steam-audio, a dev run build/steam-audio/<os>-<arch>', () => {
+    it('a packaged app loads resources/steam-audio, a dev run build/steam-audio/win-<arch>', () => {
         const root = freshDir();
         const packaged = touch(path.join(root, 'resources', 'steam-audio', 'phonon.dll'));
-        const dev = touch(path.join(root, 'app', 'build', 'steam-audio', 'mac-arm64', 'libphonon.dylib'));
-        expect(phonon.steamAudioLibraryPath({ packaged: true, resourcesPath: path.join(root, 'resources'), platform: 'win32', arch: 'x64' })).toBe(packaged);
-        expect(phonon.steamAudioLibraryPath({ packaged: false, appRoot: path.join(root, 'app'), platform: 'darwin', arch: 'arm64' })).toBe(dev);
+        const dev = touch(path.join(root, 'app', 'build', 'steam-audio', 'win-x64', 'phonon.dll'));
+        expect(phonon.steamAudioLibraryPath({ packaged: true, resourcesPath: path.join(root, 'resources'), arch: 'x64' })).toBe(packaged);
+        expect(phonon.steamAudioLibraryPath({ packaged: false, appRoot: path.join(root, 'app'), arch: 'x64' })).toBe(dev);
     });
 
-    it('null when the file is missing or the platform has no library', () => {
+    it('null when the file is missing', () => {
         const root = freshDir();
-        expect(phonon.steamAudioLibraryPath({ packaged: false, appRoot: root, platform: 'linux', arch: 'x64' })).toBeNull();
-        expect(phonon.steamAudioLibraryPath({ packaged: true, resourcesPath: root, platform: 'freebsd', arch: 'x64' })).toBeNull();
+        expect(phonon.steamAudioLibraryPath({ packaged: false, appRoot: root, arch: 'x64' })).toBeNull();
+        expect(phonon.steamAudioLibraryPath({ packaged: true, resourcesPath: root, arch: 'x64' })).toBeNull();
     });
 });
 
