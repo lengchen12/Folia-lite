@@ -24,7 +24,6 @@ import {
 } from '../backgrounds/registry';
 import BackgroundPicture from '../preview/BackgroundPicture';
 import { usePlayerChromeSettingsStore } from '../../../stores/usePlayerChromeSettingsStore';
-import SmartBeatSettingsCard from '../SmartBeatSettingsCard';
 import BeatEffectsGroup from '../BeatEffectsGroup';
 import RandomPoolGroup from '../random/RandomPoolGroup';
 import { useRandomPool } from '../random/useRandomPool';
@@ -35,7 +34,7 @@ import { useVisualizerSettingsStore } from '../../../stores/useVisualizerSetting
 // tab, and the open tab's options as settings-kit groups. The chosen style's and the chosen
 // background's own options come from their registry entries and are stacked as they come. With 随机
 // chosen on the shelf, the style tab is the random pool alone (RandomPoolGroup), no style's own
-// options; 智能动感模式 is a switch of the whole picture and has the 全局 tab to itself.
+// options. 智能动感模式 is a switch of the whole picture and lives in the 歌词可视化 panel.
 interface PresetOption<T> {
     label: string;
     value: T;
@@ -114,14 +113,13 @@ interface VisPlaygroundSettingsPanelProps {
     onSliderCommit?: () => void;
 }
 
-const SECTION_OPTIONS: VisPlaygroundEditSection[] = ['visualizer', 'background', 'common', 'subtitle', 'global'];
+const SECTION_OPTIONS: VisPlaygroundEditSection[] = ['visualizer', 'background', 'common', 'subtitle'];
 
 const SECTION_LABEL_KEYS: Record<VisPlaygroundEditSection, string> = {
     visualizer: 'options.previewVisualizerSettings',
     background: 'options.previewBackgroundSettings',
     common: 'options.previewCommonSettings',
     subtitle: 'options.previewSubtitleSettings',
-    global: 'options.previewGlobalSettings',
 };
 
 // The window's own groups. A group without a heading still needs a name for assistive tech.
@@ -319,7 +317,6 @@ const VisPlaygroundSettingsPanel: React.FC<VisPlaygroundSettingsPanelProps> = (p
                                     effects={visualizerEntry.beatEffects}
                                     onSliderPointerDown={onSliderPointerDown}
                                     onSliderCommit={onSliderCommit}
-                                    onOpenSmartBeat={() => onSectionChange('global')}
                                 />
                                 {stylePanel}
                                 {/* Folium tunings other mods registered for this mode (registries.tunings): cards of the mods' own make. */}
@@ -339,9 +336,6 @@ const VisPlaygroundSettingsPanel: React.FC<VisPlaygroundSettingsPanelProps> = (p
                             </div>
                         </>
                     )}
-
-                    {/* 智能动感模式: a setting of the whole picture, with no one style's options. */}
-                    {activeSection === 'global' && <SmartBeatSettingsCard t={t} />}
 
                     {activeSection === 'background' && (
                         <>

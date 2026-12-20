@@ -1,10 +1,12 @@
 import { DualTheme, Theme } from '../types';
+import { readStoredString, setStoredString } from '../stores/storagePrimitives';
 
 // Shared helpers for persisted theme preferences and applied theme selection.
 
 export type ThemeAnimationIntensity = Theme['animationIntensity'];
 // Where a song theme comes from: the AI model reading the lyrics, or the cover's own palette.
 export type ThemeGenerationSource = 'ai' | 'cover';
+export type ThemeColorScheme = 'always-ai' | 'prefer-ai' | 'prefer-cover' | 'always-cover';
 export type LastAppliedThemePointer = 'default' | 'ai' | 'custom';
 export type ThemePreferenceSwitchState = {
     isCustomThemePreferred: boolean;
@@ -17,6 +19,7 @@ const THEME_GENERATION_SOURCE_KEY = 'theme_generation_source';
 const THEME_AUTO_SWITCH_KEY = 'theme_auto_switch_enabled';
 const THEME_AUTO_GENERATE_KEY = 'theme_auto_generate_enabled';
 const LAST_APPLIED_THEME_POINTER_KEY = 'last_applied_theme_pointer';
+const THEME_COLOR_SCHEME_KEY = 'theme_color_scheme';
 
 const isBrowser = () => typeof window !== 'undefined';
 
@@ -30,6 +33,10 @@ const isLastAppliedThemePointer = (value: unknown): value is LastAppliedThemePoi
 
 export const isThemeGenerationSource = (value: unknown): value is ThemeGenerationSource => (
     value === 'ai' || value === 'cover'
+);
+
+export const isThemeColorScheme = (value: unknown): value is ThemeColorScheme => (
+    value === 'always-ai' || value === 'prefer-ai' || value === 'prefer-cover' || value === 'always-cover'
 );
 
 export const readStoredThemeGenerationSource = (): ThemeGenerationSource => {
@@ -47,6 +54,54 @@ export const saveStoredThemeGenerationSource = (value: ThemeGenerationSource) =>
     }
 
     window.localStorage.setItem(THEME_GENERATION_SOURCE_KEY, value);
+};
+
+export const resolveThemeColorSchemeFlags = (scheme: ThemeColorScheme): ThemePreferenceSwitchState => ({
+    isCustomThemePreferred: false,
+    songThemeAutoSwitchEnabled: true,
+    songThemeAutoGenerateEnabled: scheme === 'always-ai' || scheme === 'always-cover',
+});
+
+export const resolveThemeGenerationSourceForScheme = (scheme: ThemeColorScheme): ThemeGenerationSource => (
+    scheme === 'always-ai' || scheme === 'prefer-ai' ? 'ai' : 'cover'
+);
+
+export const resolveThemeColorScheme = (
+    source: ThemeGenerationSource,
+    autoGenerate: boolean,
+): ThemeColorScheme => {
+    if (autoGenerate) {
+        return source === 'cover' ? 'always-cover' : 'always-ai';
+    }
+    return source === 'cover' ? 'prefer-cover' : 'prefer-ai';
+};
+
+export const readStoredThemeColorScheme = (): ThemeColorScheme => {
+    if (!isBrowser()) {
+        return 'prefer-ai';
+    }
+    const stored = readStoredString(THEME_COLOR_SCHEME_KEY);
+    if (isThemeColorScheme(stored)) {
+        return stored;
+    }
+    return resolveThemeColorScheme(
+        readStoredThemeGenerationSource(),
+        readStoredThemeAutoSwitchEnabled() && readStoredThemeAutoGenerateEnabled(),
+    );
+};
+
+export const saveStoredThemeColorScheme = (scheme: ThemeColorScheme) => {
+    if (!isBrowser()) {
+        return;
+    }
+    setStoredString(THEME_COLOR_SCHEME_KEY, scheme);
+};
+
+export const isCoverDerivedDualTheme = (dualTheme: Pick<DualTheme, 'light' | 'dark'> | null | undefined): boolean => {
+    if (!dualTheme) {
+        return false;
+    }
+    return dualTheme.light.provider === 'Built-in' || dualTheme.dark.provider === 'Built-in';
 };
 
 export const readStoredAnimationIntensity = (): ThemeAnimationIntensity => {

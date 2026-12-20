@@ -1,6 +1,6 @@
 // src/utils/glowBlurQuantize.ts
-// Lab > "Fix lyric animation freeze on Linux": whether the visualizers avoid asking Chromium's glyph
-// cache for an unbounded set of glyph sizes and shadow radii. While it is on:
+// Visualizer workaround for Chromium's glyph cache: whether the visualizers avoid asking it for
+// an unbounded set of glyph sizes and shadow radii. While it is on:
 // - glows are drawn as `drop-shadow()` filters instead of text-shadows or canvas shadows (classic and
 //   partita in wordGlow.ts, claddagh, fume's live line via `setCanvasTextGlow`);
 // - canvas blur radii are whole pixels (`quantizeShadowBlur`);
@@ -9,25 +9,16 @@
 //   camera afterwards (fume's live line, fume/fumeLiveRaster.ts).
 //
 // A blur radius that changes every frame makes Chromium mint a new glyph strike per frame, each
-// costing a 4 KiB shared-memory chunk that is never returned; on Linux that is an fd in the renderer
-// and GPU process, and the renderer's soft limit of 1024 runs out after ~35 minutes of playback. The
-// full story is in docs/plans/history.md.
+// costing a 4 KiB shared-memory chunk that is never returned; the renderer's soft limit of 1024
+// runs out after ~35 minutes of playback on Linux. The full story is in docs/plans/history.md.
 //
-// On by default on Linux only: the drop-shadow glow looks nearly, but not exactly, the same, and
-// elsewhere the leak costs a few MB a day - too little to be worth any visual difference.
+// Off by default (only the stored setting turns it on): the drop-shadow glow looks nearly, but not
+// exactly, the same, and elsewhere the leak costs a few MB a day - too little to be worth any visual
+// difference.
 
 export const GLOW_BLUR_QUANTIZE_STORAGE_KEY = 'visualizer_glow_blur_quantize';
 
-/** Linux, desktop or browser - the one platform where the leak ends in a frozen compositor. */
-const isLinuxRuntime = () => {
-    if (typeof window === 'undefined') return false;
-    const electronPlatform = (window as Window & { electron?: { platform?: string } }).electron?.platform;
-    if (electronPlatform) return electronPlatform === 'linux';
-    const userAgent = typeof navigator === 'undefined' ? '' : navigator.userAgent;
-    return /Linux/.test(userAgent) && !/Android/.test(userAgent);
-};
-
-/** The stored choice, or the platform default when the user never touched the switch. */
+/** The stored choice, or the default when the user never touched the switch. */
 export const readStoredGlowBlurQuantize = (): boolean => {
     try {
         const stored = localStorage.getItem(GLOW_BLUR_QUANTIZE_STORAGE_KEY);
@@ -35,7 +26,7 @@ export const readStoredGlowBlurQuantize = (): boolean => {
     } catch {
         // Storage blocked: fall through to the default.
     }
-    return isLinuxRuntime();
+    return false;
 };
 
 // Module-level on purpose, like the frame-rate limiter: the canvas renderers read it every frame and

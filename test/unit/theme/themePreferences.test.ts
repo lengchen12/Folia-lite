@@ -1,13 +1,20 @@
 import { afterEach, describe, expect, it } from 'vitest';
 import {
     isThemeGenerationSource,
+    isThemeColorScheme,
+    readStoredThemeColorScheme,
     readStoredThemeAutoGenerateEnabled,
     readStoredThemeGenerationSource,
     resolveCustomThemePreferenceChange,
+    resolveThemeColorScheme,
+    resolveThemeColorSchemeFlags,
+    resolveThemeGenerationSourceForScheme,
     resolveSongThemeAutoGenerateChange,
     resolveSongThemeAutoSwitchChange,
+    saveStoredThemeColorScheme,
     saveStoredThemeAutoGenerateEnabled,
     saveStoredThemeGenerationSource,
+    type ThemeColorScheme,
     type ThemePreferenceSwitchState,
 } from '@/services/themePreferences';
 
@@ -152,5 +159,49 @@ describe('themePreferences', () => {
         expect(isThemeGenerationSource('cover')).toBe(true);
         expect(isThemeGenerationSource('palette')).toBe(false);
         expect(isThemeGenerationSource(undefined)).toBe(false);
+    });
+
+    it('maps the four colour schemes to the legacy flags and generation source', () => {
+        const cases: { scheme: ThemeColorScheme; autoGenerate: boolean; source: 'ai' | 'cover' }[] = [
+            { scheme: 'always-ai', autoGenerate: true, source: 'ai' },
+            { scheme: 'prefer-ai', autoGenerate: false, source: 'ai' },
+            { scheme: 'prefer-cover', autoGenerate: false, source: 'cover' },
+            { scheme: 'always-cover', autoGenerate: true, source: 'cover' },
+        ];
+
+        for (const item of cases) {
+            expect(isThemeColorScheme(item.scheme)).toBe(true);
+            expect(resolveThemeColorSchemeFlags(item.scheme)).toEqual({
+                isCustomThemePreferred: false,
+                songThemeAutoSwitchEnabled: true,
+                songThemeAutoGenerateEnabled: item.autoGenerate,
+            });
+            expect(resolveThemeGenerationSourceForScheme(item.scheme)).toBe(item.source);
+            expect(resolveThemeColorScheme(item.source, item.autoGenerate)).toBe(item.scheme);
+        }
+        expect(isThemeColorScheme('custom')).toBe(false);
+    });
+
+    it('round-trips the colour scheme and migrates from the old independent flags', () => {
+        const localStorage = createLocalStorageMock();
+        (globalThis as { window?: { localStorage: Storage; }; }).window = { localStorage };
+
+        expect(readStoredThemeColorScheme()).toBe('prefer-ai');
+
+        localStorage.setItem('theme_auto_generate_enabled', 'true');
+        expect(readStoredThemeColorScheme()).toBe('always-ai');
+
+        localStorage.setItem('theme_generation_source', 'cover');
+        expect(readStoredThemeColorScheme()).toBe('always-cover');
+
+        localStorage.setItem('theme_auto_generate_enabled', 'false');
+        expect(readStoredThemeColorScheme()).toBe('prefer-cover');
+
+        saveStoredThemeColorScheme('prefer-ai');
+        expect(localStorage.getItem('theme_color_scheme')).toBe('prefer-ai');
+        expect(readStoredThemeColorScheme()).toBe('prefer-ai');
+
+        localStorage.setItem('theme_color_scheme', 'nonsense');
+        expect(readStoredThemeColorScheme()).toBe('prefer-cover');
     });
 });

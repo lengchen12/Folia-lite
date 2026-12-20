@@ -8,19 +8,19 @@ import {
     applyStoredAnimationIntensityToTheme,
     isThemeAnimationIntensity,
     readStoredLastAppliedThemePointer,
-    readStoredThemeAutoGenerateEnabled,
-    readStoredThemeAutoSwitchEnabled,
-    readStoredThemeGenerationSource,
-    resolveCustomThemePreferenceChange,
-    resolveSongThemeAutoGenerateChange,
-    resolveSongThemeAutoSwitchChange,
+    readStoredThemeColorScheme,
+    isCoverDerivedDualTheme,
+    resolveThemeColorScheme,
+    resolveThemeColorSchemeFlags,
+    resolveThemeGenerationSourceForScheme,
     saveStoredAnimationIntensity,
     saveStoredLastAppliedThemePointer,
     saveStoredThemeAutoGenerateEnabled,
     saveStoredThemeAutoSwitchEnabled,
+    saveStoredThemeColorScheme,
     saveStoredThemeGenerationSource,
+    type ThemeColorScheme,
     type ThemeGenerationSource,
-    type ThemePreferenceSwitchState,
 } from '../services/themePreferences';
 import { FALLBACK_AI_DUAL_THEME, sanitizeDualTheme, sanitizeTheme } from '../services/themeSanitizer';
 import { extractColors } from '../utils/colorExtractor';
@@ -49,8 +49,6 @@ export type GenerateAIThemeResult =
     | { status: 'failed' };
 
 const CUSTOM_DUAL_THEME_KEY = 'custom_dual_theme';
-
-const CUSTOM_THEME_PREFERRED_KEY = 'custom_theme_preferred';
 
 const sanitizeCustomTheme = (
     theme: Theme,
@@ -114,8 +112,6 @@ const readStoredCustomTheme = (): DualTheme | null => {
         return null;
     }
 };
-
-const readStoredCustomPreferred = () => localStorage.getItem(CUSTOM_THEME_PREFERRED_KEY) === 'true';
 
 const getSelectedDualTheme = (dualTheme: DualTheme, isDaylight: boolean) => (
     isDaylight ? dualTheme.light : dualTheme.dark
@@ -189,35 +185,19 @@ export function useThemeController({
     const initialCustomTheme = useMemo(() => (
         storedCustomTheme ?? buildDefaultCustomDualTheme({ defaultTheme, daylightTheme })
     ), [daylightTheme, defaultTheme, storedCustomTheme]);
-    const initialThemePreferenceState = useMemo<ThemePreferenceSwitchState>(() => {
-        const customPreferred = Boolean(initialCustomTheme && readStoredCustomPreferred());
-        if (customPreferred) {
-            return {
-                isCustomThemePreferred: true,
-                songThemeAutoSwitchEnabled: false,
-                songThemeAutoGenerateEnabled: false,
-            };
-        }
-
-        const autoSwitchEnabled = readStoredThemeAutoSwitchEnabled();
-        return {
-            isCustomThemePreferred: false,
-            songThemeAutoSwitchEnabled: autoSwitchEnabled,
-            songThemeAutoGenerateEnabled: autoSwitchEnabled && readStoredThemeAutoGenerateEnabled(),
-        };
-    }, [initialCustomTheme]);
+    const initialThemeColorScheme = useMemo<ThemeColorScheme>(() => readStoredThemeColorScheme(), []);
 
     const [theme, setTheme] = useState<Theme>(() => applyStoredAnimationIntensityToTheme(getBaseTheme()));
     const [aiTheme, setAiTheme] = useState<DualTheme | null>(null);
     const [legacyTheme, setLegacyTheme] = useState<Theme | null>(null);
     const [customTheme, setCustomTheme] = useState<DualTheme | null>(initialCustomTheme);
-    const [isCustomThemePreferred, setIsCustomThemePreferred] = useState(initialThemePreferenceState.isCustomThemePreferred);
-    const [songThemeAutoSwitchEnabled, setSongThemeAutoSwitchEnabled] = useState(initialThemePreferenceState.songThemeAutoSwitchEnabled);
-    const [songThemeAutoGenerateEnabled, setSongThemeAutoGenerateEnabled] = useState(initialThemePreferenceState.songThemeAutoGenerateEnabled);
-    const [themeGenerationSource, setThemeGenerationSource] = useState<ThemeGenerationSource>(() => readStoredThemeGenerationSource());
-    const [bgMode, setBgMode] = useState<ThemeMode>(() => (
-        initialCustomTheme && initialThemePreferenceState.isCustomThemePreferred ? 'custom' : 'default'
-    ));
+    const [themeColorScheme, setThemeColorScheme] = useState<ThemeColorScheme>(initialThemeColorScheme);
+    const schemeFlags = resolveThemeColorSchemeFlags(themeColorScheme);
+    const isCustomThemePreferred = schemeFlags.isCustomThemePreferred;
+    const songThemeAutoSwitchEnabled = schemeFlags.songThemeAutoSwitchEnabled;
+    const songThemeAutoGenerateEnabled = schemeFlags.songThemeAutoGenerateEnabled;
+    const themeGenerationSource = resolveThemeGenerationSourceForScheme(themeColorScheme);
+    const [bgMode, setBgMode] = useState<ThemeMode>('default');
     const [currentSongHasLocalAiTheme, setCurrentSongHasLocalAiTheme] = useState(false);
     const [isGeneratingTheme, setIsGeneratingTheme] = useState(false);
     const activeThemeGenerationCountRef = useRef(0);
@@ -234,20 +214,13 @@ export function useThemeController({
         currentSongHasLocalAiTheme,
     }), [aiTheme, bgMode, customTheme, daylightTheme, defaultTheme, isDaylight, legacyTheme, currentSongHasLocalAiTheme]);
 
-    // The three switches are mutually constrained by the resolvers, so they are only ever written
-    // together through applyPreferenceSwitchState -- which lets a ref mirror them exactly. Reading the
-    // render-scoped state instead would make two resolver calls in one handler (config import applies
-    // both song-theme flags back to back) both start from the pre-import snapshot, so the second
-    // write would silently discard the first.
-    const preferenceSwitchRef = useRef<ThemePreferenceSwitchState>(initialThemePreferenceState);
+    // Scheme edits can arrive back-to-back (legacy config import applies several old flags in one
+    // tick), so handlers resolve from this mirror rather than from the render-scoped value.
+    const themeColorSchemeRef = useRef<ThemeColorScheme>(initialThemeColorScheme);
 
-    const getPreferenceSwitchState = (): ThemePreferenceSwitchState => preferenceSwitchRef.current;
-
-    const applyPreferenceSwitchState = (state: ThemePreferenceSwitchState) => {
-        preferenceSwitchRef.current = state;
-        setIsCustomThemePreferred(state.isCustomThemePreferred);
-        setSongThemeAutoSwitchEnabled(state.songThemeAutoSwitchEnabled);
-        setSongThemeAutoGenerateEnabled(state.songThemeAutoGenerateEnabled);
+    const applyThemeColorScheme = (scheme: ThemeColorScheme) => {
+        themeColorSchemeRef.current = scheme;
+        setThemeColorScheme(scheme);
     };
 
     const beginThemeGeneration = () => {
@@ -269,24 +242,16 @@ export function useThemeController({
     }, [customTheme]);
 
     useEffect(() => {
-        localStorage.setItem(CUSTOM_THEME_PREFERRED_KEY, String(isCustomThemePreferred && !!customTheme));
-    }, [customTheme, isCustomThemePreferred]);
-
-    useEffect(() => {
         saveStoredAnimationIntensity(theme.animationIntensity);
     }, [theme.animationIntensity]);
 
     useEffect(() => {
+        saveStoredThemeColorScheme(themeColorScheme);
+        // Keep the old independent flags in sync for older builds and for legacy config readers.
         saveStoredThemeAutoSwitchEnabled(songThemeAutoSwitchEnabled);
-    }, [songThemeAutoSwitchEnabled]);
-
-    useEffect(() => {
         saveStoredThemeAutoGenerateEnabled(songThemeAutoGenerateEnabled);
-    }, [songThemeAutoGenerateEnabled]);
-
-    useEffect(() => {
         saveStoredThemeGenerationSource(themeGenerationSource);
-    }, [themeGenerationSource]);
+    }, [songThemeAutoGenerateEnabled, songThemeAutoSwitchEnabled, themeColorScheme, themeGenerationSource]);
 
     useEffect(() => {
         const pointer = bgMode === 'custom' && customTheme
@@ -468,7 +433,6 @@ export function useThemeController({
             return;
         }
 
-        applyPreferenceSwitchState(resolveCustomThemePreferenceChange(getPreferenceSwitchState(), enabled));
         if (enabled && customTheme) {
             setBgMode('custom');
         }
@@ -480,7 +444,11 @@ export function useThemeController({
     };
 
     const handleSongThemeAutoSwitchChange = (enabled: boolean) => {
-        applyPreferenceSwitchState(resolveSongThemeAutoSwitchChange(getPreferenceSwitchState(), enabled));
+        const current = resolveThemeColorSchemeFlags(themeColorSchemeRef.current);
+        applyThemeColorScheme(resolveThemeColorScheme(
+            resolveThemeGenerationSourceForScheme(themeColorSchemeRef.current),
+            enabled && current.songThemeAutoGenerateEnabled,
+        ));
         setStatusMsg({
             type: 'info',
             text: t('notifications.' + (enabled ? 'autoSwitchThemeOn' : 'autoSwitchThemeOff')),
@@ -488,7 +456,10 @@ export function useThemeController({
     };
 
     const handleSongThemeAutoGenerateChange = (enabled: boolean) => {
-        applyPreferenceSwitchState(resolveSongThemeAutoGenerateChange(getPreferenceSwitchState(), enabled));
+        applyThemeColorScheme(resolveThemeColorScheme(
+            resolveThemeGenerationSourceForScheme(themeColorSchemeRef.current),
+            enabled,
+        ));
         setStatusMsg({
             type: 'info',
             text: t('notifications.' + (enabled ? 'autoGenerateThemeOn' : 'autoGenerateThemeOff')),
@@ -496,10 +467,28 @@ export function useThemeController({
     };
 
     const handleThemeGenerationSourceChange = (source: ThemeGenerationSource) => {
-        setThemeGenerationSource(source);
+        const current = resolveThemeColorSchemeFlags(themeColorSchemeRef.current);
+        applyThemeColorScheme(resolveThemeColorScheme(source, current.songThemeAutoGenerateEnabled));
         setStatusMsg({
             type: 'info',
             text: t(source === 'cover' ? 'notifications.themeSourceCover' : 'notifications.themeSourceAi'),
+        });
+    };
+
+    const handleThemeColorSchemeChange = (scheme: ThemeColorScheme) => {
+        if (scheme === themeColorSchemeRef.current) {
+            return;
+        }
+        applyThemeColorScheme(scheme);
+        setStatusMsg({
+            type: 'success',
+            text: t(scheme === 'always-ai'
+                ? 'options.themeColorSchemeAlwaysAi'
+                : scheme === 'prefer-ai'
+                    ? 'options.themeColorSchemePreferAi'
+                    : scheme === 'prefer-cover'
+                        ? 'options.themeColorSchemePreferCover'
+                        : 'options.themeColorSchemeAlwaysCover'),
         });
     };
 
@@ -545,6 +534,33 @@ export function useThemeController({
         const cachedTheme = typeof songOrId === 'object'
             ? await getCachedThemeStateForSong(songOrId)
             : await getCachedThemeState(songOrId);
+        const scheme = themeColorSchemeRef.current;
+        const targetSong = typeof songOrId === 'object' ? songOrId : null;
+        const targetKey = targetSong ? getPlaybackSongKey(targetSong) : songOrId;
+        const shouldApply = () => {
+            const latestSong = usePlaybackStore.getState().currentSong;
+            const latestKey = latestSong ? getPlaybackSongKey(latestSong) : '__no_song__';
+            return latestKey === targetKey;
+        };
+        const applyFallbackCover = async () => {
+            const coverSong = targetSong ?? (shouldApply() ? usePlaybackStore.getState().currentSong : null);
+            await applyCoverDerivedTheme(coverSong, shouldApply, 'fallback', false);
+        };
+
+        if (scheme === 'always-cover' || scheme === 'prefer-cover') {
+            const cachedIsCover = cachedTheme.kind === 'dual' && isCoverDerivedDualTheme(cachedTheme.theme);
+            if (cachedIsCover) {
+                setCurrentSongHasLocalAiTheme(true);
+                applyDualTheme(cachedTheme.theme, { respectCustomPreference: false });
+                return 'dual' as const;
+            }
+            // Preferring the artwork uses it whenever there is one (or always, for the always-cover
+            // scheme); with no artwork the prefer-cover scheme keeps an AI palette if one exists.
+            if (coverUrl || scheme === 'always-cover') {
+                await applyFallbackCover();
+                return 'dual' as const;
+            }
+        }
 
         if (cachedTheme.kind === 'dual') {
             setCurrentSongHasLocalAiTheme(true);
@@ -559,6 +575,12 @@ export function useThemeController({
         }
 
         setCurrentSongHasLocalAiTheme(false);
+
+        // AI-first (not always-AI) falls back to the artwork when the song has no AI palette yet.
+        if (scheme === 'prefer-ai' && coverUrl) {
+            await applyFallbackCover();
+            return 'dual' as const;
+        }
 
         if (options?.allowLastUsedFallback) {
             const lastDualTheme = await getLastDualTheme();
@@ -705,7 +727,7 @@ export function useThemeController({
             return { status: 'generated', applied: true };
         } catch (error: unknown) {
             console.error(error);
-            if (isMissingAiApiKeyError(error)) {
+            if (isMissingAiApiKeyError(error) || themeColorSchemeRef.current === 'always-ai') {
                 return await applyCoverDerivedTheme(
                     currentSong,
                     shouldApply,
@@ -756,6 +778,7 @@ export function useThemeController({
         handleSongThemeAutoSwitchChange,
         handleSongThemeAutoGenerateChange,
         handleThemeGenerationSourceChange,
+        handleThemeColorSchemeChange,
     });
 
     return {
@@ -769,6 +792,7 @@ export function useThemeController({
         songThemeAutoSwitchEnabled,
         songThemeAutoGenerateEnabled,
         themeGenerationSource,
+        themeColorScheme,
         bgMode,
         isGeneratingTheme,
         ...actions,

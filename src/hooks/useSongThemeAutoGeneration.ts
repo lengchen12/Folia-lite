@@ -1,7 +1,7 @@
 import { useEffect, useRef } from 'react';
 import type { GenerateAIThemeOptions, GenerateAIThemeResult } from './useThemeController';
 import type { LyricData, SongResult } from '../types';
-import type { ThemeGenerationSource } from '../services/themePreferences';
+import { isCoverDerivedDualTheme, type ThemeColorScheme, type ThemeGenerationSource } from '../services/themePreferences';
 import { getCachedThemeStateForSong } from '../services/themeCache';
 import {
     getSongThemeAutoGenerationKey,
@@ -26,6 +26,8 @@ type UseSongThemeAutoGenerationParams = {
     isLyricsLoading: boolean;
     // 'cover' generates from the artwork alone, so it does not wait for a lyric prompt source.
     themeGenerationSource: ThemeGenerationSource;
+    /** The selected colour scheme; always-AI retries when only a cover-derived fallback is cached. */
+    themeColorScheme?: ThemeColorScheme;
     generateAITheme: GenerateAITheme;
 };
 
@@ -35,6 +37,7 @@ export function useSongThemeAutoGeneration({
     enabled,
     isLyricsLoading,
     themeGenerationSource,
+    themeColorScheme,
     generateAITheme,
 }: UseSongThemeAutoGenerationParams) {
     const currentSong = usePlaybackStore(state => state.currentSong);
@@ -47,6 +50,7 @@ export function useSongThemeAutoGeneration({
     const attemptedSongKeysRef = useRef(new Set<string>());
     const generateAIThemeRef = useRef(generateAITheme);
     const songKey = getSongThemeAutoGenerationKey(currentSong);
+    const attemptKey = songKey ? `${songKey}:${themeColorScheme ?? 'default'}` : null;
     const hasPromptSource = currentSong
         ? hasSongThemePromptSource(currentSong, lyrics)
         : false;
@@ -79,7 +83,7 @@ export function useSongThemeAutoGeneration({
             currentSong: scheduledSong,
             lyrics: scheduledInput.lyrics,
             isLyricsLoading,
-            hasAttempted: attemptedSongKeysRef.current.has(songKey),
+            hasAttempted: Boolean(attemptKey && attemptedSongKeysRef.current.has(attemptKey)),
             hasCachedTheme: false,
             requiresPromptSource,
         })) {
@@ -87,6 +91,7 @@ export function useSongThemeAutoGeneration({
         }
 
         const targetSongKey = songKey;
+        const targetAttemptKey = attemptKey ?? songKey;
         let cancelled = false;
         const timeoutId = window.setTimeout(() => {
             void (async () => {
@@ -112,20 +117,23 @@ export function useSongThemeAutoGeneration({
                 })) {
                     return;
                 }
+                const cachedHasTheme = themeColorScheme === 'always-ai'
+                    ? cachedTheme.kind === 'dual' && !isCoverDerivedDualTheme(cachedTheme.theme)
+                    : cachedTheme.kind !== 'none';
                 if (!shouldRequestSongThemeAutoGeneration({
                     enabled: latestEnabledRef.current,
                     currentSong: latestSong,
                     lyrics: latestInput.lyrics,
                     isLyricsLoading: false,
-                    hasAttempted: attemptedSongKeysRef.current.has(targetSongKey),
-                    hasCachedTheme: cachedTheme.kind !== 'none',
+                    hasAttempted: attemptedSongKeysRef.current.has(targetAttemptKey),
+                    hasCachedTheme: cachedHasTheme,
                     requiresPromptSource,
                 })) {
-                    attemptedSongKeysRef.current.add(targetSongKey);
+                    attemptedSongKeysRef.current.add(targetAttemptKey);
                     return;
                 }
 
-                attemptedSongKeysRef.current.add(targetSongKey);
+                attemptedSongKeysRef.current.add(targetAttemptKey);
                 await generateAIThemeRef.current(latestInput.lyrics, latestSong, {
                     source: 'auto',
                     shouldApply: () => isSongThemeGenerationStillCurrent({
@@ -141,5 +149,5 @@ export function useSongThemeAutoGeneration({
             cancelled = true;
             window.clearTimeout(timeoutId);
         };
-    }, [enabled, hasPromptSource, isLyricsLoading, requiresPromptSource, songKey]);
+    }, [attemptKey, enabled, hasPromptSource, isLyricsLoading, requiresPromptSource, songKey, themeColorScheme]);
 }
