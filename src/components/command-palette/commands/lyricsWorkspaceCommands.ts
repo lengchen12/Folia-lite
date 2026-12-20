@@ -15,7 +15,7 @@ const SECTION_KEYWORDS: Record<LyricsWorkspaceSection, string[]> = {
     timing: ['lyrics timing', 'word by word', 'alignment', 'offset', '逐字', '对齐', '偏移'],
     test: ['lyrics test', 'preview', 'sync', 'play along', '测试', '试听', '校验'],
     batch: ['lyrics batch', 'playlist batch', '批量', '整张歌单', '批处理'],
-    style: ['lyrics style', 'visualizer', 'effects', '样式', '歌词动画', '播放特效'],
+    style: ['lyrics style', 'visualizer', 'lyric visualization', '样式', '歌词动画', '歌词可视化'],
 };
 
 const openSection = (section?: LyricsWorkspaceSection) => () => {
@@ -45,7 +45,7 @@ export const lyricsWorkspaceCommands = [
     sectionCommand('content', 'Lyrics: drafts', 'Review, accept or discard generated lyrics drafts'),
     sectionCommand('timing', 'Lyrics: timing', 'Align the lines to words and check the result'),
     sectionCommand('test', 'Lyrics: test and save', 'Play the song from the start, watch the lines light up, then write the draft into the library'),
-    sectionCommand('style', 'Lyrics: style', 'Jump to the playback effects panel that owns lyric styling'),
+    sectionCommand('style', 'Lyrics: style', 'Jump to the lyric visualization panel that owns lyric styling'),
     defineCommand({
         id: 'lyrics-open-translation',
         group: 'panel',

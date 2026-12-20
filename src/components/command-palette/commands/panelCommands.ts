@@ -29,9 +29,9 @@ export const panelCommands: CommandPaletteCommand[] = [
     defineCommand({
         id: 'panel-effects-detail',
         group: 'panel',
-        title: 'Playback effects details',
-        description: 'Open the full effects workbench: lyrics animation, background, fonts, subtitles',
-        keywords: ['effects detail', 'effects workbench', '播放特效详情', '特效详情', '歌词样式', '外观详情'],
+        title: 'Lyric visualization details',
+        description: 'Open the full lyric visualization workbench: lyrics animation, background, fonts, subtitles',
+        keywords: ['lyric visualization workbench', '歌词可视化工作台', '歌词样式', '外观详情'],
         icon: Sparkles,
         execute: () => {
             // 工作台是设置弹窗里的一个子窗口：从这个命令进去就是它，不用先在外观页里找那一行。
@@ -90,9 +90,9 @@ export const panelCommands: CommandPaletteCommand[] = [
         id: 'panel-effects',
         group: 'panel',
         // 不加 scope：这只壳挂在 App 上，首页/墙面/播放页都能开（播放队列那只也是这样）。
-        title: 'Playback effects panel',
+        title: 'Lyric visualization panel',
         description: 'Scene, lyric look, background type and the sound chain',
-        keywords: ['effects', 'playback effects', 'scene', 'lyric look', 'background', '播放特效', '特效', '场景', '歌词样式', '背景'],
+        keywords: ['lyric visualization', 'scene', 'lyric look', 'background', '歌词可视化', '场景', '歌词样式', '背景'],
         icon: Sparkles,
         execute: () => {
             useEffectsPanelStore.getState().toggleEffectsPanel();

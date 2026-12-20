@@ -72,6 +72,8 @@ export const buildSettingsDialogModel = ({
         onToggleSongThemeAutoGenerate: themeController.handleSongThemeAutoGenerateChange,
         themeGenerationSource: themeController.themeGenerationSource,
         onChangeThemeGenerationSource: themeController.handleThemeGenerationSourceChange,
+        themeColorScheme: themeController.themeColorScheme,
+        onChangeThemeColorScheme: themeController.handleThemeColorSchemeChange,
         currentSongTitle,
         loadLyricFilterPreview,
         onSaveLyricFilterPattern,

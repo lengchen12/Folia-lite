@@ -20,6 +20,7 @@ import { isLocalPlaybackSong } from '../../../utils/appPlaybackGuards';
 import { resolveLikeAvailability } from '../../../utils/playerLikeAvailability';
 import { canShuffleQueue } from '../../../utils/playbackNeighbors';
 import { buildAppOverlaysModel, type AppOverlaysDeps, type AppOverlaysModel } from './buildAppOverlaysModel';
+import { audioQualityInfoOf, type AudioQualityInfo } from '../../../utils/audioQuality';
 
 // src/components/app/overlays/useAppOverlaysModel.ts
 
@@ -54,6 +55,12 @@ export const useAppOverlaysModel = (deps: AppOverlaysDeps): AppOverlaysModel => 
     const displayCoverUrl = usePlaybackStore(selectDisplayCoverUrl);
     const displayDuration = usePlaybackStore(selectDisplayDuration);
     const displayPlayerState = usePlaybackStore(selectDisplayPlayerState);
+    const localSongs = deps.localSongs;
+    const currentQuality = useMemo<AudioQualityInfo | null>(() => {
+        if (!displaySong || !isLocalPlaybackSong(displaySong)) return null;
+        const local = localSongs.find(song => song.id === displaySong.localRef.songId);
+        return local ? audioQualityInfoOf(local) : null;
+    }, [displaySong, localSongs]);
 
     // 点赞 / 点踩：喜爱度引擎（M3-13 S5）本来只有播放面板参数页那一个入口，
     // 现在胶囊槽位也能直接投一票。引擎按本地行的 songId 记账，所以没有本地行就禁用。
@@ -134,6 +141,7 @@ export const useAppOverlaysModel = (deps: AppOverlaysDeps): AppOverlaysModel => 
         currentTime,
         lyricCurrentTime,
         currentSong: displaySong,
+        currentQuality,
         playerState: displayPlayerState,
         duration: displayDuration,
         audioSrc,
@@ -161,6 +169,7 @@ export const useAppOverlaysModel = (deps: AppOverlaysDeps): AppOverlaysModel => 
         isDevDebugOverlayVisible,
         isMemoryMonitorVisible,
         displaySong,
+        currentQuality,
         displayPlayerState,
         displayDuration,
         audioSrc,

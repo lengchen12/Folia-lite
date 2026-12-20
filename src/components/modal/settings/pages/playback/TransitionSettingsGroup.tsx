@@ -2,15 +2,15 @@ import type React from 'react';
 import { useSyncExternalStore } from 'react';
 import { useTranslation } from 'react-i18next';
 import { useShallow } from 'zustand/react/shallow';
-import { CROSSFADE_MAX_SEC, CROSSFADE_MIN_SEC } from '../../../../services/automix/crossfadePlanner';
-import { modelsPresent, subscribeModelAvailability } from '../../../../services/analysis/modelAvailability';
-import { transitionCapabilities } from '../../../../services/automix/stems';
-import { announceTransition, type TransitionRenderer } from '../../../../services/automix/transitionCue';
-import { canAnalyseTracks } from '../../../../services/automix/transitionStrategy';
-import { useAutomixSettingsStore } from '../../../../stores/useAutomixSettingsStore';
-import { Chips, Group, Reveal, Row, Segmented, Slider, Status, Toggle, option, type SettingsGroupDef, type SettingsOptionDef } from '../kit';
+import { CROSSFADE_MAX_SEC, CROSSFADE_MIN_SEC } from '../../../../../services/automix/crossfadePlanner';
+import { modelsPresent, subscribeModelAvailability } from '../../../../../services/analysis/modelAvailability';
+import { transitionCapabilities } from '../../../../../services/automix/stems';
+import { announceTransition, type TransitionRenderer } from '../../../../../services/automix/transitionCue';
+import { canAnalyseTracks } from '../../../../../services/automix/transitionStrategy';
+import { useAutomixSettingsStore } from '../../../../../stores/useAutomixSettingsStore';
+import { Chips, Group, Reveal, Row, Segmented, Slider, Status, Toggle, option, type SettingsGroupDef, type SettingsOptionDef } from '../../kit';
 
-// src/components/modal/settings/pages/TransitionPage.tsx
+// src/components/modal/settings/pages/playback/TransitionSettingsGroup.tsx
 // 过渡与动效: how one song hands over to the next. One question, so one card — the engine that can
 // actually run it (full, light, or a plain crossfade) is stated in place, under the mode that asks.
 
@@ -29,7 +29,7 @@ const O = {
     animationCard: option(TRANSITION, 'transitionAnimationCard', 'options.transitionAnimationCard'),
 };
 
-export const OPTIONS: SettingsOptionDef[] = Object.values(O);
+export const TRANSITION_OPTIONS: SettingsOptionDef[] = Object.values(O);
 
 /**
  * The pass an animation chip plays when it is switched on: a ten-second blend at 120 BPM, addressed
@@ -39,7 +39,7 @@ const previewCue = (renderer: TransitionRenderer) => (
     { seconds: 10, crossover: 0.55, periodSec: 0.5, preview: renderer } as const
 );
 
-const TransitionPage: React.FC = () => {
+export const TransitionSettingsGroup: React.FC = () => {
     const { t } = useTranslation();
     const automix = useAutomixSettingsStore(useShallow(state => ({
         enabled: state.automixEnabled,
@@ -154,4 +154,3 @@ const TransitionPage: React.FC = () => {
     );
 };
 
-export default TransitionPage;

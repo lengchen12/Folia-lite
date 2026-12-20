@@ -73,11 +73,11 @@ const contextFor = ({
 const command = (id: string) => hifiCommands.find(item => item.id === id)!;
 
 describe('hifi commands', () => {
-    it('are desktop-only, and exclusive mode only where mpv can ask for it (not Linux)', () => {
+    it('are desktop-only, and exclusive mode is offered on Windows', () => {
         expect(hifiCommands.map(item => [item.id, item.platform])).toEqual([
             ['hifi-toggle', ['electron']],
             ['hifi-settings', ['electron']],
-            ['hifi-exclusive-toggle', ['win', 'mac']],
+            ['hifi-exclusive-toggle', ['win']],
             ['hifi-software-volume-toggle', ['electron']],
             ['hifi-redetect-mpv', ['electron']],
             ['hifi-signal-path', ['electron']],

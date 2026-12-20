@@ -25,7 +25,7 @@ const TRANSITION: SettingsGroupDef = { id: 'transitionSettings', titleKey: 'opti
 const PAGE_OPTIONS = {
     home: [option(GRID, 'gridViewSquareCard', 'options.gridViewSquareCard')],
     ai: [option(AI, 'aiProvider', 'options.aiProvider')],
-    transition: [option(TRANSITION, 'transitionEnable', 'options.transitionEnable')],
+    behavior: [option(TRANSITION, 'transitionEnable', 'options.transitionEnable')],
     app: [
         option(MEDIA, 'enableMediaCache', 'options.enableMediaCache'),
         option(MEDIA, 'cacheDirectory', 'options.cacheDirectory', { electronOnly: true }),

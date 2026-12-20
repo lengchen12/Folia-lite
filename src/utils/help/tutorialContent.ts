@@ -62,7 +62,7 @@ const CHAPTERS: readonly Omit<TutorialChapter, 'title'>[] = [
     {
         id: 'playback',
         file: '03-playback.md',
-        summary: '底部胶囊、播放模式、队列、迷你播放器与睡眠定时。',
+        summary: '底部胶囊、播放模式、队列、桌面歌词与睡眠定时。',
         body: playback,
     },
     {

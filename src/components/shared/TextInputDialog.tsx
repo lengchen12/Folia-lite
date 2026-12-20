@@ -11,6 +11,7 @@ interface TextInputDialogProps {
     confirmLabel?: string;
     initialValue?: string;
     isDaylight?: boolean;
+    errorMessage?: string;
     onClose: () => void;
     onConfirm: (value: string) => Promise<void> | void;
 }
@@ -23,17 +24,20 @@ const TextInputDialog: React.FC<TextInputDialogProps> = ({
     confirmLabel,
     initialValue = '',
     isDaylight = false,
+    errorMessage,
     onClose,
     onConfirm,
 }) => {
     const { t } = useTranslation();
     const [value, setValue] = React.useState(initialValue);
     const [isSubmitting, setIsSubmitting] = React.useState(false);
+    const [submitFailed, setSubmitFailed] = React.useState(false);
 
     React.useEffect(() => {
         if (isOpen) {
             setValue(initialValue);
             setIsSubmitting(false);
+            setSubmitFailed(false);
         }
     }, [initialValue, isOpen]);
 
@@ -45,8 +49,12 @@ const TextInputDialog: React.FC<TextInputDialogProps> = ({
 
         try {
             setIsSubmitting(true);
+            setSubmitFailed(false);
             await onConfirm(trimmedValue);
             onClose();
+        } catch (error) {
+            console.error('[TextInputDialog] confirm failed', error);
+            setSubmitFailed(true);
         } finally {
             setIsSubmitting(false);
         }
@@ -75,7 +83,10 @@ const TextInputDialog: React.FC<TextInputDialogProps> = ({
                 data-autofocus
                 type="text"
                 value={value}
-                onChange={(event) => setValue(event.target.value)}
+                onChange={(event) => {
+                    setValue(event.target.value);
+                    setSubmitFailed(false);
+                }}
                 onKeyDown={(event) => {
                     if (event.key === 'Enter') {
                         event.preventDefault();
@@ -85,6 +96,9 @@ const TextInputDialog: React.FC<TextInputDialogProps> = ({
                 placeholder={placeholder}
                 className="st-t-fast h-9 w-full rounded-lg border border-transparent bg-[var(--st-fill)] px-3 text-[13px] text-[color:var(--st-t1)] outline-none transition-colors placeholder:text-[color:var(--st-t3)] focus:border-[var(--st-accent)]"
             />
+            {submitFailed && errorMessage && (
+                <p role="alert" className="mt-2 text-xs leading-4 text-[color:var(--st-err)]">{errorMessage}</p>
+            )}
         </ThemedDialog>
     );
 };

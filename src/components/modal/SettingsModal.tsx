@@ -39,7 +39,7 @@ import { useReducedMotionFor } from '../../hooks/useReducedMotionFor';
 import { useShallow } from 'zustand/react/shallow';
 import type { SongResult } from '../../types';
 import type { ThemeCacheSongKey } from '../../services/themeCache';
-import type { ThemeGenerationSource } from '../../services/themePreferences';
+import type { ThemeColorScheme, ThemeGenerationSource } from '../../services/themePreferences';
 import { selectVisualizerSettingsSnapshot, useVisualizerSettingsStore } from '../../stores/useVisualizerSettingsStore';
 import { selectVisualizerAssetSnapshot, useVisualizerAssetStore } from '../../stores/useVisualizerAssetStore';
 import { selectLyricSettingsSnapshot, useLyricSettingsStore } from '../../stores/useLyricSettingsStore';
@@ -74,6 +74,8 @@ interface SettingsModalProps {
     onToggleSongThemeAutoSwitch: (enabled: boolean) => void;
     themeGenerationSource: ThemeGenerationSource;
     onChangeThemeGenerationSource: (source: ThemeGenerationSource) => void;
+    themeColorScheme: ThemeColorScheme;
+    onChangeThemeColorScheme: (scheme: ThemeColorScheme) => void;
     onToggleSongThemeAutoGenerate: (enabled: boolean) => void;
     loadLyricFilterPreview: () => Promise<LyricData | null>;
     currentLyrics: LyricData | null;
@@ -120,6 +122,8 @@ const SettingsModal: React.FC<SettingsModalProps> = ({
     onToggleSongThemeAutoSwitch,
     themeGenerationSource,
     onChangeThemeGenerationSource,
+    themeColorScheme,
+    onChangeThemeColorScheme,
     onToggleSongThemeAutoGenerate,
     loadLyricFilterPreview,
     currentLyrics,
@@ -401,12 +405,6 @@ const SettingsModal: React.FC<SettingsModalProps> = ({
             : savedAiApiKey
                 ? 'configured'
                 : 'missing';
-
-    useEffect(() => {
-        if (aiApiKeyStatus === 'missing' && themeGenerationSource === 'ai') {
-            onChangeThemeGenerationSource('cover');
-        }
-    }, [aiApiKeyStatus, onChangeThemeGenerationSource, themeGenerationSource]);
 
     // The two answers land while the window is still opening, and each one alone rendered the whole
     // window again. Read together and applied as one transition, they render it once, between frames.
@@ -730,6 +728,7 @@ const SettingsModal: React.FC<SettingsModalProps> = ({
             songThemeAutoSwitchEnabled,
             songThemeAutoGenerateEnabled,
             themeGenerationSource,
+            themeColorScheme,
             aiApiKeyStatus,
             onApplyDefaultTheme,
             onApplyCustomTheme,
@@ -737,6 +736,7 @@ const SettingsModal: React.FC<SettingsModalProps> = ({
             onToggleSongThemeAutoSwitch,
             onToggleSongThemeAutoGenerate,
             onChangeThemeGenerationSource,
+            onChangeThemeColorScheme,
         },
         onOpenVisPlayground: () => setShowVisPlayground(true),
         onOpenThemePark: () => setShowThemePark(true),

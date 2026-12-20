@@ -6,7 +6,8 @@ import type DevDebugOverlay from '../../DevDebugOverlay';
 import type MemoryMonitorWindow from '../../debug/MemoryMonitorWindow';
 import type { PlayMode } from '../../../player/sequencing';
 import type { PlayerState } from '../../../types';
-import type { SongResult, LyricData } from '../../../types';
+import type { LocalSong, SongResult, LyricData } from '../../../types';
+import type { AudioQualityInfo } from '../../../utils/audioQuality';
 import { resolvePlaybackNeighbors } from '../../../utils/playbackNeighbors';
 import { getPlaybackSongKey } from '../../../utils/appPlaybackGuards';
 import { getSongAlbumLabel, getSongArtistLabel } from '../../../services/songFacts';
@@ -39,6 +40,7 @@ type AppOverlaysAmbient = {
     currentTime: MotionValue<number>;
     lyricCurrentTime: MotionValue<number>;
     currentSong: SongResult | null;
+    currentQuality: AudioQualityInfo | null;
     playerState: PlayerState;
     duration: number;
     audioSrc: string | null;
@@ -85,6 +87,7 @@ export type AppOverlaysDeps = {
     displaySongRating: SongRating | null;
     invokeCommandById: (commandId: string) => void;
     canInvokeCommandById: (commandId: string) => boolean;
+    localSongs: LocalSong[];
     /** 自动切歌预览（下一首）；isNextUp 时整卡展示它 */
     stageNextUp: { title: string; artist: string | null; coverUrl: string | null; album?: string | null } | null;
     /** 预览态：接下来播放标签 + 挂起 auto 隐藏计时。这里只算混音；普通曲末的倒计时由 AppOverlays 从 trackEndCountdownStore 补上 */
@@ -113,6 +116,7 @@ export const buildAppOverlaysModel = ({
     currentTime,
     lyricCurrentTime,
     currentSong,
+    currentQuality,
     playerState,
     duration,
     volume,
@@ -173,6 +177,7 @@ export const buildAppOverlaysModel = ({
         floatingControls: currentSong
             ? {
                 currentSong,
+                currentQuality,
                 playerState,
                 currentTime,
                 lyricCurrentTime,

@@ -10,6 +10,7 @@ import { usePlayerChromeSettingsStore } from '../../../../stores/usePlayerChrome
 import { useSleepTimerStore } from '../../../../stores/useSleepTimerStore';
 import { Group, Reveal, Row, Segmented, Slider, Toggle, option, type SettingsGroupDef, type SettingsOptionDef } from '../kit';
 import { useSettingsPage } from './settingsPageContext';
+import { TransitionSettingsGroup, TRANSITION_OPTIONS } from './playback/TransitionSettingsGroup';
 
 // src/components/modal/settings/pages/PlaybackBehaviorPage.tsx
 // 播放行为: what pressing play, next or prev does, which queue the app builds for you, and when it
@@ -33,6 +34,7 @@ const O = {
     queueBehavior: option(BEHAVIOR, 'queueDefaultBehavior', 'options.queueDefaultBehavior'),
     shuffleQueueSize: option(BEHAVIOR, 'shuffleQueueSize', 'options.shuffleQueueSize'),
     autoSkipUnplayable: option(BEHAVIOR, 'autoSkipUnplayable', 'options.autoSkipUnplayable'),
+    trackClickFilteredQueue: option(BEHAVIOR, 'trackClickFilteredQueue', 'options.trackClickFilteredQueue'),
     autoPlayOnLaunch: option(BEHAVIOR, 'autoPlayOnLaunch', 'options.autoPlayOnLaunch'),
     openPlayerOnLaunch: option(BEHAVIOR, 'openPlayerOnLaunch', 'options.openPlayerOnLaunch', { electronOnly: true }),
     startupQueueMode: option(AUTO_QUEUE, 'startupQueueMode', 'options.startupQueueMode'),
@@ -44,7 +46,7 @@ const O = {
     preventSleep: option(SLEEP_TIMER, 'preventDisplaySleepDuringPlayback', 'options.preventDisplaySleepDuringPlayback', { electronOnly: true }),
 };
 
-export const OPTIONS: SettingsOptionDef[] = Object.values(O);
+export const OPTIONS: SettingsOptionDef[] = [...Object.values(O), ...TRANSITION_OPTIONS];
 
 /** Countdown text for the armed timer: hours, minutes, seconds, zero-padded. */
 const formatRemainingTime = (remainingMs: number) => {
@@ -67,11 +69,13 @@ const PlaybackBehaviorPage: React.FC = () => {
         startupQueueMode: state.startupQueueMode,
         autoPlayGeneratedQueue: state.autoPlayGeneratedQueue,
         autoSkipUnplayable: state.autoSkipUnplayable,
+        trackClickFilteredQueue: state.trackClickPlaysFilteredOnly,
         setQueueBehavior: state.handleSetQueueAddBehavior,
         setShuffleQueueSize: state.handleSetShuffleQueueSize,
         setStartupQueueMode: state.handleSetStartupQueueMode,
         setAutoPlayGeneratedQueue: state.handleToggleAutoPlayGeneratedQueue,
         setAutoSkipUnplayable: state.handleToggleAutoSkipUnplayable,
+        setTrackClickFilteredQueue: state.handleToggleTrackClickPlaysFilteredOnly,
     })));
     const affinity = useAffinitySettingsStore(useShallow(state => ({
         queueEnabled: state.queueEnabled,
@@ -144,6 +148,9 @@ const PlaybackBehaviorPage: React.FC = () => {
                 <Row option={O.autoSkipUnplayable} note={t('options.autoSkipUnplayableDesc')}>
                     <Toggle checked={audio.autoSkipUnplayable} onChange={audio.setAutoSkipUnplayable} />
                 </Row>
+                <Row option={O.trackClickFilteredQueue} note={t('options.trackClickFilteredQueueDesc')}>
+                    <Toggle checked={audio.trackClickFilteredQueue} onChange={audio.setTrackClickFilteredQueue} />
+                </Row>
                 <Row option={O.autoPlayOnLaunch} hint={t('options.autoPlayOnLaunchDesc')} note={t('options.autoPlayOnLaunchDescSub')}>
                     <Toggle checked={autoPlay} onChange={setAutoPlay} />
                 </Row>
@@ -193,6 +200,7 @@ const PlaybackBehaviorPage: React.FC = () => {
                     </Row>
                 )}
             </Group>
+            <TransitionSettingsGroup />
         </>
     );
 };

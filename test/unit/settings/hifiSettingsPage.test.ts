@@ -9,10 +9,9 @@ import type { HifiDevice, HifiRuntimeStatus } from '../../../src/types/hifi';
 // a choice between Web Audio and mpv, with the scope and what mpv turns off spelled out; the first
 // switch to mpv asks about full volume; everything about mpv shows only while mpv is chosen (and the
 // search leaves it out the same way); the mpv line says what is in use (or why nothing is), Linux gets
-// package-manager lines in place of a download, the saved device keeps its name before the list is
-// read, DoP is drawn on Windows only, Linux has no exclusive switch and is told that a direct device
-// skips the sound server (marked at the front of its name, so the mark survives a cut-off label),
-// there is no known-limits group any more, and a build without the engine has nothing to switch.
+// saved device keeps its name before the list is read, DoP is drawn on Windows with its warning,
+// the exclusive switch is always offered, device names are unmarked, there is no known-limits group
+// any more, and a build without the engine has nothing to switch.
 // The groups read the platform when they load, so each case loads them afresh.
 
 vi.mock('react-i18next', () => ({
@@ -118,12 +117,6 @@ const deviceOptionTexts = async () => {
     return [...document.querySelectorAll('[role="option"]')].map(item => item.textContent);
 };
 
-const linuxDevices: HifiDevice[] = [
-    { name: 'auto', description: 'Autoselect device', driver: 'auto', direct: false },
-    { name: 'pipewire', description: 'PipeWire', driver: 'pipewire', direct: false },
-    { name: 'alsa/hw:CARD=NVidia,DEV=3', description: 'HDA NVidia, HDMI 0', driver: 'alsa', direct: true },
-];
-
 beforeAll(async () => {
     (globalThis as any).IS_REACT_ACT_ENVIRONMENT = true;
     // The first transform of the groups and the stores they pull in is slow under a full parallel run;
@@ -213,18 +206,6 @@ describe('playback engine settings', () => {
         expect(host.textContent).toContain('hifi.settings.manualPathRejected');
     });
 
-    it('gives Linux the package-manager lines and no download', async () => {
-        await renderPage('linux', runtimeStatus({
-            available: false, path: null, version: null, source: null, errorCode: 'MPV_NOT_FOUND', platform: 'linux',
-        }), MPV);
-
-        expect(rowOf('hifiRuntime').textContent).toContain('hifi.settings.linuxInstallHint');
-        expect(host.textContent).not.toContain('hifi.settings.download');
-        for (const command of ['sudo pacman -S mpv', 'sudo apt install mpv', 'sudo dnf install mpv']) {
-            expect(host.textContent).toContain(command);
-        }
-    });
-
     it('keeps the saved device under its saved name before the list is read, and does not start mpv for it', async () => {
         const { api } = await renderPage('win32', runtimeStatus(), {
             ...MPV,
@@ -236,62 +217,22 @@ describe('playback engine settings', () => {
         expect(api.listDevices).not.toHaveBeenCalled();
     });
 
-    it('draws the DSD choice on Windows only, keeping the warning beside it, unless DoP was saved elsewhere', async () => {
-        const { options } = await renderPage('linux', runtimeStatus({ platform: 'linux' }), MPV);
-        expect(rowOf('hifiDsdMode')).toBeNull();
-        expect(host.textContent).not.toContain('hifi.settings.dopWarning');
-        expect(options.dsdMode.available?.()).toBe(false);
-        await unmount();
-
-        await renderPage('linux', runtimeStatus({ platform: 'linux' }), { ...MPV, folia_hifi_dsd_mode: 'dop' });
-        expect((buttonWithText('hifi.settings.dsdDop') as HTMLButtonElement).disabled).toBe(false);
-        expect((buttonWithText('hifi.settings.dsdPcm') as HTMLButtonElement).disabled).toBe(false);
-        expect(host.textContent).toContain('hifi.settings.dopNotOnThisSystem');
-        await unmount();
-
-        await renderPage('win32', runtimeStatus({ dopCapable: true }), MPV);
+    it('draws the DSD choice on Windows, keeping the warning beside it', async () => {
+        const { options } = await renderPage('win32', runtimeStatus({ dopCapable: true }), MPV);
+        expect(options.dsdMode.available?.()).toBe(true);
         expect((buttonWithText('hifi.settings.dsdDop') as HTMLButtonElement).disabled).toBe(false);
         expect(host.textContent).toContain('hifi.settings.dopWarning');
         expect(host.textContent).toContain('hifi.settings.dopCapable');
     });
 
-    it('has no exclusive switch on Linux, and leaves the saved value alone', async () => {
-        // mpv always runs with --audio-exclusive=no on Linux, so the switch would do nothing there.
-        const { settings, options } = await renderPage('linux', runtimeStatus({ platform: 'linux' }), { ...MPV, folia_hifi_exclusive: 'true' });
-        expect(rowOf('hifiExclusive')).toBeNull();
-        expect(host.textContent).not.toContain('hifi.settings.exclusiveDesc');
-        // The search leaves the row out too.
-        expect(options.exclusive.available?.()).toBe(false);
-        expect(rowOf('hifiAudioDevice').textContent).toContain('hifi.settings.deviceLinuxHint');
-        expect(settings.getState().exclusive).toBe(true);
-        expect(window.localStorage.getItem('folia_hifi_exclusive')).toBe('true');
+    it('keeps the exclusive switch and its takeover wording on Windows', async () => {
+        await renderPage('win32', runtimeStatus(), MPV);
+        expect(rowOf('hifiExclusive').textContent).toContain('hifi.settings.exclusiveDesc');
+        expect(rowOf('hifiExclusive').querySelector('[role="switch"]')).not.toBeNull();
+        expect(rowOf('hifiAudioDevice').textContent).not.toContain('hifi.settings.deviceLinuxHint');
     });
 
-    it('keeps the exclusive switch and its takeover wording for Windows and macOS', async () => {
-        for (const platform of ['win32', 'darwin']) {
-            const { options } = await renderPage(platform, runtimeStatus({ platform }), MPV);
-            expect(rowOf('hifiExclusive').textContent).toContain('hifi.settings.exclusiveDesc');
-            expect(rowOf('hifiExclusive').querySelector('[role="switch"]')).not.toBeNull();
-            expect(options.exclusive.available?.()).toBe(true);
-            expect(rowOf('hifiAudioDevice').textContent).not.toContain('hifi.settings.deviceLinuxHint');
-            await unmount();
-        }
-    });
-
-    it('puts the direct mark in front of a Linux device name, so a cut-off label still shows it', async () => {
-        const { api } = await renderPage('linux', runtimeStatus({ platform: 'linux' }), MPV, { devices: linuxDevices });
-
-        const texts = await deviceOptionTexts();
-        expect(api.listDevices).toHaveBeenCalledTimes(1);
-        // 'auto' is drawn once, first, under the app's name; a shared device keeps its plain name.
-        expect(texts).toEqual([
-            'hifi.settings.deviceAuto',
-            'PipeWire',
-            'hifi.settings.deviceDirect · HDA NVidia, HDMI 0',
-        ]);
-    });
-
-    it('marks no device off Linux', async () => {
+    it('keeps device names unmarked on Windows', async () => {
         await renderPage('win32', runtimeStatus(), MPV, {
             devices: [{ name: 'wasapi/{dac}', description: 'USB DAC', driver: 'wasapi', direct: true }],
         });
@@ -300,24 +241,16 @@ describe('playback engine settings', () => {
     });
 
     it('lists no known limits and no long notes any more', async () => {
-        for (const platform of ['win32', 'linux']) {
-            await renderPage(platform, runtimeStatus({ platform }), MPV);
-            expect(host.textContent).not.toMatch(/hifi\.settings\.limit/);
-            expect(host.textContent).not.toContain('hifi.settings.exclusiveLinuxNote');
-            expect(host.textContent).not.toContain('hifi.settings.softwareVolumeNote');
-            expect(host.textContent).not.toContain('hifi.settings.mpvPathDesc');
-            expect(host.textContent).not.toContain('hifi.settings.scopeFoot');
-            await unmount();
-        }
+        await renderPage('win32', runtimeStatus(), MPV);
+        expect(host.textContent).not.toMatch(/hifi\.settings\.limit/);
+        expect(host.textContent).not.toContain('hifi.settings.exclusiveLinuxNote');
+        expect(host.textContent).not.toContain('hifi.settings.softwareVolumeNote');
+        expect(host.textContent).not.toContain('hifi.settings.mpvPathDesc');
+        expect(host.textContent).not.toContain('hifi.settings.scopeFoot');
     });
 
-    it('asks for exclusive mode for DoP only on Windows, the one system with a switch that makes DoP work', async () => {
+    it('asks for exclusive mode for DoP with the shared switch', async () => {
         const dopShared = { ...MPV, folia_hifi_dsd_mode: 'dop', folia_hifi_exclusive: 'false' };
-        await renderPage('linux', runtimeStatus({ platform: 'linux' }), dopShared);
-        expect(host.textContent).toContain('hifi.settings.dopNotOnThisSystem');
-        expect(host.textContent).not.toContain('hifi.settings.dopNeedsExclusive');
-        await unmount();
-
         await renderPage('win32', runtimeStatus({ dopCapable: true }), dopShared);
         expect(host.textContent).toContain('hifi.settings.dopNeedsExclusive');
     });

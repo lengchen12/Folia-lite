@@ -49,7 +49,7 @@ export const playbackCommands: CommandPaletteCommand[] = [
     createReplayGainCommand('auto', 'ReplayGain: Smart balance', 'Measure each song’s loudness and turn the loud ones down to match', ['volume balance', 'loudness normalization', 'replaygain auto', '智能平衡', '音量平衡', '响度平衡']),
     {
         id: 'playback-equalizer',
-        // 均衡器在播放特效浮层里，任何视图都能开，所以不需要 player-surface。
+        // 均衡器在歌词可视化浮层里，任何视图都能开，所以不需要 player-surface。
         scope: 'player-surface',
         executeShortcut: 'e',
         group: 'playback',

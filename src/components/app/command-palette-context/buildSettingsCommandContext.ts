@@ -182,12 +182,6 @@ export const buildSettingsCommandContext = (
         toggleHideFullscreenButton: () => chrome.handleToggleHideFullscreenButton(
             !usePlayerChromeSettingsStore.getState().hideFullscreenButton,
         ),
-        toggleNativeMacFullscreenButton: () => chrome.handleToggleNativeMacFullscreenButton(
-            !usePlayerChromeSettingsStore.getState().useNativeMacFullscreenButton,
-        ),
-        toggleNativeMacTrafficLights: () => chrome.handleToggleNativeMacTrafficLights(
-            !usePlayerChromeSettingsStore.getState().useNativeMacTrafficLights,
-        ),
         toggleAutoHideCursorWithPlayerChrome: () => chrome.handleToggleAutoHideCursorWithPlayerChrome(
             !usePlayerChromeSettingsStore.getState().autoHideCursorWithPlayerChrome,
         ),
@@ -203,6 +197,10 @@ export const buildSettingsCommandContext = (
         toggleAutoSkipUnplayable: () => audio.handleToggleAutoSkipUnplayable(
             !useAudioSettingsStore.getState().autoSkipUnplayable,
         ),
+        toggleTrackClickFilteredQueue: () => {
+            const state = useAudioSettingsStore.getState();
+            state.handleToggleTrackClickPlaysFilteredOnly(!state.trackClickPlaysFilteredOnly);
+        },
         canAutoScanLocalLibrary: isLocalLibraryAutoScanSupported,
         toggleLocalLibraryAutoScan: () => useLocalLibrarySettingsStore.getState().toggleAutoScan(),
         canReportPlayback: () => false,
@@ -236,11 +234,14 @@ export const buildSettingsCommandContext = (
             !useDesktopSettingsStore.getState().remoteControlTextShade,
         ),
         unlockRemoteControl: () => desktop.handleToggleRemoteControlClickThrough(false),
-        toggleWallpaperMacAutohideDock: () => desktop.handleToggleWallpaperMacAutohideDock(
-            !useDesktopSettingsStore.getState().wallpaperMacAutohideDock,
-        ),
         gpuPreference: () => useDesktopSettingsStore.getState().gpuPreference,
         setGpuPreference: desktop.handleSetGpuPreference,
+        toggleNativeSmtc: () => desktop.handleToggleNativeSmtc(
+            !useDesktopSettingsStore.getState().nativeSmtc,
+        ),
+        nativeSmtcEnabled: () => useDesktopSettingsStore.getState().nativeSmtc,
+        nativeSmtcCoverSize: () => useDesktopSettingsStore.getState().nativeSmtcCoverSize,
+        setNativeSmtcCoverSize: desktop.handleSetNativeSmtcCoverSize,
         sleepTimerEnabled: sleepTimer.sleepTimerEnabled,
         setSleepTimerEnabled: sleepTimer.handleToggleSleepTimer,
         sleepTimerHours: sleepTimer.sleepTimerHours,

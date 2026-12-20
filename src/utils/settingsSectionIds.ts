@@ -8,7 +8,6 @@ export type SettingsSectionId =
     | 'home'
     | 'graphics'
     | 'engine'
-    | 'transition'
     | 'behavior'
     | 'taste'
     | 'playlists'
@@ -16,7 +15,6 @@ export type SettingsSectionId =
     | 'app'
     | 'shortcuts'
     | 'wallpaper'
-    | 'remote'
     | 'storage'
     | 'backup'
     | 'assets'
@@ -28,6 +26,8 @@ export const LEGACY_SECTION_IDS: Record<string, SettingsSectionId> = {
     interface: 'appearance',
     audio: 'engine',
     playback: 'engine',
+    transition: 'behavior',
+    remote: 'wallpaper',
     advanced: 'developer',
 };
 
@@ -37,7 +37,6 @@ export const SETTINGS_SECTION_IDS: SettingsSectionId[] = [
     'home',
     'graphics',
     'engine',
-    'transition',
     'behavior',
     'taste',
     'playlists',
@@ -45,7 +44,6 @@ export const SETTINGS_SECTION_IDS: SettingsSectionId[] = [
     'app',
     'shortcuts',
     'wallpaper',
-    'remote',
     'storage',
     'backup',
     'assets',

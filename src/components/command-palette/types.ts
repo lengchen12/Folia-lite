@@ -25,7 +25,7 @@ import type { CommandPlatform } from './availability';
 import type { CommandPaletteSurface } from './surfaces/types';
 import type { CommandSyntaxSpec } from './syntax/types';
 import type { PlaybackEntryView } from '../../stores/usePlaybackEntryViewStore';
-import type { GpuPreference } from '../../stores/useDesktopSettingsStore';
+import type { GpuPreference, NativeSmtcCoverSize } from '../../stores/useDesktopSettingsStore';
 import type { LibraryWallLook } from '../../utils/libraryWallLook';
 import type { LibraryWallSeamStyle } from '../../utils/libraryWallSeamStyle';
 import type { LibraryWallSeamDirection } from '../../utils/libraryWallSeamDirection';
@@ -86,7 +86,7 @@ export type CommandPaletteCommand = {
     /** Kept out of match results, the all-commands list, and the pinned-command picker. */
     hidden?: boolean;
     /** Global shortcut that opens the palette straight into this command. `ctrl` means the
-     *  platform's primary modifier — Ctrl on Windows/Linux, Cmd on macOS. `alt` is legal but
+     *  primary modifier (Ctrl on Windows). `alt` is legal but
      *  unclaimed: the listener's own shortcut lives on Alt, and checks itself against these. */
     openHotkey?: { key: string; ctrl?: boolean; alt?: boolean };
     /** Vim-style key sequence that runs this command from execute mode. Omit for anything
@@ -241,8 +241,6 @@ export type CommandPaletteNavigationContext = {
     toggleMainWindowAlwaysOnTop: () => Promise<boolean>;
     /** Window-level toggles (fullscreen, always-on-top) are meaningless in wallpaper mode. */
     isWallpaperMode: boolean;
-    /** False on native Wayland, where Electron's always-on-top is silently ignored. */
-    isWindowAlwaysOnTopSupported: boolean;
 };
 
 export type CommandPalettePanelContext = {
@@ -338,8 +336,6 @@ export type CommandPaletteSettingsContext = {
     toggleProgressBarChorusMarker: () => void;
     toggleTitlebarSide: () => void;
     toggleHideFullscreenButton: () => void;
-    toggleNativeMacFullscreenButton: () => void;
-    toggleNativeMacTrafficLights: () => void;
     toggleAutoHideCursorWithPlayerChrome: () => void;
     toggleHideCursorWhenIdle: () => void;
     /** Lab switch: whether the restored session starts playing by itself on launch. */
@@ -348,6 +344,8 @@ export type CommandPaletteSettingsContext = {
     togglePlaybackFade: () => void;
     /** Whether restricted songs and unknown failures count down to a skip, like taken-down ones. */
     toggleAutoSkipUnplayable: () => void;
+    /** Whether clicking a song in a filtered collection queues only the filtered songs instead of the whole collection. */
+    toggleTrackClickFilteredQueue: () => void;
     /**
      * Whether this build can watch the imported local folders at all. A getter because the answer
      * is a runtime API check (FileSystemObserver) rather than a stored value, and the settings
@@ -380,12 +378,17 @@ export type CommandPaletteSettingsContext = {
     toggleRemoteControlTextShade: () => void;
     /** Turns remote control click-through off (the way back into a click-through window). */
     unlockRemoteControl: () => void;
-    /** macOS-only: the wallpaper-mode Dock auto-hide override (on by default). */
-    toggleWallpaperMacAutohideDock: () => void;
     /** Windows-only: the saved render GPU choice, read when asked (it can change while the palette is open). */
     gpuPreference: () => GpuPreference;
     /** Saves the render GPU choice; the main process applies it on the next launch. */
     setGpuPreference: (preference: GpuPreference) => void;
+    /** Windows-only (#1506): flips the saved choice of Folia registering the system media controls itself; applies on the next launch. */
+    toggleNativeSmtc: () => void;
+    /** Windows-only: whether the saved switch is on, read when asked (the cover size commands show only then, as in Settings). */
+    nativeSmtcEnabled: () => boolean;
+    /** Windows-only: the cover size Folia's own system media controls hand over, read when asked. */
+    nativeSmtcCoverSize: () => NativeSmtcCoverSize;
+    setNativeSmtcCoverSize: (size: NativeSmtcCoverSize) => void;
     sleepTimerEnabled: boolean;
     setSleepTimerEnabled: (enabled: boolean) => void;
     sleepTimerHours: number;
@@ -481,8 +484,6 @@ export type CommandPaletteVisualizerContext = {
     visualizerPickerKeepOpen: boolean;
     setVisualizerPickerKeepOpen: (enable: boolean) => void;
     toggleRandomVisualizerModePerSong: () => void;
-    /** Lab > Fix lyric animation freeze on Linux: the Linux renderer fd leak workaround. */
-    toggleGlowBlurQuantize: () => void;
     setVisualizerBackgroundMode: (mode: VisualizerBackgroundMode) => void;
     setMonetBackgroundTuning: (patch: Partial<MonetBackgroundTuning>) => void;
     setLatentBackgroundTuning: (patch: Partial<LatentBackgroundTuning>) => void;

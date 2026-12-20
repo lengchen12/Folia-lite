@@ -301,11 +301,15 @@ export const applyImportedConfig = (config: any, keys: string[], theme: ConfigTh
         }
     }
 
-    if (has('songThemeAutoSwitchEnabled')) {
-        theme.onToggleSongThemeAutoSwitch(Boolean(config.songThemeAutoSwitchEnabled));
-    }
-    if (has('songThemeAutoGenerateEnabled')) {
-        theme.onToggleSongThemeAutoGenerate(Boolean(config.songThemeAutoGenerateEnabled));
+    // Legacy configs carry two switches; the current scheme only needs "generate automatically"
+    // (always-*) versus "reuse when available" (prefer-*), and auto-generate only took effect while
+    // auto-switch was on. Missing auto-switch defaulted to on, missing auto-generate to off.
+    const hasAutoSwitch = has('songThemeAutoSwitchEnabled');
+    const hasAutoGenerate = has('songThemeAutoGenerateEnabled');
+    if (hasAutoSwitch || hasAutoGenerate) {
+        const autoSwitch = hasAutoSwitch ? Boolean(config.songThemeAutoSwitchEnabled) : true;
+        const autoGenerate = hasAutoGenerate ? Boolean(config.songThemeAutoGenerateEnabled) : false;
+        theme.onToggleSongThemeAutoGenerate(autoSwitch && autoGenerate);
     }
     if (has('themeGenerationSource') && isThemeGenerationSource(config.themeGenerationSource)) {
         theme.onChangeThemeGenerationSource(config.themeGenerationSource);

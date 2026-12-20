@@ -641,7 +641,7 @@ export const useCommandPalette = ({
 
             // Commands declare their own entry shortcut; the palette just dispatches them.
             // `ctrl` in a declaration means the platform's primary modifier, so the same entry is
-            // Ctrl+P on Windows/Linux and Cmd+P on macOS. Availability is honoured here too, or a
+            // Ctrl+P. Availability is honoured here too, or a
             // hotkey would still reach a command the current state has withdrawn — the queue's
             // ctrl+p during Personal FM, say.
             //

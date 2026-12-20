@@ -33,11 +33,9 @@ export const O = {
     runtime: option(ENGINE, 'hifiRuntime', 'hifi.settings.runtime', { available: usesMpv }),
     mpvPath: option(ENGINE, 'hifiMpvPath', 'hifi.settings.mpvPath', { available: usesMpv }),
     device: option(OUTPUT, 'hifiAudioDevice', 'hifi.settings.device'),
-    // Linux has no exclusive mode: mpv's PipeWire and PulseAudio outputs always mix, so mpv is started
-    // with --audio-exclusive=no there and the page does not draw the switch (the saved value stays).
-    exclusive: option(OUTPUT, 'hifiExclusive', 'hifi.settings.exclusive', { available: () => HIFI_PLATFORM !== 'linux' }),
+    exclusive: option(OUTPUT, 'hifiExclusive', 'hifi.settings.exclusive'),
     softwareVolume: option(OUTPUT, 'hifiSoftwareVolume', 'hifi.settings.softwareVolume'),
-    seekRebuild: option(OUTPUT, 'hifiSeekRebuild', 'hifi.settings.seekRebuild', { available: () => HIFI_PLATFORM !== 'linux' }),
+    seekRebuild: option(OUTPUT, 'hifiSeekRebuild', 'hifi.settings.seekRebuild'),
     // 独占端点在系统音频服务进坏状态时会被拒：这一行让用户原地重启服务，不用去 services.msc。
     restartAudio: option(OUTPUT, 'hifiRestartAudio', 'hifi.settings.restartAudio', {
         available: () => HIFI_PLATFORM === 'win32',

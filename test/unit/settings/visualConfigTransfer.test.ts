@@ -77,8 +77,9 @@ describe('applyImportedConfig', () => {
         expect(theme.onSaveCustomTheme).not.toHaveBeenCalled();
     });
 
-    it('hands the song theme switches to the app shell, and no source it does not know', () => {
-        const theme = controls();
+    it('maps the legacy song theme switches onto the auto-generate switch, and no source it does not know', () => {
+        const onToggleSongThemeAutoGenerate = vi.fn();
+        const theme = controls({ onToggleSongThemeAutoGenerate });
 
         applyImportedConfig(
             { songThemeAutoSwitchEnabled: false, songThemeAutoGenerateEnabled: true, themeGenerationSource: 'somewhere' },
@@ -86,9 +87,21 @@ describe('applyImportedConfig', () => {
             theme,
         );
 
-        expect(theme.onToggleSongThemeAutoSwitch).toHaveBeenCalledWith(false);
-        expect(theme.onToggleSongThemeAutoGenerate).toHaveBeenCalledWith(true);
+        expect(theme.onToggleSongThemeAutoSwitch).not.toHaveBeenCalled();
+        expect(theme.onToggleSongThemeAutoGenerate).toHaveBeenCalledWith(false);
         expect(theme.onChangeThemeGenerationSource).not.toHaveBeenCalled();
+
+        onToggleSongThemeAutoGenerate.mockClear();
+        applyImportedConfig({ songThemeAutoSwitchEnabled: true, songThemeAutoGenerateEnabled: true }, ['songThemeAutoSwitchEnabled', 'songThemeAutoGenerateEnabled'], theme);
+        expect(theme.onToggleSongThemeAutoGenerate).toHaveBeenCalledWith(true);
+
+        onToggleSongThemeAutoGenerate.mockClear();
+        applyImportedConfig({ songThemeAutoGenerateEnabled: true }, ['songThemeAutoGenerateEnabled'], theme);
+        expect(theme.onToggleSongThemeAutoGenerate).toHaveBeenCalledWith(true);
+
+        onToggleSongThemeAutoGenerate.mockClear();
+        applyImportedConfig({ songThemeAutoSwitchEnabled: true }, ['songThemeAutoSwitchEnabled'], theme);
+        expect(theme.onToggleSongThemeAutoGenerate).toHaveBeenCalledWith(false);
 
         applyImportedConfig({ themeGenerationSource: 'cover' }, ['themeGenerationSource'], theme);
         expect(theme.onChangeThemeGenerationSource).toHaveBeenCalledWith('cover');

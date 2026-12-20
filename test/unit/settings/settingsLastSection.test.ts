@@ -75,6 +75,11 @@ describe('settingsLastSection', () => {
             expect(readLastSettingsSection(DESKTOP, legacy)).toBe('appearance');
         });
 
+        it('follows the removed transition and remote pages to their new pages', () => {
+            expect(readLastSettingsSection(DESKTOP, createStorage({ [SETTINGS_LAST_SECTION_STORAGE_KEY]: 'transition' }))).toBe('behavior');
+            expect(readLastSettingsSection(DESKTOP, createStorage({ [SETTINGS_LAST_SECTION_STORAGE_KEY]: 'remote' }))).toBe('wallpaper');
+        });
+
         it('returns null for subview ids that are not sidebar sections', () => {
             for (const id of ['visualizer', 'themePark', 'lyricFilter', 'globalLyricOffset', '']) {
                 const storage = createStorage({ [SETTINGS_LAST_SECTION_STORAGE_KEY]: id });

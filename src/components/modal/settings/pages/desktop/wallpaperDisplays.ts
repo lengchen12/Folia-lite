@@ -11,13 +11,13 @@ const useWallpaperDisplaysStore = create<{ state: ElectronWallpaperDisplaysState
 
 const bridge = () => (typeof window === 'undefined' ? undefined : window.electron);
 
-/** Where wallpaper mode has a display to choose: Windows, macOS and Linux X11. On Wayland the compositor places the layer. */
+/** Where wallpaper mode has a display to choose: the Windows desktop app. */
 const isOfferedHere = (): boolean => {
     const electron = bridge();
     if (!electron?.getWallpaperDisplays) {
         return false;
     }
-    return electron.platform === 'win32' || electron.platform === 'darwin' || (electron.platform === 'linux' && electron.isLinuxX11);
+    return electron.platform === 'win32';
 };
 
 const take = (state: ElectronWallpaperDisplaysState | null) => {

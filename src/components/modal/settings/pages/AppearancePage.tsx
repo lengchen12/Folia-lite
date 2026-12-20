@@ -14,6 +14,7 @@ import { useThemeSettingsStore } from '../../../../stores/useThemeSettingsStore'
 import { Button, Group, Reveal, Row, Segmented, Slider, Toggle, option, type SettingsGroupDef, type SettingsOptionDef } from '../kit';
 import { settingsAnchorSubview } from '../navigation/settingsAnchorModel';
 import { useSettingsPage } from './settingsPageContext';
+import type { ThemeColorScheme } from '../../../../services/themePreferences';
 
 // src/components/modal/settings/pages/AppearancePage.tsx
 // The 外观 page: which lyric animation the player uses, which scene (its window holds each scene's
@@ -33,10 +34,7 @@ const O = {
     daylight: option(THEME, 'daylightMode', 'options.daylightMode'),
     preset: option(THEME, 'themePreset', 'options.themePresets'),
     themePark: option(THEME, 'openThemePark', 'options.openThemePark'),
-    autoSwitch: option(SONG_THEME, 'autoSwitchSongTheme', 'options.autoSwitchSongTheme'),
-    autoGenerate: option(SONG_THEME, 'autoGenerateSongTheme', 'options.autoGenerateSongTheme'),
-    source: option(SONG_THEME, 'themeGenerationSource', 'options.themeGenerationSource'),
-    preferCustom: option(SONG_THEME, 'preferCustomTheme', 'options.preferCustomTheme'),
+    scheme: option(SONG_THEME, 'themeColorScheme', 'options.themeColorScheme'),
     immersiveGlass: option(IMMERSIVE, 'immersiveGlass', 'options.immersiveGlass'),
     immersiveStrength: option(IMMERSIVE, 'immersiveStrength', 'options.immersiveStrength'),
     immersiveBevel: option(IMMERSIVE, 'immersiveBevel', 'options.immersiveBevel'),
@@ -74,6 +72,12 @@ const AppearancePage: React.FC = () => {
         setBlur: state.setImmersiveBlur,
         setWarp: state.setImmersiveWarp,
     })));
+    const schemeOptions: { value: ThemeColorScheme; labelKey: string; descKey: string }[] = [
+        { value: 'always-ai', labelKey: 'options.themeColorSchemeAlwaysAi', descKey: 'options.themeColorSchemeAlwaysAiDesc' },
+        { value: 'prefer-ai', labelKey: 'options.themeColorSchemePreferAi', descKey: 'options.themeColorSchemePreferAiDesc' },
+        { value: 'prefer-cover', labelKey: 'options.themeColorSchemePreferCover', descKey: 'options.themeColorSchemePreferCoverDesc' },
+        { value: 'always-cover', labelKey: 'options.themeColorSchemeAlwaysCover', descKey: 'options.themeColorSchemeAlwaysCoverDesc' },
+    ];
 
     return (
         <>
@@ -110,45 +114,33 @@ const AppearancePage: React.FC = () => {
             </Group>
 
             <Group def={SONG_THEME}>
-                <Row option={O.autoSwitch} note={t('options.autoSwitchSongThemeDesc')}>
-                    <Toggle checked={themeControls.songThemeAutoSwitchEnabled} onChange={themeControls.onToggleSongThemeAutoSwitch} />
-                </Row>
-                <Reveal when={themeControls.songThemeAutoSwitchEnabled}>
-                    <Row
-                        sub
-                        option={O.autoGenerate}
-                        note={t(themeControls.themeGenerationSource === 'cover' ? 'options.autoGenerateSongThemeCoverDesc' : 'options.autoGenerateSongThemeDesc')}
-                    >
-                        <Toggle checked={themeControls.songThemeAutoGenerateEnabled} onChange={themeControls.onToggleSongThemeAutoGenerate} />
-                    </Row>
-                </Reveal>
                 <Row
-                    option={O.source}
-                    note={t(themeControls.themeGenerationSource === 'cover' ? 'options.themeGenerationSourceCoverDesc' : 'options.themeGenerationSourceAiDesc')}
+                    option={O.scheme}
+                    note={t('options.themeColorSchemeDesc')}
+                    below={(
+                        <div className="grid gap-x-6 gap-y-2 text-xs leading-[18px] text-[color:var(--st-t2)] md:grid-cols-2">
+                            {schemeOptions.map(item => (
+                                <div key={item.value} className="min-w-0">
+                                    <span className="font-medium text-[color:var(--st-t1)]">{t(item.labelKey)}</span>
+                                    <span className="ml-1.5">{t(item.descKey)}</span>
+                                </div>
+                            ))}
+                        </div>
+                    )}
                 >
-                    <Segmented
-                        value={themeControls.themeGenerationSource}
-                        options={[
-                            { value: 'ai', label: t('options.themeGenerationSourceAi'), disabled: themeControls.aiApiKeyStatus !== 'configured' },
-                            { value: 'cover', label: t('options.themeGenerationSourceCover') },
-                        ]}
-                        onChange={themeControls.onChangeThemeGenerationSource}
+                    <Segmented<ThemeColorScheme>
+                        value={themeControls.themeColorScheme}
+                        options={schemeOptions.map(item => ({ value: item.value, label: t(item.labelKey) }))}
+                        onChange={themeControls.onChangeThemeColorScheme}
                     />
                 </Row>
-                <Reveal when={themeControls.aiApiKeyStatus === 'missing'}>
-                    <Row sub notice={t('options.themeGenerationSourceAiUnavailable')}>
+                <Reveal when={themeControls.aiApiKeyStatus === 'missing' && themeControls.themeColorScheme !== 'always-cover'}>
+                    <Row sub notice={t('options.themeColorSchemeAiUnavailable')}>
                         <Button onClick={() => openSettings('options', settingsAnchorSubview('electronSettings'), null, 'electronSettings')}>
                             {t('options.configureAiApiKey')}
                         </Button>
                     </Row>
                 </Reveal>
-                <Row option={O.preferCustom} hint={t('options.preferCustomThemeDesc')}>
-                    <Toggle
-                        checked={themeControls.isCustomThemePreferred}
-                        onChange={themeControls.onToggleCustomThemePreferred}
-                        disabled={!themeControls.hasCustomTheme}
-                    />
-                </Row>
             </Group>
 
             <Group def={IMMERSIVE}>

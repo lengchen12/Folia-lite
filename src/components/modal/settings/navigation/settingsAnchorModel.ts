@@ -38,7 +38,7 @@ export const SETTINGS_ANCHOR_DEFINITIONS = {
 
     // pages/PlaybackPage and pages/LyricsPage
     queueSettings: { section: 'behavior' },
-    transitionSettings: { section: 'transition' },
+    transitionSettings: { section: 'behavior' },
     replayGainSettings: { section: 'engine' },
     audioOutputSettings: { section: 'engine' },
     lyrics: { section: 'lyrics' },
@@ -73,12 +73,14 @@ export const SETTINGS_ANCHOR_DEFINITIONS = {
 
     // pages/DesktopPage
     desktopTrayBehavior: { section: 'app' },
+    // The Windows system media controls group (desktop/SystemMediaControlsGroup.tsx).
+    systemMediaControls: { section: 'app' },
 
     // pages/WallpaperPage
     wallpaperMode: { section: 'wallpaper' },
 
-    // pages/RemoteWindowPage
-    remoteControl: { section: 'remote' },
+    // pages/WallpaperPage (the desktop-lyrics group)
+    remoteControl: { section: 'wallpaper' },
 
     // pages/GraphicsPage; the render GPU row only in the Windows desktop app.
     graphicsPerformance: { section: 'graphics' },

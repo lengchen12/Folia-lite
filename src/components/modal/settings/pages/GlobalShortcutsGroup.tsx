@@ -3,20 +3,18 @@ import { useTranslation } from 'react-i18next';
 import { useShallow } from 'zustand/react/shallow';
 import { COMMAND_PALETTE_COMMANDS } from '../../../command-palette/commandRegistry';
 import { getCommandTitle } from '../../../command-palette/commandText';
-import {PORTAL_GLOBAL_SHORTCUTS, formatGlobalShortcutPart, globalShortcutKeyLabels, globalShortcutWarning, parseGlobalShortcutChord, readGlobalShortcutChord, refuseGlobalShortcutChord, toGlobalShortcutAccelerator, type GlobalShortcutKeyRefusal, type GlobalShortcutWarning, GLOBAL_SHORTCUT_COMMAND_IDS} from '../../../command-palette/globalShortcuts/globalShortcutRules';
+import {formatGlobalShortcutPart, globalShortcutWarning, parseGlobalShortcutChord, readGlobalShortcutChord, refuseGlobalShortcutChord, toGlobalShortcutAccelerator, type GlobalShortcutKeyRefusal, type GlobalShortcutWarning, GLOBAL_SHORTCUT_COMMAND_IDS} from '../../../command-palette/globalShortcuts/globalShortcutRules';
 import { useGlobalShortcutStatusStore } from '../../../command-palette/globalShortcuts/globalShortcutStatusStore';
 import { useFoliumGlobalShortcutCommands } from '../../../command-palette/globalShortcuts/modShortcutCommands';
 import { useInteractionSettingsStore } from '../../../../stores/useInteractionSettingsStore';
-import { Button, Group, KeyCapture, Keys, Row, Select, Status, option, type SettingsGroupDef } from '../kit';
+import { Group, KeyCapture, Row, Select, Status, option, type SettingsGroupDef } from '../kit';
 
 // src/components/modal/settings/pages/GlobalShortcutsGroup.tsx
 // The 全局快捷键 group of the 快捷操作 page: five system-wide shortcuts of the desktop app, each a
 // combination of modifiers and one key, run against one playback command. The listener records the
 // combination by pressing it, so the modifiers are theirs to choose. Which combinations are allowed
 // is globalShortcutRules' answer; whether the system took a combination is the main process's, read
-// from the status store. On native Wayland the combinations picked here would do nothing, so the rows
-// give way to one button that hands every playback command to the desktop's shortcut portal, and
-// the note lists which suggested key is which command, for the desktop's own list.
+// from the status store.
 //
 // After the playback commands, each command list offers the mod commands marked `globalShortcut`
 // (Folium 1.7), labelled with the command first and its mod's name after it: CustomSelect has no
@@ -54,17 +52,13 @@ const WARNING_KEYS: Record<GlobalShortcutWarning, string> = {
 
 export const GlobalShortcutsGroup: React.FC = () => {
     const { t, i18n } = useTranslation();
-    const { bindings, setBinding, portalEnabled, setPortalEnabled } = useInteractionSettingsStore(useShallow(state => ({
+    const { bindings, setBinding } = useInteractionSettingsStore(useShallow(state => ({
         bindings: state.globalShortcutBindings,
         setBinding: state.setGlobalShortcutBinding,
-        portalEnabled: state.globalShortcutPortalEnabled,
-        setPortalEnabled: state.setGlobalShortcutPortalEnabled,
     })));
-    const { backend, refused } = useGlobalShortcutStatusStore(useShallow(state => ({
-        backend: state.backend,
+    const { refused } = useGlobalShortcutStatusStore(useShallow(state => ({
         refused: state.refused,
     })));
-    const onPortal = backend === 'portal';
     const { commands: modCommands, describeMissing } = useFoliumGlobalShortcutCommands(i18n.language || 'en');
 
     const commandTitle = useCallback((id: string) => {
@@ -87,34 +81,6 @@ export const GlobalShortcutsGroup: React.FC = () => {
         return refusal ? t(REFUSAL_KEYS[refusal]) : null;
     }), [bindings, t]);
     const readKey = useCallback((event: KeyboardEvent) => readGlobalShortcutChord(event), []);
-
-    if (onPortal) {
-        return (
-            <Group def={GLOBAL_SHORTCUTS}>
-                <Row
-                    option={O.slots}
-                    hint={t(portalEnabled ? 'options.globalShortcutPortalRegistered' : 'options.globalShortcutsPortalDesc')}
-                    note={(
-                        <>
-                            <p>{t('options.globalShortcutsPortalNote')}</p>
-                            <ul className="mt-2 space-y-1">
-                                {PORTAL_GLOBAL_SHORTCUTS.map(shortcut => (
-                                    <li key={shortcut.accelerator} className="flex items-center gap-2">
-                                        <Keys keys={globalShortcutKeyLabels(shortcut.accelerator)} />
-                                        <span>{commandTitle(shortcut.commandId)}</span>
-                                    </li>
-                                ))}
-                            </ul>
-                        </>
-                    )}
-                >
-                    <Button variant={portalEnabled ? 'quiet' : 'primary'} onClick={() => setPortalEnabled(!portalEnabled)}>
-                        {t(portalEnabled ? 'options.globalShortcutPortalUnregister' : 'options.globalShortcutPortalRegister')}
-                    </Button>
-                </Row>
-            </Group>
-        );
-    }
 
     return (
         <Group def={GLOBAL_SHORTCUTS}>

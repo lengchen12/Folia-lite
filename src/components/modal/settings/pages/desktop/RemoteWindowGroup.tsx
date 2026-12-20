@@ -1,10 +1,10 @@
 import React from 'react';
 import { useTranslation } from 'react-i18next';
 import { useShallow } from 'zustand/react/shallow';
-import { useDesktopSettingsStore } from '../../../../stores/useDesktopSettingsStore';
-import { Group, Row, Toggle, option, type SettingsGroupDef, type SettingsOptionDef } from '../kit';
+import { useDesktopSettingsStore } from '../../../../../stores/useDesktopSettingsStore';
+import { Group, Row, Toggle, option, type SettingsGroupDef, type SettingsOptionDef } from '../../kit';
 
-// src/components/modal/settings/pages/RemoteWindowPage.tsx
+// src/components/modal/settings/pages/desktop/RemoteWindowGroup.tsx
 // 遥控窗 (desktop app only): the second window the app can open, and what it hides, what it lets the
 // pointer through, and whether its sleeve grows over the card.
 
@@ -19,9 +19,9 @@ const O = {
     remoteTextShade: option(REMOTE, 'remoteControlTextShade', 'options.remoteControlTextShade'),
 };
 
-export const OPTIONS: SettingsOptionDef[] = Object.values(O);
+export const REMOTE_OPTIONS: SettingsOptionDef[] = Object.values(O);
 
-const RemoteWindowPage: React.FC = () => {
+export const RemoteWindowGroup: React.FC = () => {
     const { t } = useTranslation();
     const desktop = useDesktopSettingsStore(useShallow(state => ({
         remoteTaskbarIcon: state.hideRemoteControlTaskbarIcon,
@@ -58,4 +58,3 @@ const RemoteWindowPage: React.FC = () => {
     );
 };
 
-export default RemoteWindowPage;

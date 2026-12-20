@@ -1,5 +1,6 @@
 import type { CommandPaletteCommand, CommandPaletteContext } from '../types';
-import type { GpuPreference } from '../../../stores/useDesktopSettingsStore';
+import type { GpuPreference, NativeSmtcCoverSize } from '../../../stores/useDesktopSettingsStore';
+import { nativeSmtcCoverSizeAvailable } from '../../../stores/useDesktopSettingsStore';
 import { openStemMixerPanel } from '../../../stores/useStemMixerPanelStore';
 import { createToggleCommand, createAppLanguageCommand, createSettingsCommand, createSettingsAnchorCommand, defineCommand } from '../commandFactories';
 import { sleepTimerCommand } from './sleepTimerCommand';
@@ -38,6 +39,27 @@ function gpuPreferenceCommand(preference: GpuPreference, title: string, descript
         },
     });
 }
+
+function nativeSmtcCoverSizeCommand(size: NativeSmtcCoverSize, title: string, description: string, keywords: string[]): CommandPaletteCommand {
+    return defineCommand({
+        id: `native-smtc-cover-size-${size}`,
+        platform: ['win'],
+        isAvailable: context => (context
+            ? nativeSmtcCoverSizeAvailable(context.settings.nativeSmtcEnabled()) && context.settings.nativeSmtcCoverSize() !== size
+            : true),
+        group: 'settings',
+        title,
+        description,
+        keywords,
+        execute: (_input, context) => {
+            if (context.settings.nativeSmtcCoverSize() === size) return false;
+            context.settings.setNativeSmtcCoverSize(size);
+            return true;
+        },
+    });
+}
+
+const SMTC_COVER_KEYWORDS = ['smtc cover', 'system media controls cover', 'wallpaper engine cover', 'media flyout artwork', '系统媒体控制封面', '媒体控制封面', '封面分辨率'];
 
 export const settingsCommands: CommandPaletteCommand[] = [
     createSettingsCommand('settings-help', 'Open Help', 'Open help and shortcuts', ['help', '帮助'], 'help', null, { executeShortcut: 'h' }),
@@ -286,10 +308,10 @@ export const settingsCommands: CommandPaletteCommand[] = [
             return true;
         },
     },
-    createSettingsAnchorCommand('settings-wallpaper-mode', 'Wallpaper mode settings', 'Jump to the wallpaper mode settings', ['wallpaper mode', 'desktop wallpaper', 'lyrics wallpaper', '壁纸模式', '桌面壁纸', '歌词壁纸'], 'wallpaperMode', { platform: ['linux', 'win', 'mac'] }),
+    createSettingsAnchorCommand('settings-wallpaper-mode', 'Wallpaper mode settings', 'Jump to the wallpaper mode settings', ['wallpaper mode', 'desktop wallpaper', 'lyrics wallpaper', '壁纸模式', '桌面壁纸', '歌词壁纸'], 'wallpaperMode', { platform: ['win'] }),
     {
         id: 'desktop-toggle-wallpaper-mode',
-        platform: ['linux', 'win', 'mac'],
+        platform: ['win'],
         group: 'settings',
         title: 'Toggle wallpaper mode',
         description: 'Turn the app into a desktop lyrics wallpaper',
@@ -300,37 +322,38 @@ export const settingsCommands: CommandPaletteCommand[] = [
         },
     },
     {
-        // macOS-only functional desktop toggle; same store/IPC path as the settings row.
-        id: 'desktop-toggle-wallpaper-dock-autohide',
-        platform: ['mac'],
-        group: 'settings',
-        title: 'Toggle Dock auto-hide in wallpaper mode',
-        description: 'Auto-hide the Dock while Mac wallpaper mode is active (bottom Dock only)',
-        keywords: ['dock autohide', 'dock auto-hide', 'auto-hide the dock', 'hide the dock', '自动隐藏Dock', 'Dock自动隐藏', '隐藏Dock'],
-        execute: (_input, context) => {
-            context.settings.toggleWallpaperMacAutohideDock();
-            return true;
-        },
-    },
-    {
         // Pairs with the remote control click-through switch: while the window ignores the mouse this is the way back in.
         id: 'desktop-unlock-remote-control',
         platform: ['electron'],
         group: 'settings',
-        title: 'Unlock mini player',
-        description: 'Turn off mini player click-through so the window can be used and moved again',
-        keywords: ['unlock remote control', 'remote click through', 'remote window click-through', 'mini player click-through', '解锁小窗播放器', '小窗播放器点击穿透', '解锁远程控制', '解锁遥控窗口', '遥控窗口点击穿透', '取消点击穿透'],
+        title: 'Unlock desktop lyrics',
+        description: 'Turn off desktop lyrics click-through so the window can be used and moved again',
+        keywords: ['unlock remote control', 'remote click through', 'remote window click-through', 'desktop lyrics click-through', '解锁桌面歌词', '桌面歌词点击穿透', '解锁远程控制', '解锁遥控窗口', '遥控窗口点击穿透', '取消点击穿透'],
         execute: (_input, context) => {
             context.settings.unlockRemoteControl();
             return true;
         },
     },
-    createSettingsAnchorCommand('settings-graphics', 'Graphics settings', 'Jump to static mode, frame rate cap, Linux glow fix and reduced motion', ['interface', 'performance', 'frame rate', 'fps', 'rendering', '图形', '图形设置', '性能', '帧率', '渲染'], 'graphicsPerformance'),
+    createSettingsAnchorCommand('settings-graphics', 'Graphics settings', 'Jump to static mode, frame rate cap and reduced motion', ['interface', 'performance', 'frame rate', 'fps', 'rendering', '图形', '图形设置', '性能', '帧率', '渲染'], 'graphicsPerformance'),
     createSettingsAnchorCommand('settings-lyric-render-quality', 'Lyric canvas resolution and anti-aliasing', 'Jump to the resolution and anti-aliasing every canvas / WebGL lyric style follows by default', ['render quality', 'resolution', 'supersampling', 'anti-aliasing', 'msaa', 'dpr', 'pixel ratio', '分辨率', '超采样', '抗锯齿', '渲染倍率', '画质'], 'lyricRenderScale'),
     createSettingsAnchorCommand('settings-gpu-preference', 'Render GPU settings', 'Jump to the choice of graphics card the app renders on', ['render gpu', 'graphics card', 'discrete gpu', 'integrated gpu', 'dual gpu', '渲染显卡', '显卡', '独显', '核显', '双显卡'], 'gpuPreference', { platform: ['win'] }),
     gpuPreferenceCommand('auto', 'Render GPU: Auto', 'Let Windows choose the graphics card; applies after a restart', ['render gpu auto', 'default gpu', '渲染显卡自动', '显卡自动']),
     gpuPreferenceCommand('high-performance', 'Render GPU: High performance', 'Render on the discrete GPU; applies after a restart', ['render gpu high performance', 'discrete gpu', 'dedicated gpu', 'dgpu', 'nvidia', '渲染显卡高性能', '独显', '独立显卡']),
     gpuPreferenceCommand('low-power', 'Render GPU: Power saving', 'Render on the integrated GPU; applies after a restart', ['render gpu power saving', 'integrated gpu', 'igpu', 'battery', '渲染显卡省电', '核显', '集成显卡']),
+    createSettingsAnchorCommand('settings-native-smtc', 'System media controls settings', 'Jump to Folia\'s own Windows system media controls and their cover size', ['system media controls', 'smtc', 'media keys', 'media flyout', 'cover resolution', '系统媒体控制', '媒体键', '封面分辨率'], 'systemMediaControls', { platform: ['win'] }),
+    createToggleCommand(
+        'desktop-toggle-native-smtc',
+        'settings',
+        'Folia\'s own system media controls',
+        'Toggle Folia registering the Windows system media controls itself instead of Chromium; applies after a restart',
+        ['system media controls', 'smtc', 'native smtc', 'high resolution cover', 'wallpaper engine', '系统媒体控制', '自己登记', '高清封面'],
+        context => context.settings.toggleNativeSmtc(),
+        { platform: ['win'] },
+    ),
+    nativeSmtcCoverSizeCommand('original', 'System media controls cover: Original', 'Hand the original cover to the system media controls', [...SMTC_COVER_KEYWORDS, 'original size', '原图']),
+    nativeSmtcCoverSizeCommand(1024, 'System media controls cover: 1024 px', 'Hand a cover of at most 1024 pixels to the system media controls', [...SMTC_COVER_KEYWORDS, '1024']),
+    nativeSmtcCoverSizeCommand(512, 'System media controls cover: 512 px', 'Hand a cover of at most 512 pixels to the system media controls', [...SMTC_COVER_KEYWORDS, '512']),
+    nativeSmtcCoverSizeCommand(300, 'System media controls cover: 300 px', 'Hand a cover of at most 300 pixels to the system media controls', [...SMTC_COVER_KEYWORDS, '300']),
     createSettingsCommand('settings-mods', 'Mod settings', 'Open the mod system switch and the installed mods', ['mod manager', 'mod system', 'plugins', '模组设置', '模组系统', '插件'], 'options', 'mods', { platform: ['electron'] }),
     // The lab category is gone; its largest group, the player page switches, keeps the command.
     // A development switchboard, not a command a listener needs in the list.
@@ -481,6 +504,7 @@ export const settingsCommands: CommandPaletteCommand[] = [
     createToggleCommand('settings-toggle-track-switch-buttons', 'settings', 'Always show track switch arrows', 'Toggle whether the progress bar track switch arrows stay visible beside the title', ['track switch buttons', 'previous next arrows', 'progress bar arrows', 'song switch buttons', '切歌箭头', '切换箭头', '始终显示切歌按钮', '进度条切歌按钮', '上一首下一首按钮', 'jinduting qiege', 'sysqgan'], context => context.settings.toggleAlwaysShowTrackSwitchButtons()),
     createToggleCommand('settings-toggle-progress-chorus-marker', 'settings', 'Chorus marker on progress bar', 'Toggle the small tick on the progress bar where the chorus starts, shown when the lyric source marks the chorus', ['chorus marker', 'progress bar chorus', 'chorus start', 'highlight marker', 'seek bar tick', '副歌标记', '进度条副歌', '副歌起点', '高潮标记', '进度条标记'], context => context.settings.toggleProgressBarChorusMarker()),
     createToggleCommand('settings-toggle-auto-skip-unplayable', 'settings', 'Skip unplayable songs', 'Toggle counting down to a skip when a song is restricted or fails for an unknown reason', ['auto skip', 'skip unavailable', 'skip restricted songs', 'cannot play', 'unplayable', 'vip only', '自动跳过', '跳过无法播放', '无法播放', '跳过会员歌曲', '跳过灰色歌曲', '播放失败跳过'], context => context.settings.toggleAutoSkipUnplayable()),
+    createToggleCommand('settings-toggle-track-click-filtered-queue', 'settings', 'Clicked song plays filtered results only', 'Toggle whether clicking a song in a filtered playlist queues only the filtered songs instead of the whole playlist', ['filtered queue', 'click song queue', 'play filtered only', 'whole playlist', '只播放筛选结果', '点歌队列', '筛选后播放', '整张歌单', '过滤播放'], context => context.settings.toggleTrackClickFilteredQueue()),
     createToggleCommand('settings-toggle-bottom-subtitle-overlay', 'settings', 'Toggle bottom subtitle overlay', 'Show or hide the whole bottom subtitle overlay', [
             'bottom subtitle overlay',
             'subtitle overlay',

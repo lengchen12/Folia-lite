@@ -4,14 +4,12 @@ import type { CommandPaletteContext, CommandScope } from './types';
 // Declarative platform and scope gating for command palette entries, replacing the id switchboard
 // that used to live inside getAvailableCommandPaletteCommands.
 
-// 'electron' matches any desktop build; the OS names imply desktop; 'web' means a browser
+// 'electron' matches the desktop build; 'win' implies desktop; 'web' means a browser
 // without the Electron bridge.
-export type CommandPlatform = 'web' | 'electron' | 'win' | 'mac' | 'linux';
+export type CommandPlatform = 'web' | 'electron' | 'win';
 
-const OS_BY_NODE_PLATFORM: Record<string, Extract<CommandPlatform, 'win' | 'mac' | 'linux'>> = {
+const OS_BY_NODE_PLATFORM: Record<string, Extract<CommandPlatform, 'win'>> = {
     win32: 'win',
-    darwin: 'mac',
-    linux: 'linux',
 };
 
 type RuntimePlatform = {

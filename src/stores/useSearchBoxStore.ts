@@ -6,7 +6,7 @@ import { create } from 'zustand';
 // 快捷键监听、命令面板、将来的其他入口都只调这里的函数，不需要知道谁渲染了它。
 //
 // 「最多开一个」的约束不在这里，而在 useFloatingLayerStore：搜索框打开时 claim('search')，
-// 于是队列浮层、播放特效浮层会被它顶掉（反过来也一样）。
+// 于是队列浮层、歌词可视化浮层会被它顶掉（反过来也一样）。
 
 type SearchBoxState = {
     open: boolean;

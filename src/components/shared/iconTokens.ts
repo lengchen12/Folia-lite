@@ -15,7 +15,9 @@
 // - 可视化模块的 modeGlyphs / LoadingBars 是内容示意图，不是 UI 图标；
 // - 插画类 SVG（问候下划线、海报、等化器）属于装饰，不进本表。
 import {
+    CassetteTape,
     CircleHelp,
+    Disc3,
     DiscAlbum,
     Ellipsis,
     Folder,
@@ -83,4 +85,10 @@ export const ICON = {
     modeFamiliar: Heart,
     /** 圆盘「陌生」模式 */
     modeStranger: CircleHelp,
+    /** 音质 CD 系（CD++ / CD+ / CD）；不是「专辑」概念（专辑固定用 album = DiscAlbum） */
+    qualityCd: Disc3,
+    /** 音质有损系（有损+ / 有损 / 有损-） */
+    qualityLossy: CassetteTape,
+    /** 音质未知 / 缺规格；与 modeStranger 同字形、语义不同，不得互相顶替 */
+    qualityUnknown: CircleHelp,
 } as const satisfies Record<string, LucideIcon>;

@@ -7,13 +7,13 @@ import { runtimeLine } from '../../../src/components/modal/settings/pages/hifi/r
 
 const runtime = (patch: Partial<HifiRuntimeStatus> = {}): HifiRuntimeStatus => ({
     available: true,
-    path: '/Applications/mpv.app/Contents/MacOS/mpv',
+    path: 'C:\\Program Files\\mpv\\mpv.exe',
     version: '0.40.0',
     source: 'system',
     errorCode: null,
     manualPathRejected: false,
-    platform: 'darwin',
-    arch: 'arm64',
+    platform: 'win32',
+    arch: 'x64',
     dopCapable: false,
     ...patch,
 });

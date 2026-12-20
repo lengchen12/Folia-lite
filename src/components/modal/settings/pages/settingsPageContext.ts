@@ -1,7 +1,7 @@
 import { createContext, useContext } from 'react';
 import type React from 'react';
 import type { ReplayGainMode, ThemeMode } from '../../../../types';
-import type { ThemeGenerationSource } from '../../../../services/themePreferences';
+import type { ThemeColorScheme, ThemeGenerationSource } from '../../../../services/themePreferences';
 import type { ConfigThemeControls } from './storage/visualConfigTransfer';
 
 // src/components/modal/settings/pages/settingsPageContext.ts
@@ -44,6 +44,7 @@ export type SettingsPageContextValue = {
         songThemeAutoSwitchEnabled: boolean;
         songThemeAutoGenerateEnabled: boolean;
         themeGenerationSource: ThemeGenerationSource;
+        themeColorScheme: ThemeColorScheme;
         /** Whether the AI provider has a saved key; without one the AI source cannot be chosen. */
         aiApiKeyStatus: 'loading' | 'configured' | 'missing';
         onApplyDefaultTheme: () => void;
@@ -52,6 +53,7 @@ export type SettingsPageContextValue = {
         onToggleSongThemeAutoSwitch: (enabled: boolean) => void;
         onToggleSongThemeAutoGenerate: (enabled: boolean) => void;
         onChangeThemeGenerationSource: (source: ThemeGenerationSource) => void;
+        onChangeThemeColorScheme: (scheme: ThemeColorScheme) => void;
     };
     /** Opens the lyric animation workbench over the dialog. */
     onOpenVisPlayground: () => void;

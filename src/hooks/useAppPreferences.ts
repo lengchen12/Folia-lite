@@ -166,28 +166,6 @@ export function useAppPreferences() {
     }, []);
 
     useEffect(() => {
-        // macOS wallpaper mode refused to enter because Input Monitoring is not granted: the
-        // main process surfaces the System Settings prompt, this explains what to do next.
-        return window.electron?.onWallpaperInputMonitorRequested?.(() => {
-            setStatusMessage({
-                type: 'info',
-                text: i18n.t('notifications.macWallpaperInputMonitoringNeeded'),
-            });
-        });
-    }, []);
-
-    useEffect(() => {
-        // macOS wallpaper mode with Stage Manager on and the desktop icons shown: without the
-        // Accessibility grant a click on the wallpaper still sends the stage aside (issue #698).
-        return window.electron?.onWallpaperAccessibilitySuggested?.(() => {
-            setStatusMessage({
-                type: 'info',
-                text: i18n.t('notifications.macWallpaperAccessibilitySuggested'),
-            });
-        });
-    }, []);
-
-    useEffect(() => {
         let isCancelled = false;
 
         const loadCustomEmojiPack = async () => {

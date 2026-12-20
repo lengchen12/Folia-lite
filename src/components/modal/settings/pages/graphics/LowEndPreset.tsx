@@ -15,9 +15,6 @@ import { Button, Row, type SettingsOptionDef } from '../../kit';
 // 为什么不做持久开关：那会跟下面每一个开关抢「谁说了算」，而它本来只是救急。所以状态只活在这次
 // 会话里——重启之后设置仍在（开关是持久的），但「撤销」这一层已经没了，这是刻意的。
 
-/** Linux 不提供原生毛玻璃（与 GraphicsPage 的 IS_LINUX 同源）。 */
-const IS_LINUX = typeof navigator !== 'undefined' && navigator.userAgent.toLowerCase().includes('linux');
-
 /** 低配档的上限：60，与面板上手选的最低档一致。 */
 const LOW_END_FRAME_RATE: VisualizerFrameRate = 60;
 
@@ -68,9 +65,7 @@ const applyLowEnd = () => {
     const theme = useThemeSettingsStore.getState();
     theme.handleToggleStaticMode(true);
     theme.handleToggleDisableHomeDynamicBackground(true);
-    if (!IS_LINUX) {
-        usePlayerChromeSettingsStore.getState().handleTogglePlayerPageNativeBlur(true);
-    }
+    usePlayerChromeSettingsStore.getState().handleTogglePlayerPageNativeBlur(true);
     useDesktopSettingsStore.getState().handleToggleBackgroundThrottling(true);
 
     const visualizer = useVisualizerSettingsStore.getState();

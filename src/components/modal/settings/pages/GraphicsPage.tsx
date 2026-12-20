@@ -12,7 +12,7 @@ import { VISUALIZER_FRAME_RATE_OPTIONS } from '../../../../utils/frameRateLimite
 import { CANVAS_DPR_CAPS, LYRIC_RENDER_SCALES, resolveCanvasPixelCap } from '../../../../utils/lyricRenderQuality';
 import { canvasDprCapChoices, lyricAntialiasChoices, lyricRenderScaleChoices } from '../../../visualizer/renderQuality/LyricRenderQualityRows';
 import { useVisualizerFrameBudget, useVisualizerFrameBudgetFps } from '../../../visualizer/frameBudget';
-import { Group, Link, Reveal, Row, Segmented, Toggle, Value, option, useSettingsKitTheme, type SettingsGroupDef, type SettingsOptionDef } from '../kit';
+import { Group, Reveal, Row, Segmented, Toggle, Value, option, useSettingsKitTheme, type SettingsGroupDef, type SettingsOptionDef } from '../kit';
 import { GpuPreferenceRow } from './graphics/GpuPreferenceRow';
 import { LowEndPresetRow } from './graphics/LowEndPreset';
 import { useSettingsPage } from './settingsPageContext';
@@ -21,16 +21,10 @@ import { useSettingsPage } from './settingsPageContext';
 // The 动画与性能 page: what trades picture for smoothness or works around a renderer problem
 // (static mode, the home background, native blur, the frame-rate cap, the lyric canvas resolution and
 // anti-aliasing every canvas / WebGL lyric style follows by default, background throttling, the
-// Linux glow fix, the Windows render GPU), and which parts of the interface play reduced motion.
-
-/** Docs page behind the "Fix lyric animation freeze on Linux" switch. */
-const CHROMIUM_FD_EXHAUSTION_DOCS_URL = 'https://folia-site.cielaniska.top/guide/chromium-fd-exhaustion';
+// Windows render GPU), and which parts of the interface play reduced motion.
 
 /** The rate the frame-rate cap starts at when it is switched on. */
 const FRAME_RATE_WHEN_SWITCHED_ON = 120;
-
-/** Native blur is not offered on Linux. */
-const IS_LINUX = typeof navigator !== 'undefined' && navigator.userAgent.toLowerCase().includes('linux');
 
 /** The render GPU choice only does something in the Windows desktop app (electron/gpuPreference.cjs). */
 const IS_WINDOWS_DESKTOP = typeof window !== 'undefined' && window.electron?.platform === 'win32';
@@ -55,7 +49,6 @@ const O = {
     startupPrewarm: option(PERFORMANCE, 'visualizerStartupPrewarm', 'options.visualizerStartupPrewarm'),
     lyricAntialias: option(RENDER, 'lyricAntialias', 'options.lyricAntialias'),
     backgroundThrottling: option(PERFORMANCE, 'backgroundThrottling', 'options.backgroundThrottling', { electronOnly: true }),
-    glowFix: option(RENDER, 'glowBlurQuantize', 'options.glowBlurQuantize', { available: () => IS_LINUX }),
     gpuPreference: option(RENDER, 'gpuPreference', 'options.gpuPreference', { electronOnly: true, available: () => IS_WINDOWS_DESKTOP }),
     followSystem: option(MOTION, 'reduceMotionFollowSystem', 'options.reduceMotionFollowSystem'),
 };
@@ -71,7 +64,7 @@ const SURFACE_ROWS: Record<MotionSurfaceId, { option: SettingsOptionDef; hintKey
 };
 
 export const OPTIONS: SettingsOptionDef[] = [
-    ...Object.values(O).filter(row => row !== O.nativeBlur || !IS_LINUX),
+    ...Object.values(O),
     ...MOTION_SURFACE_IDS.map(surface => SURFACE_ROWS[surface].option),
 ];
 
@@ -100,9 +93,7 @@ const GraphicsPage: React.FC = () => {
     const setBackgroundThrottling = useDesktopSettingsStore(state => state.handleToggleBackgroundThrottling);
     const visualizer = useVisualizerSettingsStore(useShallow(state => ({
         frameRate: state.visualizerFrameRate,
-        glowFix: state.glowBlurQuantize,
         setFrameRate: state.handleSetVisualizerFrameRate,
-        setGlowFix: state.handleToggleGlowBlurQuantize,
         renderQuality: state.lyricRenderQuality,
         setRenderQuality: state.handleSetLyricRenderQuality,
         canvasDprCap: state.canvasDprCap,
@@ -177,11 +168,9 @@ const GraphicsPage: React.FC = () => {
             </Group>
 
             <Group def={RENDER}>
-                {!IS_LINUX && (
-                    <Row option={O.nativeBlur} hint={t('options.enablePlayerPageNativeBlurHint')} note={t('options.enablePlayerPageNativeBlurDesc')}>
-                        <Toggle checked={nativeBlur} onChange={enabled => (enabled ? setNativeBlurAsking(true) : setNativeBlur(false))} />
-                    </Row>
-                )}
+                <Row option={O.nativeBlur} hint={t('options.enablePlayerPageNativeBlurHint')} note={t('options.enablePlayerPageNativeBlurDesc')}>
+                    <Toggle checked={nativeBlur} onChange={enabled => (enabled ? setNativeBlurAsking(true) : setNativeBlur(false))} />
+                </Row>
                 <Row option={O.lyricRenderScale} note={t('options.lyricRenderScaleDesc')}>
                     <Segmented
                         value={String(visualizer.renderQuality.scale)}
@@ -209,19 +198,6 @@ const GraphicsPage: React.FC = () => {
                         onChange={antialias => visualizer.setRenderQuality({ antialias })}
                     />
                 </Row>
-                {IS_LINUX && (
-                    <Row
-                        option={O.glowFix}
-                        hint={(
-                            <>
-                                {t('options.glowBlurQuantizeDesc')}{' '}
-                                <Link href={CHROMIUM_FD_EXHAUSTION_DOCS_URL}>{t('options.glowBlurQuantizeDocs')}</Link>
-                            </>
-                        )}
-                    >
-                        <Toggle checked={visualizer.glowFix} onChange={visualizer.setGlowFix} />
-                    </Row>
-                )}
                 {IS_WINDOWS_DESKTOP && <GpuPreferenceRow option={O.gpuPreference} />}
             </Group>
 

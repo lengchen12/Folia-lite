@@ -6,24 +6,15 @@ import ConfirmDialog from '../../../../shared/ConfirmDialog';
 import { hifiEngine, useHifiEngineStore } from '../../../../../services/hifi/hifiEngine';
 import { useHifiSettingsStore } from '../../../../../stores/useHifiSettingsStore';
 import { Button, CopyValue, Group, Reveal, Row, Segmented, Status, Value, useSettingsKitTheme } from '../../kit';
-import { ENGINE, HIFI_PLATFORM, O } from './options';
+import { ENGINE, O } from './options';
 import { runtimeLine } from './runtimeState';
 
 // src/components/modal/settings/pages/hifi/HifiEngineGroup.tsx
 // The playback engine group at the top of the 播放控制 page: Web Audio or mpv for local and
 // Navidrome songs (the first switch to mpv asks to accept that the output is at full volume), and
-// what mpv turns off. With mpv chosen: which mpv is in use, an mpv file of one's own, on Linux the
-// package-manager lines, and whether Navidrome songs use mpv too. mpv itself must already be
-// installed. The settings are pushed to the main process by the playback bridge, not from here.
-
-const IS_LINUX = HIFI_PLATFORM === 'linux';
-
-/** mpv comes from the distribution on Linux; these lines show how. Commands are not translated. */
-const LINUX_INSTALL_COMMANDS = [
-    { distro: 'Arch Linux', command: 'sudo pacman -S mpv' },
-    { distro: 'Debian / Ubuntu', command: 'sudo apt install mpv' },
-    { distro: 'Fedora', command: 'sudo dnf install mpv' },
-] as const;
+// what mpv turns off. With mpv chosen: which mpv is in use, an mpv file of one's own, and whether
+// Navidrome songs use mpv too. mpv itself must already be installed. The settings are pushed to the
+// main process by the playback bridge, not from here.
 
 export const HifiEngineGroup: React.FC = () => {
     const { t } = useTranslation();
@@ -52,11 +43,7 @@ export const HifiEngineGroup: React.FC = () => {
     const { runtime } = engine;
     const line = runtimeLine(runtime, (key, values) => t(key, values));
 
-    const runtimeHint = !runtime || runtime.available
-        ? undefined
-        : IS_LINUX
-                ? t('hifi.settings.linuxInstallHint')
-                : t('hifi.settings.runtimeMissingHint');
+    const runtimeHint = !runtime || runtime.available ? undefined : t('hifi.settings.runtimeMissingHint');
 
     const redetect = async () => {
         setDetecting(true);
@@ -104,13 +91,6 @@ export const HifiEngineGroup: React.FC = () => {
                         </Row>
                         <Reveal when={Boolean(runtime?.manualPathRejected)}>
                             <Row sub label={<Status tone="warn">{t('hifi.settings.manualPathRejected')}</Status>} />
-                        </Reveal>
-                        <Reveal when={IS_LINUX && runtime !== null && !runtime.available}>
-                            {LINUX_INSTALL_COMMANDS.map(({ distro, command }) => (
-                                <Row key={distro} sub label={distro}>
-                                    <CopyValue value={command} />
-                                </Row>
-                            ))}
                         </Reveal>
                         <Row sub option={O.mpvPath}>
                             {settings.mpvPath ? <CopyValue value={settings.mpvPath} /> : <Value>{t('hifi.settings.mpvPathAuto')}</Value>}

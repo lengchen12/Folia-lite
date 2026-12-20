@@ -13,14 +13,10 @@ import { HIFI_PLATFORM, O, OUTPUT } from './options';
 // The mpv output group, drawn only while mpv is the engine: the device mpv plays to, with its
 // refresh button, exclusive mode, software volume and the DSD rows. Reading the devices starts mpv,
 // so the list is only read when it is opened, refreshed, or when the saved device still has no
-// name to show (a device chosen before the list arrived is stored as its endpoint path). On Linux the ALSA hw: devices, the ones that skip the sound server, are
-// marked, and the hint says that choosing one of them is the bit-perfect path there. Linux has no
-// exclusive switch: mpv's PipeWire and PulseAudio outputs always mix, so mpv runs with
-// --audio-exclusive=no there; the saved value is left alone. By default mpv plays at 100% and the
-// DAC or amplifier sets the loudness; software volume lets the app's slider scale the samples in
-// mpv instead, which costs the bit-perfect path.
+// name to show (a device chosen before the list arrived is stored as its endpoint path). By default
+// mpv plays at 100% and the DAC or amplifier sets the loudness; software volume lets the app's
+// slider scale the samples in mpv instead, which costs the bit-perfect path.
 
-const IS_LINUX = HIFI_PLATFORM === 'linux';
 // 重启音频服务是 Windows 独有的恢复手段（Audiosrv + AudioEndpointBuilder）。
 const IS_WINDOWS = HIFI_PLATFORM === 'win32';
 
@@ -88,10 +84,7 @@ export const HifiOutputGroup: React.FC = () => {
 
     // The marker goes first: a long card name is cut off at the end in the narrow menu, and the
     // marker is what the device hint tells the listener to look for.
-    const deviceLabel = (device: HifiDevice) => {
-        const name = device.description || device.name;
-        return IS_LINUX && device.direct ? `${t('hifi.settings.deviceDirect')} · ${name}` : name;
-    };
+    const deviceLabel = (device: HifiDevice) => device.description || device.name;
 
     // mpv lists 'auto' itself; it is drawn once, first, under the app's own name.
     const listed = devices.filter(device => device.name !== AUTO_DEVICE);
@@ -135,8 +128,6 @@ export const HifiOutputGroup: React.FC = () => {
             : listState === 'loaded' && listed.length === 0
                 ? t('hifi.settings.devicesEmpty')
                 : undefined;
-    // On Linux, with nothing else to say, the hint points at the one choice that skips the sound server.
-    const deviceHint = state ?? (IS_LINUX ? t('hifi.settings.deviceLinuxHint') : undefined);
 
     // 本会话的实际输出：设置是意图，这里说事实（熔断、端点坏掉、被自动降级都只在这里看得见）。
     const session = !settings.enabled
@@ -180,23 +171,19 @@ export const HifiOutputGroup: React.FC = () => {
                         : ''}
                 </Status>
             </Row>
-            <Row option={O.device} hint={deviceHint} note={IS_LINUX ? t('hifi.settings.deviceDirectNote') : undefined} disabled={!supported}>
+            <Row option={O.device} hint={state} disabled={!supported}>
                 <Button icon={RefreshCw} tip={t('hifi.settings.devicesRefresh')} onClick={() => void refresh()} disabled={listState === 'loading' || noMpv} />
                 <Select value={settings.audioDevice} options={options} onChange={chooseDevice} onOpen={ensureLoaded} />
             </Row>
-            {!IS_LINUX && (
-                <Row option={O.exclusive} hint={t('hifi.settings.exclusiveDesc')} disabled={!supported}>
-                    <Toggle checked={settings.exclusive} onChange={settings.setExclusive} />
-                </Row>
-            )}
+            <Row option={O.exclusive} hint={t('hifi.settings.exclusiveDesc')} disabled={!supported}>
+                <Toggle checked={settings.exclusive} onChange={settings.setExclusive} />
+            </Row>
             <Row option={O.softwareVolume} hint={t('hifi.settings.softwareVolumeDesc')} disabled={!supported}>
                 <Toggle checked={settings.softwareVolume} onChange={settings.setSoftwareVolume} />
             </Row>
-            {!IS_LINUX && (
-                <Row option={O.seekRebuild} hint={t('hifi.settings.seekRebuildDesc')} disabled={!supported || !settings.exclusive}>
-                    <Toggle checked={settings.seekRebuild} onChange={settings.setSeekRebuild} disabled={!supported || !settings.exclusive} />
-                </Row>
-            )}
+            <Row option={O.seekRebuild} hint={t('hifi.settings.seekRebuildDesc')} disabled={!supported || !settings.exclusive}>
+                <Toggle checked={settings.seekRebuild} onChange={settings.setSeekRebuild} disabled={!supported || !settings.exclusive} />
+            </Row>
             {IS_WINDOWS && (
                 <Row option={O.restartAudio} hint={restartNote ?? t('hifi.settings.restartAudioDesc')} disabled={!supported}>
                     <Button icon={RefreshCw} onClick={() => void restartAudio()} disabled={restartingAudio || !supported}>

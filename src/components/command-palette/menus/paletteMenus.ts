@@ -80,7 +80,10 @@ const PALETTE_MENU_PICKS: Partial<Record<string, PaletteMenuId>> = {
     'hifi-signal-path': 'audio',
     'hifi-exclusive-toggle': 'audio',
     'audio-open': 'audio',
+    'audio-open-listening': 'audio',
+    'audio-open-loudness': 'audio',
     'audio-open-output': 'audio',
+    'audio-open-batch': 'audio',
     'stem-mixer-toggle': 'audio',
     'stem-mixer-karaoke': 'audio',
 

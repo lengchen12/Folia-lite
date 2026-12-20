@@ -72,7 +72,6 @@ const createContext = (overrides: CommandPaletteContextOverrides = {}): CommandP
             toggleRemoteControlWindow: vi.fn(async () => true),
             toggleMainWindowAlwaysOnTop: vi.fn(async () => true),
             isWallpaperMode: false,
-            isWindowAlwaysOnTopSupported: true,
         },
         panel: {
             setPanelTab: vi.fn(),
@@ -137,13 +136,12 @@ const createContext = (overrides: CommandPaletteContextOverrides = {}): CommandP
             toggleAutoPlayOnLaunch: vi.fn(),
             togglePlaybackFade: vi.fn(),
             toggleAutoSkipUnplayable: vi.fn(),
+            toggleTrackClickFilteredQueue: vi.fn(),
             toggleAlwaysShowMainWindowTitlebar: vi.fn(),
             togglePlayerHeaderBlur: vi.fn(),
             toggleProgressBarChorusMarker: vi.fn(),
             toggleTitlebarSide: vi.fn(),
             toggleHideFullscreenButton: vi.fn(),
-            toggleNativeMacFullscreenButton: vi.fn(),
-            toggleNativeMacTrafficLights: vi.fn(),
             toggleAutoHideCursorWithPlayerChrome: vi.fn(),
             toggleHideCursorWhenIdle: vi.fn(),
             canAutoScanLocalLibrary: vi.fn(() => false),
@@ -160,9 +158,12 @@ const createContext = (overrides: CommandPaletteContextOverrides = {}): CommandP
             toggleRemoteControlExpandCover: vi.fn(),
             toggleRemoteControlTextShade: vi.fn(),
             unlockRemoteControl: vi.fn(),
-            toggleWallpaperMacAutohideDock: vi.fn(),
             gpuPreference: () => 'auto',
             setGpuPreference: vi.fn(),
+            toggleNativeSmtc: vi.fn(),
+            nativeSmtcEnabled: () => true,
+            nativeSmtcCoverSize: () => 1024,
+            setNativeSmtcCoverSize: vi.fn(),
             sleepTimerEnabled: false,
             setSleepTimerEnabled: vi.fn(),
             sleepTimerHours: 0,
@@ -204,7 +205,6 @@ const createContext = (overrides: CommandPaletteContextOverrides = {}): CommandP
             visualizerPickerKeepOpen: false,
             setVisualizerPickerKeepOpen: vi.fn(),
             toggleRandomVisualizerModePerSong: vi.fn(),
-            toggleGlowBlurQuantize: vi.fn(),
             setVisualizerBackgroundMode: vi.fn(),
             setMonetBackgroundTuning: vi.fn(),
             setLatentBackgroundTuning: vi.fn(),
@@ -307,7 +307,7 @@ describe('command palette registry', () => {
         expect(match.command.id).toBe('playback-equalizer');
         match.command.execute(match.input, context);
 
-        // 均衡器搬进了播放特效浮层：「控制」页签退休后，这里只验证浮层被打开。
+        // 均衡器搬进了歌词可视化浮层：「控制」页签退休后，这里只验证浮层被打开。
         expect(useEffectsPanelStore.getState().open).toBe(true);
         expect(context.playback.openAudioEqualizer).toHaveBeenCalled();
     });
@@ -797,20 +797,6 @@ describe('command palette registry', () => {
         }
     });
 
-    it('hides the always-on-top command where the window cannot stay on top (native Wayland)', () => {
-        vi.stubGlobal('window', { electron: {} });
-
-        try {
-            const context = createContext();
-            context.navigation.isWindowAlwaysOnTopSupported = false;
-
-            const matches = getCommandPaletteMatches('主窗口置顶', context);
-            expect(matches.map(match => match.command.id)).not.toContain('desktop-toggle-main-window-always-on-top');
-        } finally {
-            vi.unstubAllGlobals();
-        }
-    });
-
     it('toggles the desktop-local lyrics API', async () => {
         const getLyricApiStatus = vi.fn().mockResolvedValue({ enabled: false, running: false });
         const setLyricApiEnabled = vi.fn().mockResolvedValue({ enabled: true, running: true });
@@ -848,15 +834,6 @@ describe('command palette registry', () => {
         expect(match.command.id).toBe('visualizer-toggle-random-per-song');
         match.command.execute('', context);
         expect(context.visualizer.toggleRandomVisualizerModePerSong).toHaveBeenCalled();
-    });
-
-    it('toggles the stepped glow radius', () => {
-        const context = createContext();
-        const [match] = getCommandPaletteMatches('发光半径分档');
-
-        expect(match.command.id).toBe('visualizer-toggle-glow-blur-quantize');
-        match.command.execute('', context);
-        expect(context.visualizer.toggleGlowBlurQuantize).toHaveBeenCalled();
     });
 });
 

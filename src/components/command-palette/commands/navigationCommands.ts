@@ -26,7 +26,7 @@ export const navigationCommands: CommandPaletteCommand[] = [
     createToggleCommand('navigate-lattice', 'navigation', 'Lattice open', 'Show the play queue as a queue collage', ['lattice', 'queue collage', 'song wall', 'poster wall', '队列拼贴', '歌曲墙', '海报墙', '播放队列卡片'], context => context.navigation.navigateToLattice(),
         // Already on the wall it is a no-op, and the wall renders the same control slots as the
         // main bar — a slot bound to it would otherwise sit there offering to go nowhere.
-        // The stroke stays off the primary modifier keys macOS reserves: `ctrl` here resolves to
+        // The displayed shortcut is compared with the primary modifier: `ctrl` here resolves to
         // Cmd, and Electron's default app menu answers Cmd+Q with Quit before the renderer ever
         // sees the keydown. Same for W/M/R/H. Lattice.tsx matches this key to close the wall.
         { isAvailable: context => !context || context.scope.view !== 'lattice', openHotkey: { key: 'b', ctrl: true }, executeShortcut: 'w' }),
@@ -48,9 +48,9 @@ export const navigationCommands: CommandPaletteCommand[] = [
         id: 'desktop-toggle-remote-control',
         platform: ['electron'],
         group: 'navigation',
-        title: 'Toggle mini player',
-        description: 'Open or close the mini player',
-        keywords: ['remote control', 'remote window', 'toggle remote', 'mini player', '小窗播放器', '切换小窗播放器', '遥控窗口', '切换遥控窗口', '打开遥控'],
+        title: 'Toggle desktop lyrics',
+        description: 'Open or close desktop lyrics',
+        keywords: ['remote control', 'remote window', 'toggle remote', 'desktop lyrics', '桌面歌词', '切换桌面歌词', '遥控窗口', '切换遥控窗口', '打开遥控'],
         execute: (_input, context) => context.navigation.toggleRemoteControlWindow(),
     },
     {
@@ -60,8 +60,7 @@ export const navigationCommands: CommandPaletteCommand[] = [
         title: 'Toggle main window always on top',
         description: 'Pin or unpin the main window above other windows',
         keywords: ['always on top', 'main window on top', 'pin main window', '主窗口置顶', '切换主窗口置顶', '取消主窗口置顶'],
-        isAvailable: (context) => !context?.navigation.isWallpaperMode
-            && context?.navigation.isWindowAlwaysOnTopSupported !== false,
+        isAvailable: (context) => !context?.navigation.isWallpaperMode,
         execute: (_input, context) => context.navigation.toggleMainWindowAlwaysOnTop(),
     }
 ];

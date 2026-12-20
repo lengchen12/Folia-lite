@@ -1,6 +1,7 @@
 // src/stores/useDesktopSettingsStore.ts
 // Desktop-shell behaviour: tray and taskbar, wallpaper mode, display-sleep and voice-input
-// interlocks, launch target, the experimental mod system switch, the Windows render GPU, and the
+// interlocks, launch target, the experimental mod system switch, the Windows render GPU, Folia's own
+// Windows system media controls (SMTC), and the
 // opt-in background throttling.
 //
 // Split out of useSettingsUiStore.
@@ -39,15 +40,18 @@ const WALLPAPER_MODE_STORAGE_KEY = 'wallpaper_mode';
 
 const WALLPAPER_ENTRY_CONFIRMED_STORAGE_KEY = 'wallpaper_entry_confirmed';
 
-// macOS-only: auto-hide the Dock while a wallpaper session is active. On by default (a bottom Dock
-// is hidden automatically; the switch is the explicit override the main process honours).
-const WALLPAPER_MAC_AUTOHIDE_DOCK_STORAGE_KEY = 'wallpaper_mac_autohide_dock';
-
 const OPEN_PLAYER_ON_LAUNCH_STORAGE_KEY = 'open_player_on_launch';
 
 // Mirrored from the main process's GPU_PREFERENCE (electron/gpuPreference.cjs), which reads it
 // before the GPU process starts. Windows only; a change takes effect on the next launch.
 const GPU_PREFERENCE_STORAGE_KEY = 'gpu_preference';
+
+// Mirrored from the main process's NATIVE_SMTC (electron/systemMediaControls/nativeSmtcSetting.cjs), which reads it
+// before Chromium starts: Windows only, off by default; a change takes effect on the next launch (#1506).
+export const NATIVE_SMTC_STORAGE_KEY = 'native_smtc';
+
+// The longest side of the cover Folia's own SMTC hands to other programs (#1506); only the renderer reads it.
+export const NATIVE_SMTC_COVER_SIZE_STORAGE_KEY = 'native_smtc_cover_size';
 
 // Mirrored from the main process's BACKGROUND_THROTTLING (electron/backgroundThrottling.cjs), which
 // applies it to the main window. Off by default: some streamers capture the window while it is covered.
@@ -61,6 +65,22 @@ export const GPU_PREFERENCES: readonly GpuPreference[] = ['auto', 'high-performa
 const readGpuPreference = (value: unknown): GpuPreference | null => (
     GPU_PREFERENCES.includes(value as GpuPreference) ? value as GpuPreference : null
 );
+
+/** The cover size Folia's own SMTC hands over: the longest side in pixels, or 'original' for no resizing. */
+export type NativeSmtcCoverSize = 'original' | 1024 | 512 | 300;
+
+export const NATIVE_SMTC_COVER_SIZES: readonly NativeSmtcCoverSize[] = ['original', 1024, 512, 300];
+
+export const DEFAULT_NATIVE_SMTC_COVER_SIZE: NativeSmtcCoverSize = 1024;
+/** 封面尺寸什么时候能选：开关开着时。设置界面和命令面板用同一个判断。 */
+export const nativeSmtcCoverSizeAvailable = (nativeSmtc: boolean): boolean => nativeSmtc;
+
+/** A stored value read as one of the sizes; null for anything else. */
+export const readNativeSmtcCoverSize = (value: unknown): NativeSmtcCoverSize | null => {
+    if (value === 'original') return 'original';
+    const size = typeof value === 'string' ? Number(value) : value;
+    return NATIVE_SMTC_COVER_SIZES.includes(size as NativeSmtcCoverSize) ? size as NativeSmtcCoverSize : null;
+};
 
 export type DesktopSettingsState = {
     minimizeToTray: boolean;
@@ -89,21 +109,23 @@ export type DesktopSettingsState = {
     wallpaperEntryConfirmed: boolean;
     /** Transient (never persisted): the "enter wallpaper mode?" confirmation is on screen. */
     wallpaperEntryConfirmOpen: boolean;
-    /** macOS-only: auto-hide the Dock while wallpaper mode is active. On by default — a bottom Dock
-     *  is hidden automatically; switching it off overrides the automatic rule. */
-    wallpaperMacAutohideDock: boolean;
     openPlayerOnLaunch: boolean;
     /** Windows only: the saved GPU choice, which the next launch starts with. */
     gpuPreference: GpuPreference;
+    /**
+     * Windows only (#1506): Folia registers the system media controls (SMTC) itself instead of Chromium. The saved
+     * choice, which the next launch starts with; what this run uses comes from the main process (useNativeSmtcStatusStore).
+     */
+    nativeSmtc: boolean;
+    /** The cover size Folia's own SMTC hands to other programs. */
+    nativeSmtcCoverSize: NativeSmtcCoverSize;
     /**
      * 后台节流: let Chromium throttle the window and hold the lyric animation while it is minimised or
      * hidden. The main process owns the value and stands it down where the window has to stay live
      * even out of sight (wallpaper, video export, OBS browser source).
      */
     backgroundThrottling: boolean;
-    /** Transient (never persisted), from the main process: false on native Wayland, where always-on-top is silently ignored. */
-    windowAlwaysOnTopSupported: boolean;
-    setDesktopPreferenceSnapshot: (settings: { MINIMIZE_TO_TRAY?: unknown; CLOSE_TO_TRAY?: unknown; REMOTE_CONTROL_SKIP_TASKBAR?: unknown; REMOTE_CONTROL_HIDE_TITLEBAR?: unknown; REMOTE_CONTROL_CLICK_THROUGH?: unknown; REMOTE_CONTROL_EXPAND_COVER?: unknown; REMOTE_CONTROL_TEXT_SHADE?: unknown; PREVENT_DISPLAY_SLEEP_DURING_PLAYBACK?: unknown; VOICE_INPUT_PAUSE_ENABLED?: unknown; MOD_SYSTEM_ENABLED?: unknown; GPU_PREFERENCE?: unknown; BACKGROUND_THROTTLING?: unknown; wallpaper_mode?: unknown; wallpaper_entry_confirmed?: unknown; wallpaper_mac_autohide_dock?: unknown; window_always_on_top_supported?: unknown; }) => void;
+    setDesktopPreferenceSnapshot: (settings: { MINIMIZE_TO_TRAY?: unknown; CLOSE_TO_TRAY?: unknown; REMOTE_CONTROL_SKIP_TASKBAR?: unknown; REMOTE_CONTROL_HIDE_TITLEBAR?: unknown; REMOTE_CONTROL_CLICK_THROUGH?: unknown; REMOTE_CONTROL_EXPAND_COVER?: unknown; REMOTE_CONTROL_TEXT_SHADE?: unknown; PREVENT_DISPLAY_SLEEP_DURING_PLAYBACK?: unknown; VOICE_INPUT_PAUSE_ENABLED?: unknown; MOD_SYSTEM_ENABLED?: unknown; GPU_PREFERENCE?: unknown; NATIVE_SMTC?: unknown; BACKGROUND_THROTTLING?: unknown; wallpaper_mode?: unknown; wallpaper_entry_confirmed?: unknown; }) => void;
     handleToggleMinimizeToTray: (enable: boolean) => void;
     handleToggleCloseToTray: (enable: boolean) => void;
     handleToggleModSystem: (enable: boolean) => void;
@@ -124,9 +146,10 @@ export type DesktopSettingsState = {
     applyWallpaperMode: (enable: boolean) => void;
     confirmWallpaperEntry: () => void;
     cancelWallpaperEntry: () => void;
-    handleToggleWallpaperMacAutohideDock: (enable: boolean) => void;
     handleToggleOpenPlayerOnLaunch: (enable: boolean) => void;
     handleSetGpuPreference: (preference: GpuPreference) => void;
+    handleToggleNativeSmtc: (enable: boolean) => void;
+    handleSetNativeSmtcCoverSize: (size: NativeSmtcCoverSize) => void;
     handleToggleBackgroundThrottling: (enable: boolean) => void;
 };
 
@@ -144,11 +167,11 @@ export const useDesktopSettingsStore = create<DesktopSettingsState>((set, get) =
     wallpaperMode: getStoredBoolean(WALLPAPER_MODE_STORAGE_KEY, false),
     wallpaperEntryConfirmed: getStoredBoolean(WALLPAPER_ENTRY_CONFIRMED_STORAGE_KEY, false),
     wallpaperEntryConfirmOpen: false,
-    wallpaperMacAutohideDock: getStoredBoolean(WALLPAPER_MAC_AUTOHIDE_DOCK_STORAGE_KEY, true),
     openPlayerOnLaunch: getStoredBoolean(OPEN_PLAYER_ON_LAUNCH_STORAGE_KEY, false),
     gpuPreference: readGpuPreference(getStoredString(GPU_PREFERENCE_STORAGE_KEY, 'auto')) ?? 'auto',
+    nativeSmtc: getStoredBoolean(NATIVE_SMTC_STORAGE_KEY, false),
+    nativeSmtcCoverSize: readNativeSmtcCoverSize(getStoredString(NATIVE_SMTC_COVER_SIZE_STORAGE_KEY, '')) ?? DEFAULT_NATIVE_SMTC_COVER_SIZE,
     backgroundThrottling: getStoredBoolean(BACKGROUND_THROTTLING_STORAGE_KEY, false),
-    windowAlwaysOnTopSupported: true,
     setDesktopPreferenceSnapshot: (settings) => {
         const patch: Partial<DesktopSettingsState> = {};
         if (typeof settings.MINIMIZE_TO_TRAY === 'boolean') {
@@ -200,21 +223,18 @@ export const useDesktopSettingsStore = create<DesktopSettingsState>((set, get) =
             patch.wallpaperEntryConfirmed = confirmed;
             setStoredBoolean(WALLPAPER_ENTRY_CONFIRMED_STORAGE_KEY, confirmed);
         }
-        if (typeof settings.wallpaper_mac_autohide_dock === 'boolean') {
-            patch.wallpaperMacAutohideDock = settings.wallpaper_mac_autohide_dock;
-            setStoredBoolean(WALLPAPER_MAC_AUTOHIDE_DOCK_STORAGE_KEY, settings.wallpaper_mac_autohide_dock);
-        }
         const gpuPreference = readGpuPreference(settings.GPU_PREFERENCE);
         if (gpuPreference) {
             patch.gpuPreference = gpuPreference;
             setStoredString(GPU_PREFERENCE_STORAGE_KEY, gpuPreference);
         }
+        if (typeof settings.NATIVE_SMTC === 'boolean') {
+            patch.nativeSmtc = settings.NATIVE_SMTC;
+            setStoredBoolean(NATIVE_SMTC_STORAGE_KEY, settings.NATIVE_SMTC);
+        }
         if (typeof settings.BACKGROUND_THROTTLING === 'boolean') {
             patch.backgroundThrottling = settings.BACKGROUND_THROTTLING;
             setStoredBoolean(BACKGROUND_THROTTLING_STORAGE_KEY, settings.BACKGROUND_THROTTLING);
-        }
-        if (typeof settings.window_always_on_top_supported === 'boolean') {
-            patch.windowAlwaysOnTopSupported = settings.window_always_on_top_supported;
         }
         set(patch);
     },
@@ -343,19 +363,6 @@ export const useDesktopSettingsStore = create<DesktopSettingsState>((set, get) =
             text: i18n.t('notifications.' + (enable ? 'wallpaperModeOn' : 'wallpaperModeOff')),
         });
     },
-    // macOS-only: explicit override for the position-aware Dock auto-hide. The main process applies
-    // it live on an already-active wallpaper session; otherwise it takes effect on the next entry.
-    handleToggleWallpaperMacAutohideDock: (enable) => {
-        setStoredBoolean(WALLPAPER_MAC_AUTOHIDE_DOCK_STORAGE_KEY, enable);
-        set({ wallpaperMacAutohideDock: enable });
-        if (window.electron?.saveSettings) {
-            void window.electron.saveSettings(WALLPAPER_MAC_AUTOHIDE_DOCK_STORAGE_KEY, enable);
-        }
-        setStatusMessage({
-            type: 'info',
-            text: i18n.t('notifications.' + (enable ? 'macWallpaperAutohideDockOn' : 'macWallpaperAutohideDockOff')),
-        });
-    },
     handleToggleOpenPlayerOnLaunch: (enable) => {
         setStoredBoolean(OPEN_PLAYER_ON_LAUNCH_STORAGE_KEY, enable);
         set({ openPlayerOnLaunch: enable });
@@ -378,6 +385,37 @@ export const useDesktopSettingsStore = create<DesktopSettingsState>((set, get) =
             type: 'info',
             text: i18n.t('notifications.gpuPreferenceChanged'),
         });
+    },
+    // The main process owns the value: it switches Chromium's SMTC off before the next launch.
+    handleToggleNativeSmtc: (enable) => {
+        if (enable === get().nativeSmtc) {
+            return;
+        }
+        setStoredBoolean(NATIVE_SMTC_STORAGE_KEY, enable);
+        set({ nativeSmtc: enable });
+        setStatusMessage({
+            type: 'info',
+            text: i18n.t('notifications.nativeSmtcChanged'),
+        });
+        if (!window.electron?.saveSettings) {
+            return;
+        }
+        void window.electron.saveSettings('NATIVE_SMTC', enable).catch((error: unknown) => {
+            console.warn('[settings] could not save the system media controls switch', error);
+            if (get().nativeSmtc !== enable) {
+                return;
+            }
+            setStoredBoolean(NATIVE_SMTC_STORAGE_KEY, !enable);
+            set({ nativeSmtc: !enable });
+            setStatusMessage({
+                type: 'error',
+                text: i18n.t('notifications.nativeSmtcSaveFailed'),
+            });
+        });
+    },
+    handleSetNativeSmtcCoverSize: (size) => {
+        setStoredString(NATIVE_SMTC_COVER_SIZE_STORAGE_KEY, String(size));
+        set({ nativeSmtcCoverSize: size });
     },
     // The main process owns the value: it switches the window's throttling and tells the renderer.
     handleToggleBackgroundThrottling: (enable) => {
@@ -408,7 +446,6 @@ export const selectDesktopSettingsSnapshot = (state: DesktopSettingsState) => ({
     remoteControlExpandCover: state.remoteControlExpandCover,
     remoteControlTextShade: state.remoteControlTextShade,
     wallpaperMode: state.wallpaperMode,
-    wallpaperMacAutohideDock: state.wallpaperMacAutohideDock,
     openPlayerOnLaunch: state.openPlayerOnLaunch,
     handleToggleMinimizeToTray: state.handleToggleMinimizeToTray,
     handleToggleCloseToTray: state.handleToggleCloseToTray,
@@ -420,7 +457,6 @@ export const selectDesktopSettingsSnapshot = (state: DesktopSettingsState) => ({
     handleToggleRemoteControlExpandCover: state.handleToggleRemoteControlExpandCover,
     handleToggleRemoteControlTextShade: state.handleToggleRemoteControlTextShade,
     handleToggleWallpaperMode: state.handleToggleWallpaperMode,
-    handleToggleWallpaperMacAutohideDock: state.handleToggleWallpaperMacAutohideDock,
     handleToggleOpenPlayerOnLaunch: state.handleToggleOpenPlayerOnLaunch,
     setDesktopPreferenceSnapshot: state.setDesktopPreferenceSnapshot,
 });

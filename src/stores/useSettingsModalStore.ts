@@ -17,16 +17,16 @@ export type SettingsModalInitialTab = 'help' | 'options';
 
 export type SettingsSubviewId =
     | 'appearance' | 'player' | 'home' | 'graphics'
-    | 'engine' | 'transition' | 'behavior' | 'taste'
+    | 'engine' | 'behavior' | 'taste'
     | 'playlists'
     | 'lyrics'
-    | 'app' | 'shortcuts' | 'wallpaper' | 'remote' | 'storage' | 'backup'
+    | 'app' | 'shortcuts' | 'wallpaper' | 'storage' | 'backup'
     // 高级组：外部组件（组件页）、AI、开发者。
     | 'assets' | 'ai' | 'developer'
     | 'integration' | 'mods' | 'visualizer' | 'themePark' | 'scene' | 'lyricFilter' | 'globalLyricOffset';
 
 /** 歌词动画调参台的五页。列成数组是为了让「思索」的设置直达在单测里能核对 section 真实存在。 */
-export const VISUALIZER_SETTINGS_SECTIONS = ['common', 'background', 'visualizer', 'subtitle', 'global'] as const;
+export const VISUALIZER_SETTINGS_SECTIONS = ['common', 'background', 'visualizer', 'subtitle'] as const;
 export type VisualizerSettingsSection = typeof VISUALIZER_SETTINGS_SECTIONS[number];
 
 export type SettingsModalState = {

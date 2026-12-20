@@ -1,50 +1,22 @@
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef } from 'react';
 import { useInteractionSettingsStore } from '../../../stores/useInteractionSettingsStore';
 import { getFoliumGlobalShortcutCommandIds, useFoliumGlobalShortcutCommandIds } from './modShortcutCommands';
-import { commandForGlobalShortcut, PORTAL_GLOBAL_SHORTCUTS, resolveActiveGlobalShortcuts, type ActiveGlobalShortcut } from './globalShortcutRules';
-import { useGlobalShortcutStatusStore, type GlobalShortcutBackend } from './globalShortcutStatusStore';
+import { commandForGlobalShortcut, resolveActiveGlobalShortcuts } from './globalShortcutRules';
+import { useGlobalShortcutStatusStore } from './globalShortcutStatusStore';
 
 // src/components/command-palette/globalShortcuts/useGlobalShortcuts.ts
 // Keeps the main process's registered shortcuts in step with the settings, and runs the bound
-// command when one is pressed. Natively that is the listener's five bindings; on the Wayland portal
-// it is the fixed table of every playback command, and only once the listener has asked for it.
-// Desktop only: on web `window.electron` is absent and this does nothing.
+// command when one is pressed. Desktop only: on web `window.electron` is absent and this does nothing.
 //
 // A slot may also hold a mod command (Folium 1.7 `globalShortcut`). Its key is registered only while
 // the mod has that command registered, so stopping the mod lets the key go and starting it again
-// takes it back, without touching the stored binding. The portal table has no mod commands.
-
-const NO_SHORTCUTS: ReadonlyArray<ActiveGlobalShortcut> = [];
+// takes it back, without touching the stored binding.
 
 export const useGlobalShortcuts = (runCommand: (commandId: string) => void) => {
     const bindings = useInteractionSettingsStore(state => state.globalShortcutBindings);
-    const portalEnabled = useInteractionSettingsStore(state => state.globalShortcutPortalEnabled);
     const modCommandIds = useFoliumGlobalShortcutCommandIds();
-    // Asked before anything is registered: on the portal the listener's bindings must not go out.
-    const [backend, setBackend] = useState<GlobalShortcutBackend | null>(null);
-    useEffect(() => {
-        let gone = false;
-        window.electron?.getGlobalShortcutBackend?.()
-            .then((answer) => {
-                if (!gone) {
-                    setBackend(answer);
-                    useGlobalShortcutStatusStore.getState().setBackend(answer);
-                }
-            })
-            .catch((error) => {
-                console.warn('[GlobalShortcut] backend query failed', error);
-            });
-        return () => {
-            gone = true;
-        };
-    }, []);
 
-    const active = useMemo(() => {
-        if (backend === 'portal') {
-            return portalEnabled ? PORTAL_GLOBAL_SHORTCUTS : NO_SHORTCUTS;
-        }
-        return resolveActiveGlobalShortcuts(bindings, modCommandIds);
-    }, [backend, bindings, modCommandIds, portalEnabled]);
+    const active = useMemo(() => resolveActiveGlobalShortcuts(bindings, modCommandIds), [bindings, modCommandIds]);
     // A press is resolved against the bindings of that moment, so changing only the command of a
     // slot takes effect without registering the key again.
     const activeRef = useRef(active);
@@ -55,7 +27,7 @@ export const useGlobalShortcuts = (runCommand: (commandId: string) => void) => {
     const accelerators = active.map(shortcut => shortcut.accelerator).join(',');
     useEffect(() => {
         const setGlobalShortcuts = window.electron?.setGlobalShortcuts;
-        if (!setGlobalShortcuts || !backend) {
+        if (!setGlobalShortcuts) {
             return;
         }
         let superseded = false;
@@ -71,7 +43,7 @@ export const useGlobalShortcuts = (runCommand: (commandId: string) => void) => {
         return () => {
             superseded = true;
         };
-    }, [accelerators, backend]);
+    }, [accelerators]);
 
     useEffect(() => window.electron?.onGlobalShortcut?.((accelerator) => {
         // The mod commands as of the press, not of the last render: a mod may have just stopped.

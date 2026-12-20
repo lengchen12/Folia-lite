@@ -6,6 +6,7 @@ import { usePlayerChromeSettingsStore } from '../../../../stores/usePlayerChrome
 import { useWindowLayoutStore } from '../../../../stores/useWindowLayoutStore';
 import { useSettingsPage } from './settingsPageContext';
 import { Group, Row, Toggle, Segmented, option, type SettingsGroupDef, type SettingsOptionDef } from '../kit';
+import { SYSTEM_MEDIA_CONTROLS_OPTIONS, SystemMediaControlsGroup } from './desktop/SystemMediaControlsGroup';
 
 // src/components/modal/settings/pages/DesktopPage.tsx
 // 窗口与托盘 (desktop app only): what the window does with its title bar and fullscreen button, and
@@ -23,8 +24,6 @@ const O = {
     voiceInputPause: option(TRAY, 'voiceInputPause', 'options.voiceInputPause'),
     titlebarSide: option(WINDOW, 'titlebarSide', 'options.titlebarSide'),
     hideFullscreenButton: option(WINDOW, 'hideFullscreenButton', 'options.hideFullscreenButton'),
-    nativeMacFullscreen: option(WINDOW, 'useNativeMacFullscreenButton', 'options.useNativeMacFullscreenButton'),
-    nativeMacTrafficLights: option(WINDOW, 'useNativeMacTrafficLights', 'options.useNativeMacTrafficLights'),
     transparentBackground: option(WINDOW, 'transparentPlayerBackground', 'options.transparentPlayerBackground'),
     titlebarButtons: option(WINDOW, 'alwaysShowMainWindowTitlebar', 'options.alwaysShowMainWindowTitlebar'),
     rememberWindowSize: option(WINDOW, 'rememberWindowSize', 'options.rememberWindowSize'),
@@ -32,12 +31,10 @@ const O = {
     freeWindowLayout: option(WINDOW, 'freeWindowLayout', 'options.freeWindowLayout'),
 };
 
-const PLATFORM = typeof window === 'undefined' ? undefined : window.electron?.platform;
-const IS_MAC = PLATFORM === 'darwin';
-const MAC_ONLY: SettingsOptionDef[] = [O.nativeMacFullscreen, O.nativeMacTrafficLights];
-
-// The search lists the two macOS rows only on macOS.
-export const OPTIONS: SettingsOptionDef[] = Object.values(O).filter(row => IS_MAC || !MAC_ONLY.includes(row));
+export const OPTIONS: SettingsOptionDef[] = [
+    ...Object.values(O),
+    ...Object.values(SYSTEM_MEDIA_CONTROLS_OPTIONS),
+];
 
 const DesktopPage: React.FC = () => {
     const { t } = useTranslation();
@@ -53,11 +50,7 @@ const DesktopPage: React.FC = () => {
         titlebarSide: state.titlebarSide,
         setTitlebarSide: state.handleSetTitlebarSide,
         hideFullscreenButton: state.hideFullscreenButton,
-        nativeMacFullscreen: state.useNativeMacFullscreenButton,
-        trafficLights: state.useNativeMacTrafficLights,
         setHideFullscreenButton: state.handleToggleHideFullscreenButton,
-        setNativeMacFullscreen: state.handleToggleNativeMacFullscreenButton,
-        setTrafficLights: state.handleToggleNativeMacTrafficLights,
         transparentPlayerBackground: state.transparentPlayerBackground,
         titlebarButtons: state.alwaysShowMainWindowTitlebar,
         setTitlebarButtons: state.handleToggleAlwaysShowMainWindowTitlebar,
@@ -82,20 +75,6 @@ const DesktopPage: React.FC = () => {
                 <Row option={O.hideFullscreenButton} hint={t('options.hideFullscreenButtonDesc')}>
                     <Toggle checked={chrome.hideFullscreenButton} onChange={chrome.setHideFullscreenButton} />
                 </Row>
-                {IS_MAC && (
-                    <Row option={O.nativeMacFullscreen} hint={t('options.useNativeMacFullscreenButtonDesc')}>
-                        <Toggle checked={chrome.nativeMacFullscreen} onChange={chrome.setNativeMacFullscreen} />
-                    </Row>
-                )}
-                {IS_MAC && (
-                    <Row
-                        option={O.nativeMacTrafficLights}
-                        hint={t('options.useNativeMacTrafficLightsDesc')}
-                        note={t('options.useNativeMacTrafficLightsNotice')}
-                    >
-                        <Toggle checked={chrome.trafficLights} onChange={chrome.setTrafficLights} />
-                    </Row>
-                )}
                 <Row option={O.titlebarButtons} hint={t('options.alwaysShowMainWindowTitlebarDesc')}>
                     <Toggle checked={chrome.titlebarButtons} onChange={chrome.setTitlebarButtons} />
                 </Row>
@@ -126,6 +105,7 @@ const DesktopPage: React.FC = () => {
                     <Toggle checked={desktop.voiceInputPause} onChange={desktop.setVoiceInputPause} />
                 </Row>
             </Group>
+            <SystemMediaControlsGroup />
         </>
     );
 };

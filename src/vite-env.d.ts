@@ -1,6 +1,7 @@
 /// <reference types="vite/client" />
 
 import type { ModClearCacheResult, ModExportProgress, ModFfmpegStatus, ModLogEntry, ModMainCallStats, ModRpcMessage, ModRuntimeInfo, ModRuntimeSnapshot, ModSecretChange, ModStorageUsageResult } from './mods/types';
+import type { NativeSmtcArtwork, NativeSmtcCommand, NativeSmtcState, NativeSmtcStatus } from './components/systemMediaControls/nativeSmtcTypes';
 
 declare global {
   const __COMMIT_HASH__: string;
@@ -137,7 +138,7 @@ declare global {
     locale: string | null;
     timeZone: string | null;
     uptimeSec: number;
-    /** safeStorage 的状态；Linux 上 backend 为 basic_text 时 QQ 的凭据仓库会拒绝保存登录态。 */
+    /** safeStorage 的状态；backend 为 basic_text 时 QQ 的凭据仓库会拒绝保存登录态。 */
     credentialStore: { encryptionAvailable?: boolean; backend?: string | null; error?: string } | null;
   }
 
@@ -421,26 +422,6 @@ declare global {
   }
 
   /**
-   * 桌面歌词此刻的状态；见 electron/main.cjs 的 readDesktopLyricModeState。
-   *
-   * 这个模式没有自己的开关：active 就是四个窗口开关（点击穿透、置顶、透明播放背景、
-   * 跳过任务栏）同时为真的那一种组合。supported 讲的是现在能不能应用（没有主窗口就不行）。
-   */
-  interface ElectronDesktopLyricModeState {
-    active: boolean;
-    /** 壁纸模式开着：壁纸优先，进入桌面歌词会被拒绝。 */
-    wallpaperActive: boolean;
-    supported: boolean;
-  }
-
-  /** 一次应用的结果；applied 为假时 reason 说明为什么没应用。 */
-  interface ElectronDesktopLyricModeResult {
-    applied: boolean;
-    reason?: 'wallpaper' | 'dev';
-    state: ElectronDesktopLyricModeState;
-  }
-
-  /**
    * 影子频谱帧文件的头（electron/spectrum/analysis.cjs）。帧率固定 60，一段 141 字节：
    * 64 段对数频带 + 5 个聚合量 + 72 条 Monet 轮廓。
    */
@@ -476,8 +457,6 @@ declare global {
     /** Blink's own allocations - DOM, CSS, decoded images. Renderer processes only. */
     blinkMB: number | null;
     cpuPercent: number;
-    /** Open file descriptors. Linux only (counted from /proc); null elsewhere. */
-    fdCount: number | null;
   }
 
   /** One tick of the memory monitor: the whole app at one instant, plus the session's figures so far. */
@@ -502,9 +481,6 @@ declare global {
      * every platform - and the renderer is the largest process in this app anyway.
      */
     rendererPrivateMB: number | null;
-    /** Open fds of the renderer / GPU process. Linux only; a steady climb is the shm fd leak. */
-    rendererFdCount: number | null;
-    gpuFdCount: number | null;
     systemFreeMB: number | null;
     systemTotalMB: number | null;
     processes: DebugMemoryProcess[];
@@ -735,25 +711,15 @@ declare global {
       /** Opens that folder in the file manager. */
       openLegacyModelsFolder?: () => Promise<boolean>;
       platform: string;
-      isLinuxX11: boolean;
       getSettings: () => Promise<any>;
       pickMusicFolder?: () => Promise<string | null>;
       /** 匹配旧歌曲的「选择文件…」：系统对话框挑一个音频文件，只回绝对路径（不导入）。 */
       pickSongDocketFile?: () => Promise<{ path: string } | null>;
       saveSettings: (key: string, value: any) => Promise<any>;
-      /** 桌面歌词的四开关组合状态；提问的页面不是主窗口时回 null。 */
-      getDesktopLyricModeState?: () => Promise<ElectronDesktopLyricModeState | null>;
-      /** 应用或退出桌面歌词；壁纸开着时 applied 为假、reason 为 'wallpaper'。 */
-      setDesktopLyricMode?: (enabled: boolean) => Promise<ElectronDesktopLyricModeResult>;
-      /** 托盘或标题栏改动过它。 */
-      onDesktopLyricModeChanged?: (callback: (state: ElectronDesktopLyricModeState) => void) => () => void;
       onWallpaperModeChanged?: (callback: (settings: Record<string, unknown>) => void) => () => void;
       onWallpaperTransparentRefused?: (callback: (settings: Record<string, unknown>) => void) => () => void;
       /** The tray asked to enter wallpaper mode; the renderer shows the confirmation before entering. */
       onWallpaperEntryRequested?: (callback: () => void) => () => void;
-      onWallpaperInputMonitorRequested?: (callback: () => void) => () => void;
-      /** macOS wallpaper mode with Stage Manager on and the desktop icons shown, without the Accessibility grant the click guard needs (issue #698). */
-      onWallpaperAccessibilitySuggested?: (callback: () => void) => () => void;
       /**
        * Windows only: the GPU choice this run started with (a later change waits for a restart) and
        * whether it came from the setting or a command-line switch. null off Windows or when the asking
@@ -763,6 +729,14 @@ declare global {
           applied: 'auto' | 'high-performance' | 'low-power';
           source: 'setting' | 'command-line';
       } | null>;
+      /** Windows（#1506，可选）：主进程自己登记的 SMTC（electron/systemMediaControls/）。 */
+      systemMediaControls?: {
+          getStatus: () => Promise<NativeSmtcStatus | null>;
+          setState: (state: NativeSmtcState) => Promise<unknown>;
+          setArtwork: (trackKey: string, artwork: NativeSmtcArtwork | null) => Promise<unknown>;
+          onCommand: (callback: (command: NativeSmtcCommand) => void) => () => void;
+          onStatus: (callback: (status: { registered: boolean }) => void) => () => void;
+      };
       /**
        * Windows only: reads the name of the adapter Chromium renders on, on demand (the settings page's
        * 检测 button). This asks for the complete GPU info, which on Windows stops the GPU process about
@@ -776,8 +750,6 @@ declare global {
       setWallpaperDisplay?: (displayId: number | null) => Promise<ElectronWallpaperDisplaysState | null>;
       /** A display was connected, removed or changed, or the choice changed. */
       onWallpaperDisplaysChanged?: (callback: (state: ElectronWallpaperDisplaysState) => void) => () => void;
-      /** macOS wallpaper mode: the on-screen controls' rects (viewport CSS px), covered by click catchers so Finder and Stage Manager never see those clicks. */
-      setWallpaperHitRegions?: (rects: Array<{ left: number; top: number; width: number; height: number }>) => void;
       setPlaybackDisplaySleepBlockingActive: (active: boolean) => Promise<boolean>;
       /**
        * The 后台节流 switch for the main window: `active` while it is on and not standing down
@@ -908,8 +880,6 @@ declare global {
       quitApp: () => Promise<boolean>;
       isWindowMaximized: () => Promise<boolean>;
       isWindowFullscreen: () => Promise<boolean>;
-      hasNativeTrafficLights: () => Promise<boolean>;
-      setTrafficLightsVisible: (visible: boolean) => Promise<boolean>;
       onWindowFullscreenChanged: (callback: (fullscreen: boolean) => void) => () => void;
       getWindowTransparentMode: () => Promise<boolean>;
       setWindowTransparentMode: (
@@ -941,10 +911,8 @@ declare global {
       getVoiceInputPauseStatus: () => Promise<ElectronVoiceInputPauseStatus>;
       onVoiceInputStateChanged: (callback: (state: ElectronVoiceInputPauseStatus) => void) => () => void;
       onPlaybackSyncBridgeStatusChanged: (callback: (status: ElectronPlaybackSyncBridgeStatus) => void) => () => void;
-      /** Replaces the registered system-wide shortcuts. `portal` means the desktop binds the keys (native Wayland). */
-      /** 'portal' on native Wayland, where the desktop binds the keys. */
-      getGlobalShortcutBackend: () => Promise<'native' | 'portal'>;
-      setGlobalShortcuts: (accelerators: string[]) => Promise<{ backend: 'native' | 'portal'; results: Array<{ accelerator: string; registered: boolean }> }>;
+      /** Replaces the registered system-wide shortcuts. */
+      setGlobalShortcuts: (accelerators: string[]) => Promise<{ results: Array<{ accelerator: string; registered: boolean }> }>;
       onGlobalShortcut: (callback: (accelerator: string) => void) => () => void;
       updateTaskbarControls: (state: ElectronTaskbarControlState) => Promise<boolean>;
       onTaskbarControl: (callback: (action: ElectronTaskbarControlAction) => void) => () => void;
@@ -962,9 +930,8 @@ declare global {
     } | null>;
     /** Keeps the mini player out of its own capture (the capture would otherwise film the card). */
         setRemoteControlExcludedFromCapture: (excluded: boolean) => Promise<boolean>;
-      /** alwaysOnTopSupported is false on native Wayland, where setAlwaysOnTop is silently ignored. */
-      getRemoteControlWindowSettings: () => Promise<{ hideTitlebar: boolean; clickThrough: boolean; expandCover?: boolean; textShade?: boolean; alwaysOnTopSupported?: boolean }>;
-      onRemoteControlWindowSettingsChanged: (callback: (settings: { hideTitlebar: boolean; clickThrough: boolean; expandCover?: boolean; textShade?: boolean; alwaysOnTopSupported?: boolean }) => void) => () => void;
+      getRemoteControlWindowSettings: () => Promise<{ hideTitlebar: boolean; clickThrough: boolean; expandCover?: boolean; textShade?: boolean }>;
+      onRemoteControlWindowSettingsChanged: (callback: (settings: { hideTitlebar: boolean; clickThrough: boolean; expandCover?: boolean; textShade?: boolean }) => void) => () => void;
       /** Null when the main process cannot tell (a Wayland session): the page then uses its own mouse events. */
       getRemoteControlPointerInside: () => Promise<boolean | null>;
       onRemoteControlPointerInside: (callback: (inside: boolean) => void) => () => void;
@@ -1067,7 +1034,7 @@ declare global {
             reason: 'reopened' | 'no-track' | 'too-soon' | 'io-error' | 'unsupported';
             detail: string;
         }>;
-        /** Linux：HiFi 在放时主进程登记的 MPRIS 的状态；active 为假时交还总线名。别的平台没有处理方。 */
+        /** HiFi 在放时主进程登记的 MPRIS 的状态；active 为假时交还总线名（Linux 冻结分支）。 */
         setMprisState?: (state: import('./types/hifi').HifiMprisState) => Promise<void>;
         setMprisArtwork?: (trackKey: string, artwork: import('./types/hifi').HifiMprisArtwork | null) => Promise<void>;
         onMprisCommand?: (callback: (command: import('./types/hifi').HifiMprisCommand) => void) => () => void;

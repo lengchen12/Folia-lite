@@ -8,7 +8,6 @@ import {
     HardDrive,
     Heart,
     LayoutGrid,
-    MonitorSmartphone,
     PictureInPicture2,
     ListMusic,
     PlayCircle,
@@ -18,7 +17,6 @@ import {
     Terminal,
     TextAlignStart,
     Volume2,
-    Waves,
     type LucideIcon,
 } from 'lucide-react';
 // src/components/modal/settings/navigation/settingsNavModel.ts
@@ -73,7 +71,6 @@ export const SETTINGS_NAV_GROUP_SPECS: GroupSpec[] = [
         labelKey: 'options.settingsGroupMusic',
         sections: [
             { id: 'engine', icon: Volume2, labelKey: 'options.settingsPageEngine' },
-            { id: 'transition', icon: Waves, labelKey: 'options.settingsPageTransition' },
             { id: 'behavior', icon: ListMusic, labelKey: 'options.settingsPageBehavior' },
             { id: 'taste', icon: Heart, labelKey: 'options.settingsPageTaste' },
             { id: 'playlists', icon: Star, labelKey: 'options.settingsPagePlaylists' },
@@ -87,7 +84,6 @@ export const SETTINGS_NAV_GROUP_SPECS: GroupSpec[] = [
             { id: 'app', icon: SlidersHorizontal, labelKey: 'options.settingsPageApp' },
             { id: 'shortcuts', icon: Keyboard, labelKey: 'options.settingsPageShortcuts' },
             { id: 'wallpaper', icon: PictureInPicture2, labelKey: 'options.settingsPageWallpaper' },
-            { id: 'remote', icon: MonitorSmartphone, labelKey: 'options.settingsPageRemote' },
             { id: 'storage', icon: HardDrive, labelKey: 'options.settingsPageStorage' },
             { id: 'backup', icon: Archive, labelKey: 'options.settingsPageBackup' },
         ],

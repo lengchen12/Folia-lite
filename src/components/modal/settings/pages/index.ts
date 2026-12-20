@@ -14,11 +14,9 @@ import * as lyrics from './LyricsPage';
 import * as behavior from './PlaybackBehaviorPage';
 import * as engine from './PlaybackEnginePage';
 import * as player from './PlayerPage';
-import * as remote from './RemoteWindowPage';
 import * as storage from './StoragePage';
 import * as taste from './TastePage';
 import * as playlists from './PlaylistsPage';
-import * as transition from './TransitionPage';
 import * as wallpaper from './WallpaperPage';
 
 // src/components/modal/settings/pages/index.ts
@@ -34,7 +32,6 @@ const PAGE_MODULES: Record<SettingsSectionId, PageModule> = {
     home,
     graphics,
     engine,
-    transition,
     behavior,
     taste,
     playlists,
@@ -42,7 +39,6 @@ const PAGE_MODULES: Record<SettingsSectionId, PageModule> = {
     app,
     shortcuts,
     wallpaper,
-    remote,
     storage,
     backup,
     assets,
