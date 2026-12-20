@@ -166,3 +166,28 @@ type AudioSectionProps = { isDaylight: boolean; active: boolean };
 门禁原始结果：`tsc --noEmit` 0；`vitest run` 813 文件 / 9708 用例通过（22 跳过，退出码 0）；`node dev/dedicatus/cli.mjs` 新问题 0、基线内 38；`node tools/check-glass.mjs` 0 new（6 个基线文件、1 条既有 warning）；开窗实测面板 860×620、`data-glass-too-large` 为空，五个分区逐张截图（`.tmp/shots/audio-workspace-*.png`）。
 
 **没做/留到后面**：观察区的 HiFi 影子频谱仍是占位（M3-01 没开工，照实写「attached 之后才有」）；三个分区里的「只读原因」只覆盖 HiFi / 外部 / 模型缺失三档，低配机器的节拍特效原因沿用设置页原话。
+
+## 十、2026-12-20 更新：音量与均衡器工作流收口（4b）
+
+- **分区变为六个**：`listening`（均衡与效果）之后新增 `loudness`（响度），其余为 `remix` / `flow` / `inspect` / `output`。`ListeningSection` 只保留音效开关、预设、保存状态与 EQ/效果器；ReplayGain 四档从胶囊和听感区移出，改由 `LoudnessSection` 独占（`ReplayGainControl` 仍是唯一控件实现，不复制第二份）。
+- **快速条收敛**：`AudioQuickStrip` 只保留当前输出路线状态（点击进入 `output` 分区）、音量滑杆与静音；不再重复摆均衡 / 预设 / 伴奏 / 人声四颗按钮。
+- **音量条不再混入响度档位**：`CapsuleVolumeBar` 删掉 ReplayGain 档位行，只负责音量/静音与去均衡器；设置页仍是 ReplayGain 的入口。
+- **听感区操作顺序**：状态卡（保存/重置/自动保存反馈）置顶在均衡器上方，预设块说明「先选起点再微调」，拖动仍走 `useAudioEqualizerDraft` 的草稿与松手提交，只读时展示原因而不假装可调。`PresetChips` 增加 `showReset` 开关，避免工作台出现两套重置按钮。
+- **输出原因说明**：`OutputSection` 顶部加「现在的声音走哪条路 / 为什么会这样出声」，把 HiFi 直通、软件音量归属与外部播放器只读状态写在同一张卡里；路由不可参与的音效分区直接显示原因，不再灰掉整页却沉默。
+- **命令与深链**：`audioWorkspaceCommands` 加 `audio-open-loudness` 深链及 loudness 关键词，`paletteMenus` 的 audio 菜单补 `audio-open-listening` / `audio-open-loudness`；三语新增响度/输出说明文案，命令注册表快照同步。
+
+
+## 十一、2026-12-20：工作台细节收口
+
+- **均衡器只读**：HiFi / 外部播放器路由下均衡器控件仍然可见，但全部控件置灰只读，顶部提示带「切换到 Web 引擎」按钮（直接关闭 HiFi 引擎设置）；模组曲线期间仍只读。
+- **分轨页去重**：Remix 分区只保留分轨调音台；声线追踪只在场景设置保留；智能动感移入「歌词可视化」面板（原「全局」页签与引导按钮撤掉）。
+- **导出伴奏**：Web 引擎下分轨由引擎强制开启，导出按钮可用性改按「强制开启或手动开启」判断，并说明禁用原因（等待分轨就绪 / 分轨未运行）。
+- **输出页共用**：OutputSection 直接复用设置页 HifiOutputGroup，删掉重复设备控件与「走哪条路 / 为什么这样出声」卡片。
+- **频谱和节拍**：去掉重复的「逐字对齐（ai，0 行）」假数据行，只显示真实状态。
+
+## 十二、2026-12-20：新增第七区「批量生成伴奏」
+
+- **分区变为七个**：在 `output` 之后新增 `batch`（批量伴奏）。左侧导航、`AudioSectionBody`、`useAudioWorkspaceStore`、命令面板（`audio-open-batch`，音频菜单）与三语词典同步更新；`audioWorkspace` 键增加批量歌单、进度、取消、逐首结果与跳过原因等文案。
+- **独立于播放**：`src/services/stemMixer/stemBatch.ts` 直接读歌单与本地歌曲，逐首读字节、按 44.1 kHz 解码、用与分轨调音台相同的 `runStemPass` 分离人声并相减，最后复用单曲导出的 WAV 构建与 `saveStemArtifact` 落盘；不依赖当前歌曲、Web/HiFi 引擎或播放状态。
+- **界面**：`BatchInstrumentalSection` 选歌单后开始/取消/清空，显示整体进度与每首歌的状态；需要 htdemucs GPU 模型与可用 WebGPU，缺失时禁用开始并说明。运行中取消会在当前步骤停下并把剩余歌曲标为已取消。
+- **权限边界**：只读本地曲库、只写伴奏产物目录，不修改原文件；不联网。

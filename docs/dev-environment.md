@@ -65,7 +65,7 @@ npm 11.19 起对 install script 做了白名单管理，`npm ci` 结束后会提
 node node_modules\electron\install.js
 ```
 
-`koffi` 的原生模块（MNN 推理、Steam Audio、macOS 壁纸用到）目前没有编译产物，属于"可选能力缺失"，不影响启动与播放。需要时再单独处理（`npm install-scripts approve koffi` 后 `npm rebuild koffi`）。
+`koffi` 的原生模块（MNN 推理、Steam Audio 用到）目前没有编译产物，属于"可选能力缺失"，不影响启动与播放。需要时再单独处理（`npm install-scripts approve koffi` 后 `npm rebuild koffi`）。
 
 **2. `ELECTRON_RUN_AS_NODE=1` 会让 Electron 一启动就崩。**
 有些宿主环境（编辑器扩展、agent 运行时）会设这个变量，此时 `electron.exe` 只当 Node 用，`require('electron')` 返回的是路径字符串，于是主进程第一行就炸在
@@ -95,4 +95,4 @@ npm run dev:electron
 - **dev 的应用数据在仓库的 `data/`**：IndexedDB 曲库、封面资产、Chromium 缓存在这里；2026-12-05 之前的旧 `%APPDATA%\Folia-dev` 会在首次启动时自动并进来。它已与已装上游的 `%APPDATA%\Folia` 隔离；想让 dev 落到别处，按上面设 `FOLIA_PORTABLE_DIR`。
 - **模型**：两个权重（`beat_this-wgsl.bin` 41 MB，automix 拍点、Beat FX；`htdemucs-wgsl.bin` 92 MB，K 歌/伴奏分离、分轨调音台）**自 2026-11-27 起不再随安装包**，改由用户自备（`设置 → 高级 → 外部组件` 里下载/导入，或自行放进 `<userData>/components/models`）。开发机第一次开窗前跑一次 `node build/fetchModels.mjs`（默认两个都拉并校验，`--only beat_this` 只拉拍点）放到仓库 `models/`；少哪个，对应功能会自报「缺少模型」，播放、歌词与可视化不受影响。
 - **ffmpeg 运行时未下载**：便携版不打包 ffmpeg；`ffmpeg-audio/` 缺失时，转码兜底路径不可用（本地常见格式不受影响）。需要时自行准备 ffmpeg 并设 `FOLIA_FFMPEG_PATH`。
-- **壁纸**：Windows helper 用 `npm run build:wallpaper-helper` 真编译（需要 Rust 工具链），产物在 `build/folia-wallpaper-helper.exe` 并随包；Linux `windowtolayer` 与 Linux 壁纸模式已按 M1-02 决定移除（只出 Windows 绿色版）；macOS 不涉及 helper。helper 缺失时壁纸模式自动禁用，不影响主窗口。
+- **壁纸**：仅支持 Windows。helper 用 `npm run build:wallpaper-helper` 真编译（需要 Rust 工具链），产物在 `build/folia-wallpaper-helper.exe` 并随包。helper 缺失时壁纸模式自动禁用，不影响主窗口。

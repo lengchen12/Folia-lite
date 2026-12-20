@@ -87,7 +87,6 @@
 - `dev/probes/bravaisKinds.probe.tsx`
 - `dev/probes/bravaisPerf.probe.tsx`
 - `dev/probes/coverSizeAudit.probe.tsx`
-- `dev/probes/desktopLyricModeRow.probe.tsx`
 - `dev/probes/generativeArt.probe.tsx`
 - `dev/probes/globalLyricOffsetRuler.probe.tsx`
 - `dev/probes/hifiBadge.probe.tsx`
@@ -201,4 +200,3 @@
 - D190 `src/stores/useSettingsModalStore.ts` → `src/components/command-palette/pinnedCommandPreferences.ts`
 - D190 `src/stores/useVisualizerSettingsStore.ts` → `src/components/visualizer/tuningRegistry.ts`
 - D190 `src/utils/themeColorMath.ts` → `src/components/visualizer/colorMix.ts`
-

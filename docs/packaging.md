@@ -122,7 +122,7 @@ Folia\                      ← 用户解压到这里
   `data/components/models/README.txt` 占位。读取顺序只有 `<data>/components/models` 一处；
   `npm run models` 把权重下载到 `data/components/models`，`extraResources` 不拷任何 `.bin`。
 - **Windows 壁纸 helper** `folia-wallpaper-helper.exe` 随包（`build:wallpaper-helper` 真编译后放 `resources/`）；
-- **不带** `build/mnn`；Linux 的 `windowtolayer` 与 Linux 壁纸模式已按 M1-02 决定移除。
+- **不带** `build/mnn` 等上游额外资源。
 - **不带** `LICENSES.chromium.html`（19.4 MB 的 Chromium 与第三方许可汇编）：2026-12-09 起改为在
   `README-upgrade.txt` 里给链接（Chromium 的 `LICENSE`、Electron 的 MIT `LICENSE`）；Electron 自己的
   `LICENSE.electron` 仍随包。`buildPortable.mjs` 在打包后删掉该文件，`verify:release` 会拦回潮。
@@ -145,9 +145,8 @@ Folia\                      ← 用户解压到这里
 崩：`beat_this` 缺失退化 automix 拍点与 Beat FX，`htdemucs` 缺失只影响 K 歌/伴奏分离；播放、歌词与可视化
 不受影响。**没有 `resources/models` 兼容层**（2026-12-09）：本 fork 尚无用户，不必迁就老安装包。
 
-壁纸：Windows helper 构建并随包；Linux `windowtolayer`、`packaging/linux/` 与 Linux 壁纸分支删除；macOS
-用 koffi 沉层，不涉及二进制。构建步骤里先跑 `npm run build:wallpaper-helper`（Windows 需要 Rust 工具链），
-再执行 electron-builder。
+壁纸：仅支持 Windows。`folia-wallpaper-helper.exe` 由 `npm run build:wallpaper-helper` 构建并随包
+（需要 Rust 工具链），构建步骤里先跑 `npm run build:wallpaper-helper`，再执行 electron-builder。
 
 ## 三个坑
 

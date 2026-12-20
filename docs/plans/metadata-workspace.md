@@ -25,6 +25,7 @@
 | 年份 | `releaseYear` |
 | 备注 | `importedMetadata.comment` |
 | 封面 | `localCoverAssetId` → `getLocalCoverAssetUrl` |
+| 音质 | `audioQualityInfoOf(song)`（`src/utils/audioQuality.ts`）：`qualityTier`（CD++/CD+/CD/有损+/有损/有损-/未知）与 `qualitySpec` 规格串；总览表在标题列后显示徽标 |
 
 歌词有三种「有」，它们是彼此独立的事实，同一首歌可能同时有两三种：
 
