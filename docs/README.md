@@ -21,6 +21,8 @@
 | [plans/startup-splash-ready.md](plans/startup-splash-ready.md) | 启动遮罩等落地页就绪再淡出（A1 + 统一走门）：F 动画完整播完、四种落地面就绪口径、唯一门与看门狗、竞态与验收（2026-12-16） | 计划 |
 | [plans/perf-round-2.md](plans/perf-round-2.md) | 性能二轮四方向定向优化：画布像素上限分段 auto 与早退修复、内存增长归因测量、换歌延迟（打点/预取/去轮询）、开搜索与开设置首帧（2026-12-17） | 计划 |
 | [plans/command-palette.md](plans/command-palette.md) | 命令面板 B 档收口：现状盘点、五种割裂的诊断、14 类 surface 的保留/搬走清单、三刀与验收（M2-18） | 计划 |
+| [plans/desktop-lyric-cleanup-task-book.md](plans/desktop-lyric-cleanup-task-book.md) | 任务书：移除旧「桌面歌词」四开关组合、小窗播放器更名「桌面歌词」、清理 macOS/Linux 冗余代码、标题栏锁换壁纸入口、壁纸模式托盘可靠退出（2026-12-19，已完成） | 已完成 |
+| [plans/song-quality-badge-task-book.md](plans/song-quality-badge-task-book.md) | 任务书：歌曲音质徽标（CD++/CD+/CD/有损+/有损/有损- / 未知）：档次判定规则、CD/磁带图标与 +/- 分档、元数据工作台「音质」列、悬浮播放器主标题徽标（2026-12-19） | 已完成 |
 | `plans/m3-04-lyrics.md` | M3-04 逐字歌词的调研与可执行规格：读链证据、vocals 可行性、六方案对比、`lyric_words_v1_*` 缓存、S1–S4 切片与人工验收 |
 - [plans/lyrics-forced-alignment.md](plans/lyrics-forced-alignment.md)：歌词强制对齐（M3-26）——模型实际身份、按行给窗口的链路、起点标注与质量检测已落、Qwen3-ForcedAligner 三条接入路线与代价
 - [plans/song-rating.md](plans/song-rating.md) — 评级与五个内置歌单：五颗心、一首歌一档、点击循环与启动归一（2026-12-04）
@@ -52,7 +54,8 @@
 | [plans/release-notes-0.8.4-2.1.md](plans/release-notes-0.8.4-2.1.md) | 0.8.4-2.1 发布说明：同步上游 0.8.4 版本号、冷启动提速、方块字/比特样式、翻译写入曲库、切歌自动聚焦开关；门禁与注意事项 | 历史 |
 | [plans/release-notes-0.8.4-261217.md](plans/release-notes-0.8.4-261217.md) | 0.8.4-261217 发布说明：版本号改日期规则、元数据问题按组展示、性能二轮优化（W1–W4）与性能量具；门禁与注意事项 | 历史 |
 | [plans/release-notes-0.8.4-261218.md](plans/release-notes-0.8.4-261218.md) | 0.8.4-261218 发布说明：启动屏首帧与落地页就绪、设置 GPU 检测按需、探索切卡片墙预取与缓存、宽导航条展开掉帧修复、元数据问题列表按专辑分组、曲库监听增量重扫、液态玻璃去掉指针光斑、审计修补；门禁与注意事项 | 历史 |
-| [plans/release-notes-0.8.4-261219.md](plans/release-notes-0.8.4-261219.md) | 0.8.4-261219 发布说明：封面占用按原图/缩略图分项显示、歌词页双击随机切换可视化样式并加开关、README 与帮助图片恢复 PNG；门禁与注意事项 | 当前 |
+| [plans/release-notes-0.8.4-261219.md](plans/release-notes-0.8.4-261219.md) | 0.8.4-261219 发布说明：封面占用按原图/缩略图分项显示、歌词页双击随机切换可视化样式并加开关、README 与帮助图片恢复 PNG；门禁与注意事项 | 历史 |
+| [plans/release-notes-0.8.4-261220.md](plans/release-notes-0.8.4-261220.md) | 0.8.4-261220 发布说明：设置页合并与桌面歌词更名、标题栏壁纸入口与托盘退出壁纸模式、歌词四档主题方案与旧配置迁移、音频工作台批量伴奏与共享状态、歌曲质量徽标、上游第 14 批（原生 SMTC、专辑封面借用、Nebbia 新场景、music-metadata 13.3.0、LRC/SYLT 兼容、筛选整集播放、探索墙隐藏聚焦）、覆盖同步与开关回滚修复；门禁与注意事项 | 当前 |
 | [plans/release-notes-0.8.2.md](plans/release-notes-0.8.2.md) | 0.8.2 发布说明：0.1.0 以来的歌词重构、曲目档案与「匹配旧歌曲」、探索墙与年度盘点、版本号与上游 0.8.2 的关系、已知限制 | 历史 |
 | [component-tests.md](component-tests.md) | Playwright 组件回归：组件 218/218；`test/ui` 93 过 + 5 隔离 | 现行 |
 | [client-logging.md](client-logging.md) | 日志规范（`[模块名]` 前缀、脱敏） | 现行 |
@@ -80,7 +83,8 @@
 | [shadow-spectrum-brief.md](plans/shadow-spectrum-brief.md) | **对外专项**：影子频谱的已验证事实、走过的六条弯路、三条候选架构对照、十个待专家回答的问题与复现方法 | 现行 |
 | [karaoke.md](plans/karaoke.md) | K 歌 / 伴奏的交互与流程（未开工） | 计划 |
 | [upstream-watch.md](plans/upstream-watch.md) | 怎么判断上游提交值不值得摘 | 现行 |
-| [wallpaper-mode.md](wallpaper-mode.md) | 壁纸模式：Windows helper 保留、Linux `windowtolayer` 已移除（M1-02） | 现行 |
+| [upstream-batch14-not-taken.md](plans/upstream-batch14-not-taken.md) | 上游第十四批「权衡后不取」记录：PR #1496 壁纸输入浮窗、PR #1359 字体笔画手写 CJK 的提交/文件/许可与重考前提，及无本地对应/在线/updater 未取 PR 简表 | 现行 |
+| [wallpaper-mode.md](wallpaper-mode.md) | 壁纸模式（仅 Windows）：helper、WorkerW 挂载、多屏目标与交互边界 | 现行 |
 | [technical.md](technical.md) | 技术栈、进程边界、播放数据流、构建命令 | 现行 |
 
 ## 三、代码内的文档

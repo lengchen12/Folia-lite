@@ -8,7 +8,7 @@
         "email": "houzhongling@users.noreply.github.com"
     },
     "private": true,
-    "version": "0.8.4-261219",
+    "version": "0.8.4-261220",
     "license": "AGPL-3.0",
     "type": "module",
     "main": "electron/main.cjs",
@@ -66,7 +66,7 @@
         "fflate": "^0.8.3",
         "file-type": "^21.3.4",
         "koffi": "^3.3.1",
-        "music-metadata": "^11.16.1",
+        "music-metadata": "13.3.0",
         "sherpa-onnx-node": "^2.0.3"
     },
     "devDependencies": {

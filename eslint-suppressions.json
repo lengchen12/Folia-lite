@@ -1,7 +1,7 @@
 {
   "build/afterPack.cjs": {
     "@stylistic/indent": {
-      "count": 73
+      "count": 51
     }
   },
   "dev/beat-this-wgsl/coexist-worker.ts": {
@@ -322,7 +322,7 @@
   },
   "electron/aiCredentialStore.cjs": {
     "@stylistic/indent": {
-      "count": 186
+      "count": 183
     },
     "@stylistic/quotes": {
       "count": 1
@@ -361,12 +361,12 @@
   },
   "electron/globalShortcuts.cjs": {
     "@stylistic/indent": {
-      "count": 81
+      "count": 79
     }
   },
   "electron/gpuPreference.cjs": {
     "@stylistic/indent": {
-      "count": 47
+      "count": 42
     }
   },
   "electron/hifi/hifiIpc.cjs": {
@@ -392,16 +392,6 @@
       "count": 8
     }
   },
-  "electron/linuxPasswordStore.cjs": {
-    "@stylistic/indent": {
-      "count": 20
-    }
-  },
-  "electron/linuxVulkan.cjs": {
-    "@stylistic/indent": {
-      "count": 25
-    }
-  },
   "electron/localCoverAssets.cjs": {
     "@stylistic/indent": {
       "count": 401
@@ -414,21 +404,18 @@
   },
   "electron/main.cjs": {
     "@stylistic/indent": {
-      "count": 5281
+      "count": 4428
     },
     "@stylistic/quotes": {
       "count": 1
     },
     "dedicatus/restricted-apis": {
-      "count": 4
-    },
-    "no-extra-boolean-cast": {
       "count": 1
     }
   },
   "electron/mainWindowClickThrough.cjs": {
     "@stylistic/indent": {
-      "count": 31
+      "count": 18
     }
   },
   "electron/networkRecorder.cjs": {
@@ -456,7 +443,7 @@
   },
   "electron/tempDirEnvironment.cjs": {
     "@stylistic/indent": {
-      "count": 18
+      "count": 17
     },
     "@stylistic/quotes": {
       "count": 1
@@ -480,30 +467,6 @@
   "electron/voiceInputPause.cjs": {
     "@stylistic/indent": {
       "count": 156
-    }
-  },
-  "electron/wallpaper/macDesktopClickGuard.cjs": {
-    "@stylistic/indent": {
-      "count": 94
-    },
-    "no-unused-vars": {
-      "count": 1
-    }
-  },
-  "electron/wallpaper/macWallpaperController.cjs": {
-    "@stylistic/indent": {
-      "count": 768
-    },
-    "no-unused-vars": {
-      "count": 31
-    }
-  },
-  "electron/wallpaper/macWallpaperHitPanels.cjs": {
-    "@stylistic/indent": {
-      "count": 174
-    },
-    "no-unused-vars": {
-      "count": 3
     }
   },
   "electron/wallpaper/wallpaperDisplay.cjs": {
@@ -534,11 +497,6 @@
       "count": 1
     }
   },
-  "electron/windowAlwaysOnTopSupport.cjs": {
-    "@stylistic/indent": {
-      "count": 18
-    }
-  },
   "electron/windowPlaybackHandoff.cjs": {
     "@stylistic/indent": {
       "count": 104
@@ -547,11 +505,6 @@
   "electron/windowSystemMenu.cjs": {
     "@stylistic/indent": {
       "count": 33
-    }
-  },
-  "packaging/macos/prepare-koffi.mjs": {
-    "@stylistic/indent": {
-      "count": 52
     }
   },
   "packaging/windows/build-wallpaper-helper.mjs": {
@@ -1132,10 +1085,10 @@
   },
   "src/components/command-palette/globalShortcuts/useGlobalShortcuts.ts": {
     "@typescript-eslint/no-unnecessary-condition": {
-      "count": 2
+      "count": 1
     },
     "@typescript-eslint/use-unknown-in-catch-callback-variable": {
-      "count": 2
+      "count": 1
     }
   },
   "src/components/command-palette/pinnedCommandPreferences.ts": {
@@ -1187,7 +1140,7 @@
   },
   "src/components/debug/MemoryMonitorWindow.tsx": {
     "dedicatus/ui-literal-text": {
-      "count": 8
+      "count": 6
     }
   },
   "src/components/hifi/hifiRouteTransport.ts": {
@@ -1204,17 +1157,6 @@
     },
     "@typescript-eslint/use-unknown-in-catch-callback-variable": {
       "count": 2
-    }
-  },
-  "src/components/hifi/useHifiMpris.ts": {
-    "@typescript-eslint/no-unnecessary-boolean-literal-compare": {
-      "count": 1
-    },
-    "@typescript-eslint/no-unnecessary-condition": {
-      "count": 5
-    },
-    "@typescript-eslint/use-unknown-in-catch-callback-variable": {
-      "count": 4
     }
   },
   "src/components/hifi/useHifiPlaybackBridge.ts": {
@@ -1365,11 +1307,6 @@
   "src/components/modal/settings/navigation/useSettingsLanding.ts": {
     "@typescript-eslint/no-unnecessary-condition": {
       "count": 1
-    }
-  },
-  "src/components/modal/settings/pages/hifi/HifiEngineGroup.tsx": {
-    "@stylistic/indent": {
-      "count": 2
     }
   },
   "src/components/modal/settings/pages/storage/visualConfigTransfer.ts": {
@@ -4558,7 +4495,7 @@
   },
   "src/hooks/useElectronWindowChrome.ts": {
     "@typescript-eslint/no-non-null-assertion": {
-      "count": 3
+      "count": 2
     },
     "@typescript-eslint/no-unnecessary-condition": {
       "count": 6
@@ -4588,11 +4525,6 @@
   },
   "src/hooks/useLyricWordSegmentation.ts": {
     "@eslint-community/eslint-comments/require-description": {
-      "count": 1
-    }
-  },
-  "src/hooks/useMacWallpaperHitRegions.ts": {
-    "@typescript-eslint/no-unnecessary-condition": {
       "count": 1
     }
   },
@@ -4640,10 +4572,7 @@
       "count": 1
     },
     "@typescript-eslint/no-unnecessary-condition": {
-      "count": 4
-    },
-    "@typescript-eslint/no-unnecessary-type-conversion": {
-      "count": 1
+      "count": 2
     },
     "@typescript-eslint/no-unused-vars": {
       "count": 1
@@ -4652,7 +4581,7 @@
       "count": 1
     },
     "dedicatus/restricted-apis": {
-      "count": 5
+      "count": 3
     }
   },
   "src/hooks/useVisualizerModeStepper.ts": {
@@ -6739,7 +6668,7 @@
   },
   "src/vite-env.d.ts": {
     "@stylistic/indent": {
-      "count": 865
+      "count": 862
     },
     "@typescript-eslint/consistent-type-imports": {
       "count": 36
@@ -6848,7 +6777,7 @@
   },
   "test/ui/helpers/appFixtures.ts": {
     "@stylistic/indent": {
-      "count": 261
+      "count": 257
     }
   },
   "test/ui/interactionSettingsSection.spec.ts": {
@@ -6881,7 +6810,7 @@
       "count": 2
     },
     "@typescript-eslint/no-floating-promises": {
-      "count": 30
+      "count": 29
     }
   },
   "test/unit/command-palette/filterViewSurface.test.ts": {
@@ -6924,31 +6853,8 @@
       "count": 6
     }
   },
-  "test/unit/electron/koffiBundle.test.ts": {
-    "@stylistic/indent": {
-      "count": 48
-    }
-  },
-  "test/unit/electron/linuxPasswordStore.test.ts": {
-    "@typescript-eslint/no-require-imports": {
-      "count": 1
-    }
-  },
-  "test/unit/electron/linuxVulkan.test.ts": {
-    "@typescript-eslint/no-require-imports": {
-      "count": 1
-    }
-  },
   "test/unit/electron/lyricApi.test.ts": {
     "@typescript-eslint/no-require-imports": {
-      "count": 1
-    }
-  },
-  "test/unit/electron/macWallpaperController.test.ts": {
-    "@stylistic/indent": {
-      "count": 304
-    },
-    "@typescript-eslint/no-unused-vars": {
       "count": 1
     }
   },
@@ -6985,11 +6891,6 @@
   "test/unit/electron/wallpaperEntryRequest.test.ts": {
     "@stylistic/indent": {
       "count": 58
-    }
-  },
-  "test/unit/electron/windowAlwaysOnTopSupport.test.ts": {
-    "@typescript-eslint/no-require-imports": {
-      "count": 1
     }
   },
   "test/unit/electron/windowPlaybackHandoff.test.ts": {
