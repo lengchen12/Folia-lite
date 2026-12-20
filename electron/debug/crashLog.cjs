@@ -33,22 +33,16 @@ const isWritableDir = (dir) => {
  * Where crash files go: `logs` beside the executable, falling back to `<userData>/logs`.
  *
  * The install directory is what a user can find without being told a platform-specific path, and
- * on Windows the per-user NSIS install is writable. It often is not anywhere else — a `.deb` lands
- * under root-owned `/opt`, an AppImage mount is read only — so the fallback is not an edge case.
- *
- * macOS never uses the install directory. `app.getPath('exe')` there is inside `Folia.app`, and
- * writing into a signed bundle invalidates its signature: the crash report would cost the user
- * their next launch. Its crashes go to userData.
+ * on Windows the per-user NSIS install is writable. It may still refuse a write (a shared or
+ * administrator-owned install), so the fallback is not an edge case.
  */
 const resolveCrashLogDir = (app) => {
-    if (process.platform !== 'darwin') {
-        try {
-            const beside = path.join(path.dirname(app.getPath('exe')), 'logs');
-            if (isWritableDir(beside)) {
-                return beside;
-            }
-        } catch { /* no exe path before ready on some platforms; fall through */ }
-    }
+    try {
+        const beside = path.join(path.dirname(app.getPath('exe')), 'logs');
+        if (isWritableDir(beside)) {
+            return beside;
+        }
+    } catch { /* no exe path before ready; fall through */ }
 
     const fallback = path.join(app.getPath('userData'), 'logs');
     return isWritableDir(fallback) ? fallback : null;
@@ -108,8 +102,8 @@ const STATUS_BREAKPOINT = -2147483645;
  * it as it is, so the report and the dialog say what does help. The empty URL is what tells it from
  * a page that crashed while running: that one has its address.
  */
-const isBlockedPageStart = ({ platform, reason, exitCode, url }) => (
-    platform === 'win32' && reason === 'crashed' && url === '' && (exitCode | 0) === STATUS_BREAKPOINT
+const isBlockedPageStart = ({ reason, exitCode, url }) => (
+    reason === 'crashed' && url === '' && (exitCode | 0) === STATUS_BREAKPOINT
 );
 
 /** The line a report of such a start carries: the file is read by whoever the user sends it to. */
@@ -310,8 +304,6 @@ const installCrashHandlers = ({
     // Runs right before the exit below: app.exit() skips before-quit and will-quit, so children
     // that would outlive the app (HiFi's mpv) are killed here.
     beforeExit = () => {},
-    // Which system this is, for the one failure only Windows has (isBlockedPageStart).
-    platform = process.platform,
 }) => {
     // A shutdown is not a crash: renderers legitimately go away while the app exits, and a modal
     // put up over a closing window is one nobody can act on. Tracked here rather than read off
@@ -347,7 +339,7 @@ const installCrashHandlers = ({
         let recovered = false;
         try { recovered = isRendererCrashRecovered(details, contents) === true; } catch { /* advisory only */ }
         // A start security software blocked: the report and the dialog say what helps (#1346).
-        const blockedStart = isBlockedPageStart({ platform, reason: details?.reason, exitCode: details?.exitCode, url });
+        const blockedStart = isBlockedPageStart({ reason: details?.reason, exitCode: details?.exitCode, url });
         crashLog.report('render-process-gone', [
             `Reason     ${details?.reason ?? 'unknown'}`,
             `Exit code  ${details?.exitCode ?? 'unknown'}`,

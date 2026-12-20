@@ -356,6 +356,15 @@ const createSpectrumHost = ({
     // Settings' storage tab clears this cache like the other four; nothing here is user data.
     ipcMain.handle('spectrum-cache-clear', firstParty('spectrum-cache-clear', () => getCache().clearAll()));
 
+    // 退出时把正在解码的 mpv 子进程停掉并删掉暂存文件：sidecar 是独立进程，主进程退出后
+    // 它还会跑完这一次解码，临时 PCM 目录也会留在 %TEMP% 里。
+    if (app && typeof app.on === 'function') {
+        app.on('will-quit', () => {
+            cancelCurrent();
+            discardAllStages();
+        });
+    }
+
     return {
         cancel: cancelCurrent,
         discardStages: discardAllStages,

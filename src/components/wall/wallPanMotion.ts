@@ -28,7 +28,7 @@ export const WALL_WHEEL_SMOOTHING = {
     /** deltaMode = 1（按行）时一行的像素数。 */
     lineHeightPx: 16,
     /**
-     * 像素模式下单轴增量不小于它才可能是滚轮的一格。Chromium 一格约 100px（Windows / macOS 非连续滚轮）、
+     * 像素模式下单轴增量不小于它才可能是滚轮的一格。Chromium 一格约 100px、
      * 约 53px（Linux）；触控板每个事件多是个位数到几十像素。
      */
     minNotchPx: 50,

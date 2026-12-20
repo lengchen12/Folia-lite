@@ -48,7 +48,7 @@ const LEGACY_FILES = [
 ];
 const LEGACY_RUNTIME = 'runtime';
 /** Where the old build (build/buildPythonRuntime.mjs, removed) put the interpreter inside it. */
-const LEGACY_RUNTIME_BIN = process.platform === 'win32' ? ['python.exe'] : ['bin', 'python3'];
+const LEGACY_RUNTIME_BIN = ['python.exe'];
 
 /** The legacy files and runtime directories present in `dirs`, as paths. */
 const legacyLeftovers = (dirs) => dirs.filter(Boolean).flatMap((dir) => {

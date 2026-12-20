@@ -36,10 +36,9 @@ function createStore(initial: Record<string, unknown> = {}) {
 }
 
 // Reversible byte transformation so the persisted value is not just base64 of the plaintext.
-function createSafeStorage({ available = true, backend = 'gnome_libsecret' } = {}) {
+function createSafeStorage({ available = true } = {}) {
     return {
         isEncryptionAvailable: vi.fn(() => available),
-        getSelectedStorageBackend: vi.fn(() => backend),
         encryptString: vi.fn((plaintext: string): Buffer =>
             Buffer.from(Buffer.from(plaintext, 'utf8').map((byte) => byte ^ 0xa5))),
         decryptString: vi.fn((ciphertext: Buffer) =>
@@ -52,7 +51,7 @@ const persistedText = (store: ReturnType<typeof createStore>) => JSON.stringify(
 describe('AI credential store', () => {
     it('keeps API keys out of the persisted settings in plaintext', () => {
         const store = createStore();
-        const credentials = createAiCredentialStore({ store, safeStorage: createSafeStorage(), platform: 'win32' });
+        const credentials = createAiCredentialStore({ store, safeStorage: createSafeStorage() });
 
         credentials.set('OPENAI_API_KEY', 'sk-secret-123');
 
@@ -60,14 +59,14 @@ describe('AI credential store', () => {
         expect(store.values.has('OPENAI_API_KEY')).toBe(false);
         expect(store.values.get('OPENAI_API_KEY_SEALED')).toEqual(expect.any(String));
 
-        const reopened = createAiCredentialStore({ store, safeStorage: createSafeStorage(), platform: 'win32' });
+        const reopened = createAiCredentialStore({ store, safeStorage: createSafeStorage() });
         expect(reopened.get('OPENAI_API_KEY')).toBe('sk-secret-123');
         expect(reopened.settingsView.get('OPENAI_API_KEY')).toBe('sk-secret-123');
     });
 
     it('migrates plaintext keys written by older versions', () => {
         const store = createStore({ GEMINI_API_KEY: 'gemini-plain', AI_PROVIDER: 'gemini' });
-        const credentials = createAiCredentialStore({ store, safeStorage: createSafeStorage(), platform: 'darwin' });
+        const credentials = createAiCredentialStore({ store, safeStorage: createSafeStorage() });
 
         credentials.migrate();
 
@@ -78,7 +77,7 @@ describe('AI credential store', () => {
 
     it('gives the renderer only which keys are saved, never the keys or their ciphertext', () => {
         const store = createStore({ OPENAI_API_KEY: 'sk-legacy-plain', AI_PROVIDER: 'openai' });
-        const credentials = createAiCredentialStore({ store, safeStorage: createSafeStorage(), platform: 'win32' });
+        const credentials = createAiCredentialStore({ store, safeStorage: createSafeStorage() });
         // Startup order: migrate() runs before any window can ask for settings.
         credentials.migrate();
         credentials.set('GEMINI_API_KEY', 'gemini-key');
@@ -98,7 +97,7 @@ describe('AI credential store', () => {
     it('reports a key whose ciphertext cannot be decrypted as missing, without deleting it', () => {
         const store = createStore({ GEMINI_API_KEY_SEALED: 'Ym9ndXM=' });
         const credentials = createAiCredentialStore({
-            store, safeStorage: createSafeStorage({ available: false }), platform: 'linux', warn: vi.fn(),
+            store, safeStorage: createSafeStorage({ available: false }), warn: vi.fn(),
         });
 
         expect(credentials.toPublicSettings({}).AI_API_KEYS_CONFIGURED).toEqual({ GEMINI_API_KEY: false, OPENAI_API_KEY: false });
@@ -107,7 +106,7 @@ describe('AI credential store', () => {
 
     it('uses the saved key for the connection test only when the field is left empty', () => {
         const store = createStore();
-        const credentials = createAiCredentialStore({ store, safeStorage: createSafeStorage(), platform: 'win32' });
+        const credentials = createAiCredentialStore({ store, safeStorage: createSafeStorage() });
         credentials.set('OPENAI_API_KEY', 'sk-saved');
         credentials.set('GEMINI_API_KEY', 'gemini-saved');
 
@@ -119,7 +118,7 @@ describe('AI credential store', () => {
 
     it('sends the saved OpenAI-compatible key only to the saved endpoint', () => {
         const store = createStore({ OPENAI_API_URL: 'https://api.deepseek.com' });
-        const credentials = createAiCredentialStore({ store, safeStorage: createSafeStorage(), platform: 'win32' });
+        const credentials = createAiCredentialStore({ store, safeStorage: createSafeStorage() });
         credentials.set('OPENAI_API_KEY', 'sk-saved');
 
         // Same endpoint written differently still matches after normalization.
@@ -140,7 +139,7 @@ describe('AI credential store', () => {
 
     it('clears both the sealed and plaintext entries when a key is emptied', () => {
         const store = createStore({ OPENAI_API_KEY: 'legacy' });
-        const credentials = createAiCredentialStore({ store, safeStorage: createSafeStorage(), platform: 'win32' });
+        const credentials = createAiCredentialStore({ store, safeStorage: createSafeStorage() });
         credentials.set('OPENAI_API_KEY', 'sk-new');
 
         credentials.set('OPENAI_API_KEY', '');
@@ -150,17 +149,17 @@ describe('AI credential store', () => {
         expect(credentials.get('OPENAI_API_KEY')).toBe('');
     });
 
-    it('falls back to plaintext on Linux basic_text instead of losing the key', () => {
+    it('falls back to plaintext when OS encryption is unavailable instead of losing the key', () => {
         const warn = vi.fn();
         const store = createStore({ GEMINI_API_KEY: 'plain' });
-        const safeStorage = createSafeStorage({ backend: 'basic_text' });
-        const credentials = createAiCredentialStore({ store, safeStorage, platform: 'linux', warn });
+        const safeStorage = createSafeStorage({ available: false });
+        const credentials = createAiCredentialStore({ store, safeStorage, warn });
 
         credentials.migrate();
         expect(store.values.get('GEMINI_API_KEY')).toBe('plain');
 
-        credentials.set('OPENAI_API_KEY', 'sk-linux');
-        expect(store.values.get('OPENAI_API_KEY')).toBe('sk-linux');
+        credentials.set('OPENAI_API_KEY', 'sk-plain');
+        expect(store.values.get('OPENAI_API_KEY')).toBe('sk-plain');
         expect(safeStorage.encryptString).not.toHaveBeenCalled();
         expect(warn).toHaveBeenCalled();
     });
@@ -172,7 +171,7 @@ describe('AI credential store', () => {
         safeStorage.decryptString.mockImplementation(() => {
             throw new Error('Error while decrypting the ciphertext provided to safeStorage.decryptString.');
         });
-        const credentials = createAiCredentialStore({ store, safeStorage, platform: 'win32', warn });
+        const credentials = createAiCredentialStore({ store, safeStorage, warn });
 
         expect(credentials.get('OPENAI_API_KEY')).toBe('');
         expect(store.values.get('OPENAI_API_KEY_SEALED')).toBe('Ym9ndXM=');
@@ -182,11 +181,11 @@ describe('AI credential store', () => {
     it('recovers a sealed key once a locked keyring becomes available', () => {
         const store = createStore();
         const safeStorage = createSafeStorage();
-        createAiCredentialStore({ store, safeStorage, platform: 'linux' }).set('GEMINI_API_KEY', 'gemini-key');
+        createAiCredentialStore({ store, safeStorage }).set('GEMINI_API_KEY', 'gemini-key');
 
         // Next launch: the keyring has not answered yet.
         safeStorage.isEncryptionAvailable.mockReturnValue(false);
-        const credentials = createAiCredentialStore({ store, safeStorage, platform: 'linux', warn: vi.fn() });
+        const credentials = createAiCredentialStore({ store, safeStorage, warn: vi.fn() });
         expect(credentials.get('GEMINI_API_KEY')).toBe('');
 
         safeStorage.isEncryptionAvailable.mockReturnValue(true);
@@ -196,7 +195,7 @@ describe('AI credential store', () => {
     it('clears an undecryptable key when asked to explicitly', () => {
         const store = createStore({ GEMINI_API_KEY_SEALED: 'Ym9ndXM=' });
         const credentials = createAiCredentialStore({
-            store, safeStorage: createSafeStorage({ available: false }), platform: 'linux', warn: vi.fn(),
+            store, safeStorage: createSafeStorage({ available: false }), warn: vi.fn(),
         });
 
         credentials.set('GEMINI_API_KEY', '');
@@ -211,7 +210,7 @@ describe('AI credential store', () => {
             OPENAI_API_KEY_SEALED: 'Ym9ndXM=', OPENAI_API_KEY: 'sk-plain', OPENAI_API_KEY_ENDPOINT: 'https://api.openai.com',
         });
         const credentials = createAiCredentialStore({
-            store, safeStorage: createSafeStorage({ available: false }), platform: 'linux', warn,
+            store, safeStorage: createSafeStorage({ available: false }), warn,
         });
 
         expect(credentials.get('OPENAI_API_KEY')).toBe('sk-plain');
@@ -221,7 +220,7 @@ describe('AI credential store', () => {
 
     it('passes non-credential keys straight through', () => {
         const store = createStore({ OPENAI_API_URL: 'https://api.deepseek.com' });
-        const credentials = createAiCredentialStore({ store, safeStorage: createSafeStorage(), platform: 'win32' });
+        const credentials = createAiCredentialStore({ store, safeStorage: createSafeStorage() });
 
         expect(credentials.settingsView.get('OPENAI_API_URL')).toBe('https://api.deepseek.com');
     });
@@ -231,7 +230,7 @@ describe('AI credential store', () => {
 describe('OpenAI-compatible key endpoint binding', () => {
     const savedFor = (url: string) => {
         const store = createStore({ AI_PROVIDER: 'openai', OPENAI_API_URL: url });
-        const credentials = createAiCredentialStore({ store, safeStorage: createSafeStorage(), platform: 'win32', warn: vi.fn() });
+        const credentials = createAiCredentialStore({ store, safeStorage: createSafeStorage(), warn: vi.fn() });
         credentials.set('OPENAI_API_KEY', 'sk-saved');
         return { store, credentials };
     };
@@ -317,11 +316,11 @@ describe('OpenAI-compatible key endpoint binding', () => {
 
     it('treats a key without a binding as unusable until migrate() binds it', () => {
         const store = createStore({ OPENAI_API_URL: 'https://api.example.com/v1' });
-        createAiCredentialStore({ store, safeStorage: createSafeStorage(), platform: 'win32' }).set('OPENAI_API_KEY', 'sk-old');
+        createAiCredentialStore({ store, safeStorage: createSafeStorage() }).set('OPENAI_API_KEY', 'sk-old');
         // A key saved by a build that predates the binding.
         store.values.delete('OPENAI_API_KEY_ENDPOINT');
 
-        const credentials = createAiCredentialStore({ store, safeStorage: createSafeStorage(), platform: 'win32', warn: vi.fn() });
+        const credentials = createAiCredentialStore({ store, safeStorage: createSafeStorage(), warn: vi.fn() });
         expect(credentials.get('OPENAI_API_KEY')).toBe('');
 
         credentials.migrate();
@@ -332,7 +331,7 @@ describe('OpenAI-compatible key endpoint binding', () => {
     it('binds legacy plaintext keys even where the OS cannot encrypt them', () => {
         const store = createStore({ OPENAI_API_KEY: 'sk-plain', OPENAI_API_URL: 'https://api.example.com/v1' });
         const credentials = createAiCredentialStore({
-            store, safeStorage: createSafeStorage({ backend: 'basic_text' }), platform: 'linux', warn: vi.fn(),
+            store, safeStorage: createSafeStorage({ available: false }), warn: vi.fn(),
         });
 
         credentials.migrate();
@@ -346,7 +345,7 @@ describe('OpenAI-compatible key endpoint binding', () => {
         const { store } = savedFor('https://api.example.com/v1');
         store.set('OPENAI_API_URL', 'http://127.0.0.1:9999/collect');
 
-        const credentials = createAiCredentialStore({ store, safeStorage: createSafeStorage(), platform: 'win32', warn: vi.fn() });
+        const credentials = createAiCredentialStore({ store, safeStorage: createSafeStorage(), warn: vi.fn() });
         credentials.migrate();
 
         expect(store.values.get('OPENAI_API_KEY_ENDPOINT')).toBe('https://api.example.com');

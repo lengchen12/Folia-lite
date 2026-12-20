@@ -2,10 +2,9 @@
 // The display the user chose for wallpaper mode (Settings → Desktop), stored in the main-process
 // store under `wallpaper_display` as null or { id, bounds: { x, y, width, height }, label }.
 //
-// null (or nothing stored) is the automatic rule each platform had before there was a choice:
-// Windows follows the app window (windowsWallpaperTarget.cjs), macOS and X11 use the primary
-// display. A choice whose display is not connected resolves to nothing, and the caller falls back
-// to that same rule.
+// null (or nothing stored) is the automatic rule from before there was a choice: Windows follows
+// the app window (windowsWallpaperTarget.cjs). A choice whose display is not connected resolves to
+// nothing, and the caller falls back to that same rule.
 //
 // No Electron in here: every function takes plain display records ({ id, bounds, label,
 // scaleFactor }, the shape of Electron's Display), so the rules are unit-testable headless.

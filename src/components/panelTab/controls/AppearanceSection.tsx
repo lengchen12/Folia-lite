@@ -56,7 +56,7 @@ interface AppearanceSectionProps {
     transparentPlayerBackground: boolean;
     onToggleTransparentPlayerBackground: (enable: boolean) => void;
     onClosePanel?: () => void;
-    /** 'inline'：三个选择器不弹层，选项直接铺在行下面（播放特效浮窗）。 */
+    /** 'inline'：三个选择器不弹层，选项直接铺在行下面（歌词可视化浮窗）。 */
     variant?: 'popover' | 'inline';
 }
 

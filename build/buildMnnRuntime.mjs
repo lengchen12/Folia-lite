@@ -11,10 +11,10 @@ import { fileURLToPath } from 'node:url';
 // the one shared library electron/analysis/mnn.cjs loads, for the platform and architecture being
 // packaged. Called from build/beforePack.cjs; runnable by hand for a dev build:
 //
-//   node build/buildMnnRuntime.mjs [platform] [arch]      (defaults: this machine)
+//   node build/buildMnnRuntime.mjs [arch]      (defaults: this machine)
 //
-// Output: build/mnn/<mac|win|linux>-<arch>/<libfolia_mnn.dylib | folia_mnn.dll | libfolia_mnn.so>,
-// shipped as resources/mnn by package.json's extraResources - the same layout build/ffmpeg uses.
+// Output: build/mnn/win-<arch>/folia_mnn.dll, shipped as resources/mnn by package.json's
+// extraResources - the same layout build/ffmpeg uses.
 //
 // MNN comes from source at one pinned commit, fetched with git (whose object ids are the integrity
 // check: the checkout is refused unless HEAD is exactly MNN_COMMIT), never a prebuilt binary. One patch
@@ -23,8 +23,7 @@ import { fileURLToPath } from 'node:url';
 // case for this app, would not open. CP_UTF8 instead, and the character count fixed while at it (MNN
 // passes the buffer's size in bytes where the call wants characters).
 //
-// Needs cmake >= 3.24 and a C++17 compiler: Xcode's clang on macOS (both architectures, from either
-// machine), MSVC on Windows, gcc on Linux. Only macOS cross-builds; elsewhere the target must be the host.
+// Needs cmake >= 3.24 and MSVC (a C++17 compiler) on Windows. The target must be the host.
 // A finished build is reused while MNN_COMMIT, the patch and native/folia-mnn's sources are unchanged.
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
@@ -34,11 +33,7 @@ const NATIVE = path.join(ROOT, 'native', 'folia-mnn');
 export const MNN_COMMIT = 'd407447ed56c4121a11ccbd266dc184ca1ead0c2';
 const MNN_REMOTE = 'https://github.com/alibaba/MNN.git';
 
-const OS_NAMES = Object.freeze({ darwin: 'mac', linux: 'linux', win32: 'win' });
-const LIBRARY_FILES = Object.freeze({ darwin: 'libfolia_mnn.dylib', linux: 'libfolia_mnn.so', win32: 'folia_mnn.dll' });
-const OSX_ARCHS = Object.freeze({ x64: 'x86_64', arm64: 'arm64' });
-/** Electron 43's own floor. */
-const MACOS_DEPLOYMENT_TARGET = '12.0';
+const LIBRARY_FILE = 'folia_mnn.dll';
 
 const PATCH = Object.freeze({
     file: path.join('source', 'core', 'FileLoader.cpp'),
@@ -84,7 +79,7 @@ const mnnSource = async () => {
 
 /** What a cached build must match: the commit, the patch, and every source file of ours. */
 const fingerprint = async () => {
-    const hash = createHash('sha256').update(MNN_COMMIT).update(JSON.stringify(PATCH)).update(MACOS_DEPLOYMENT_TARGET);
+    const hash = createHash('sha256').update(MNN_COMMIT).update(JSON.stringify(PATCH));
     for (const name of (await readdir(NATIVE)).sort()) hash.update(name).update(await readFile(path.join(NATIVE, name)));
     return hash.digest('hex');
 };
@@ -94,21 +89,18 @@ const fingerprint = async () => {
  * the directory extraResources copies.
  */
 export async function prepareBundledMnn({ platform = process.platform, arch = process.arch } = {}) {
-    const osName = OS_NAMES[platform];
-    const library = LIBRARY_FILES[platform];
-    if (!osName || !library) throw new Error(`No MNN runtime build for ${platform}`);
-    if (platform === 'darwin' ? !OSX_ARCHS[arch] : arch !== process.arch) {
+    if (platform !== 'win32') throw new Error(`No MNN runtime build for ${platform}`);
+    if (platform !== process.platform || arch !== process.arch) {
         throw new Error(`Cannot build the MNN runtime for ${platform}/${arch} on ${process.platform}/${process.arch}`);
     }
-    if (platform !== process.platform) throw new Error(`Cannot build the MNN runtime for ${platform} on ${process.platform}`);
 
-    const key = `${osName}-${arch}`;
+    const key = `win-${arch}`;
     const outDir = path.join(ROOT, 'build', 'mnn', key);
     const marker = path.join(outDir, 'BUILD-INFO.txt');
     const print = await fingerprint();
     const stamp = `MNN ${MNN_COMMIT}\nInputs SHA-256: ${print}\n`;
     try {
-        if ((await readFile(marker, 'utf8')) === stamp && existsSync(path.join(outDir, library))) return outDir;
+        if ((await readFile(marker, 'utf8')) === stamp && existsSync(path.join(outDir, LIBRARY_FILE))) return outDir;
     } catch {
         // Missing or stale: built below.
     }
@@ -116,10 +108,7 @@ export async function prepareBundledMnn({ platform = process.platform, arch = pr
     const source = await mnnSource();
     const buildDir = path.join(ROOT, 'build', '.mnn-build', key);
     const configure = ['-S', NATIVE, '-B', buildDir, `-DMNN_SOURCE_DIR=${source}`, '-DCMAKE_BUILD_TYPE=Release'];
-    if (platform === 'darwin') {
-        configure.push(`-DCMAKE_OSX_ARCHITECTURES=${OSX_ARCHS[arch]}`, `-DCMAKE_OSX_DEPLOYMENT_TARGET=${MACOS_DEPLOYMENT_TARGET}`);
-    }
-    if (platform === 'win32') configure.push('-A', arch === 'arm64' ? 'ARM64' : 'x64');
+    configure.push('-A', arch === 'arm64' ? 'ARM64' : 'x64');
     run('cmake', configure);
     // A job count, never a bare --parallel: with the Makefile generator that is `make -j` with no limit,
     // which starts every one of MNN's several hundred compiles at once - on a 16GB GitHub Linux runner
@@ -127,13 +116,13 @@ export async function prepareBundledMnn({ platform = process.platform, arch = pr
     run('cmake', ['--build', buildDir, '--config', 'Release', '--target', 'folia_mnn', '--parallel', String(availableParallelism())]);
 
     // Multi-config generators (Visual Studio) put it under Release/.
-    const built = [path.join(buildDir, library), path.join(buildDir, 'Release', library)].find(file => existsSync(file));
-    if (!built) throw new Error(`cmake finished but ${library} is not in ${buildDir}`);
+    const built = path.join(buildDir, 'Release', LIBRARY_FILE);
+    if (!existsSync(built)) throw new Error(`cmake finished but ${LIBRARY_FILE} is not in ${buildDir}`);
     await rm(outDir, { recursive: true, force: true });
     await mkdir(outDir, { recursive: true });
-    await copyFile(built, path.join(outDir, library));
+    await copyFile(built, path.join(outDir, LIBRARY_FILE));
     await writeFile(marker, stamp);
-    console.log(`[mnn] ${key}: ${path.join(outDir, library)}`);
+    console.log(`[mnn] ${key}: ${path.join(outDir, LIBRARY_FILE)}`);
     return outDir;
 }
 

@@ -280,6 +280,40 @@ describe('spectrum staging (the library has a File handle, not a path)', () => {
             .toEqual({ abandoned: false });
     });
 
+    it('stops the decoder and removes staged files on will-quit', async () => {
+        const dir = tempDir();
+        const ipcMain = fakeIpcMain();
+        const listeners = new Map<string, () => void>();
+        createSpectrumHost({
+            app: {
+                getPath: () => dir,
+                on: (event: string, handler: () => void) => { listeners.set(event, handler); },
+            },
+            ipcMain,
+            isTrustedSender: () => true,
+            resolveMpvPath: async () => null,
+            cacheDirectory: () => path.join(dir, 'cache'),
+            tempRoot: () => dir,
+            maxCacheBytes: 32 * 1024 * 1024,
+        });
+        const { sender } = fakeSender();
+        const begin = await ipcMain.call('spectrum-stage-begin', { sender }, {
+            songId: 'song-1',
+            fileSignature: 'sig-1',
+            durationMs: 240000,
+        });
+        await ipcMain.call('spectrum-stage-chunk', { sender }, { stageId: begin.stageId, chunk: new Uint8Array(8192) });
+        expect(fs.readdirSync(dir).filter(name => name.startsWith('folia-spectrum-'))).toHaveLength(1);
+
+        const onWillQuit = listeners.get('will-quit');
+        expect(onWillQuit).toBeTypeOf('function');
+        onWillQuit!();
+
+        expect(fs.readdirSync(dir).filter(name => name.startsWith('folia-spectrum-'))).toEqual([]);
+        expect(await ipcMain.call('spectrum-stage-end', { sender }, { stageId: begin.stageId }))
+            .toMatchObject({ status: 'failed', reason: 'no-stage' });
+    });
+
     it('keeps the stage channels first-party', async () => {
         const dir = tempDir();
         const ipcMain = fakeIpcMain();

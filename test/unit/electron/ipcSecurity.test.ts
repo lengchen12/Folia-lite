@@ -21,8 +21,8 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 // rejected input never reaches the action (shell.openExternal / the bridge handler).
 //
 // main.cjs itself still cannot be imported: requiring it boots the whole app (windows, tray,
-// embedded backends), which is how the other electron tests treat it too (linuxDesktopIntegration
-// et al.). The last block therefore asserts only the wiring, and says so.
+// embedded backends), which is how the other electron tests treat it too. The last block
+// therefore asserts only the wiring, and says so.
 
 const rootDir = path.resolve(__dirname, '../../../');
 const require = createRequire(import.meta.url);
@@ -218,7 +218,7 @@ describe('HiFi: the approved manual mpv path is out of save-settings\' reach', (
             webContentsFromId: () => null,
             getApprovedMpvPath: () => approved.get(),
             setApprovedMpvPath: (value: string | null) => approved.set(value),
-            platform: 'linux',
+            platform: 'win32',
             logInfo: () => {},
             logWarn: () => {},
         });

@@ -1,12 +1,26 @@
-import React, { useCallback, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { motionValue } from 'framer-motion';
 import FloatingPlayerControls from '../../src/components/FloatingPlayerControls';
 import { PlayerState } from '../../src/types';
 import { DEFAULT_PLAYER_CONTROL_SLOTS } from '../../src/types/playerControlSlots';
+import { useBottomDockStore } from '../../src/stores/useBottomDockStore';
 import type { ProbeDefinition } from './definition';
+import type { AudioQualityInfo } from '../../src/utils/audioQuality';
 // dev/probes/trackTitleNavigator.probe.tsx
 
-const QUEUE = ['Alpha Song', '至少还有你（Live）', 'Charlie Song', 'Delta Song'];
+const QUEUE = [
+    'Alpha Song',
+    '至少还有你（Live）· 一个专门用来验证长标题截断与右侧音质徽标不把箭头挤出去的歌名',
+    'Charlie Song',
+    'Delta Song',
+];
+/** 每首当前曲的音质：CD+ 显示徽标，unknown 在胶囊隐藏；切到下一首会一起换。 */
+const QUALITIES: (AudioQualityInfo | null)[] = [
+    { tier: 'lossy', spec: 'MP3 · 320kbps' },
+    { tier: 'cd-plus', spec: 'FLAC · 24bit · 96kHz · 4.6Mbps' },
+    { tier: 'unknown', spec: '' },
+    { tier: 'lossy-minus', spec: 'MP3 · 128kbps' },
+];
 /**
  * 备注（comment）字段：副标题只念它。故意让相邻两首有的有、有的没有，
  * 这样预告切换时既能看「备注跟着换」，也能看「没有备注就不占字」。
@@ -20,9 +34,30 @@ const SWITCH_LATENCY_MS = 260;
 
 const currentTime = motionValue(42);
 
-const TrackTitleNavigatorProbe: React.FC = () => {
-    const [index, setIndex] = useState(1);
+type ProbeProps = {
+    /** 没有切歌箭头时，展开态只画普通标题，同样要挂音质徽标。 */
+    plain?: boolean;
+    /** 强制紧凑档胶囊，验证紧凑档无箭头时的标题行。 */
+    compact?: boolean;
+    initialIndex?: number;
+    /** 模拟「接下来播放」预告，徽标应隐藏。 */
+    nextUp?: boolean;
+};
+
+const TrackTitleNavigatorProbe: React.FC<ProbeProps> = ({
+    plain = false,
+    compact = false,
+    initialIndex = 1,
+    nextUp = false,
+}) => {
+    const [index, setIndex] = useState(initialIndex);
     const timerRef = useRef<number | null>(null);
+    useEffect(() => {
+        setIndex(initialIndex);
+    }, [initialIndex]);
+    useEffect(() => {
+        useBottomDockStore.setState({ layout: compact ? 'compact' : 'desktop' });
+    }, [compact]);
 
     const scheduleSwitch = useCallback((delta: number) => {
         if (timerRef.current !== null) {
@@ -45,7 +80,10 @@ const TrackTitleNavigatorProbe: React.FC = () => {
                     artists: [{ name: 'Probe Artist' }],
                     album: { name: 'Probe Album' },
                 }}
+                currentQuality={QUALITIES[index] ?? null}
                 playerState={PlayerState.PLAYING}
+                nextUp={nextUp ? { title: 'Next Up Song', artist: 'Next Artist', coverUrl: null } : null}
+                isNextUp={nextUp}
                 currentTime={currentTime}
                 duration={200}
                 loopMode="all"
@@ -73,7 +111,7 @@ const TrackTitleNavigatorProbe: React.FC = () => {
                     canInvokeCommandById: () => true,
                 }}
                 onCommitBottomBarOffset={() => {}}
-                trackNavigation={{
+                trackNavigation={plain ? null : {
                     currentTrackKey: `probe:${index}`,
                     onPrev: () => scheduleSwitch(-1),
                     onNext: () => scheduleSwitch(1),

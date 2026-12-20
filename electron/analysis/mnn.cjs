@@ -10,7 +10,7 @@ const { readPackedManifest } = require('./packedWeights.cjs');
 //
 // This replaced two runtimes at once - onnxruntime-node for beat_this' CPU path, and a downloaded
 // Python with onnxruntime for htdemucs - and with them the second process a separation used to
-// spawn. One library, built with the app for each platform, nothing to download beside the weights.
+// spawn. One library, built with the app for Windows, nothing to download beside the weights.
 //
 // The one call that takes real time, `run`, goes through koffi's async path: the inference runs on a
 // thread of its own and this process's event loop stays free, which onnxruntime-node's "async" run
@@ -19,9 +19,8 @@ const { readPackedManifest } = require('./packedWeights.cjs');
 /** Matches folia_mnn_abi() in native/folia-mnn/folia_mnn.cpp. */
 const ABI = 2;
 
-/** The library's file name on this platform. */
-const LIBRARY_FILE = process.platform === 'win32' ? 'folia_mnn.dll'
-    : process.platform === 'darwin' ? 'libfolia_mnn.dylib' : 'libfolia_mnn.so';
+/** The library's file name on Windows. */
+const LIBRARY_FILE = 'folia_mnn.dll';
 
 /** Precision codes of folia_mnn_load. Both models ship and are checked in fp32: `high`. */
 const PRECISION = { normal: 0, high: 1, low: 2 };
@@ -30,14 +29,13 @@ const MAX_RANK = 8;
 
 /**
  * Where the library is: FOLIA_MNN_LIBRARY when set (dev and tests), else the packaged copy under
- * resources/mnn, else the developer's own build in build/mnn/<mac|win|linux>-<arch> (build/buildMnnRuntime.mjs).
+ * resources/mnn, else the developer's own build in build/mnn/win-<arch> (build/buildMnnRuntime.mjs).
  */
 const libraryPath = () => {
-    const osName = { darwin: 'mac', win32: 'win' }[process.platform] ?? process.platform;
     const candidates = [
         process.env.FOLIA_MNN_LIBRARY,
         process.resourcesPath && path.join(process.resourcesPath, 'mnn', LIBRARY_FILE),
-        path.join(__dirname, '..', '..', 'build', 'mnn', `${osName}-${process.arch}`, LIBRARY_FILE),
+        path.join(__dirname, '..', '..', 'build', 'mnn', `win-${process.arch}`, LIBRARY_FILE),
     ];
     return candidates.find(file => file && fs.statSync(file, { throwIfNoEntry: false })?.isFile()) ?? null;
 };

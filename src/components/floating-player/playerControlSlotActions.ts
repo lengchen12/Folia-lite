@@ -86,7 +86,7 @@ export const PLAYER_CONTROL_SLOT_OPTIONS: readonly { id: PlayerControlSlotAction
     { id: 'queue', icon: ListMusic, labelKey: 'options.playerControlSlotAction_queue' },
     // 2026-11-21：播放面板不再是「什么都有」的那一面，队列搬去悬浮面板后，它成了「歌曲信息」。
     { id: 'song-info', icon: Info, labelKey: 'options.playerControlSlotAction_songInfo' },
-    // 播放特效：场景、歌词样式、背景类型与声音链路，从歌曲信息面板里搬出来单开一只壳。
+    // 歌词可视化：场景、歌词样式、背景类型与声音链路，从歌曲信息面板里搬出来单开一只壳。
     { id: 'effects', icon: Sparkles, labelKey: 'options.playerControlSlotAction_effects' },
     { id: 'song-wall', icon: PanelsTopLeft, labelKey: 'options.playerControlSlotAction_songWall' },
     { id: 'sleep-timer', icon: Timer, labelKey: 'options.playerControlSlotAction_sleepTimer' },

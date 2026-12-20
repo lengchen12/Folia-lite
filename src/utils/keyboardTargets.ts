@@ -101,7 +101,7 @@ export const effectiveKeyCode = (event: KeyboardEvent): string => {
 };
 
 /**
- * 这一下是不是打开命令面板的 Ctrl+K（macOS 上是 Cmd+K）。
+ * 这一下是不是打开命令面板的 Ctrl+K。
  *
  * 命令面板自己的监听器与「接管了键盘、但要给命令面板放行」的界面（模组的首页页面）共用这一个判定，
  * 两边不会对同一次按键得出不同结论。软件注入的按键可能没有 event.code，所以同时认 event.key。

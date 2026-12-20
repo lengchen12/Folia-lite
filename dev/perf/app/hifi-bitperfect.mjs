@@ -340,7 +340,6 @@ const runParameterAudit = () => {
         addedInOff: off.filter(arg => !on.includes(arg)),
     });
     push('exclusive-win32', 'win32 上 exclusive=true → 独占真的生效', effectiveExclusive('win32', true) === true, { effective: effectiveExclusive('win32', true) });
-    push('exclusive-linux-off', 'linux 上独占总是关（ALSA hw: 直连，PipeWire/PulseAudio 是混音器）——与产线一致', effectiveExclusive('linux', true) === false, { effective: effectiveExclusive('linux', true) });
 
     // 降级档信息（不是失败项）：outputTier=exclusive-cd 会主动加 --audio-samplerate/--audio-format，那一档明确不是 bit-perfect。
     const cdTier = auditArgv({ streamSilence: true, outputTier: 'exclusive-cd' });

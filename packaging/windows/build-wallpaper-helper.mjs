@@ -6,7 +6,7 @@
 // it as resources/folia-wallpaper-helper.exe. Shared by local `npm run build:electron*` and the CI
 // release workflow, and its output doubles as the dev-path override for
 // FOLIA_WALLPAPER_HELPER_PATH (see resolveWallpaperHelperPath in electron/main.cjs). No-op on
-// non-Windows hosts (the macOS build must not depend on a Rust Windows toolchain).
+// non-Windows hosts (the build must not depend on a Rust Windows toolchain).
 import { execFileSync } from 'node:child_process';
 import { copyFileSync, existsSync, mkdirSync } from 'node:fs';
 import path from 'node:path';

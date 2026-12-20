@@ -15,7 +15,7 @@ import type { GlassPresetName } from '../glass/glassMaterial';
 // 硬塞进来只会变成「基类里全是特例」。动画由调用方传 frameMotion / panelMotion，
 // 焦点与键盘都由面板自己接（panelProps）。
 //
-// 为什么不是 FloatingPanelFrame：那个是「临时居中浮层」（队列/特效/历史），只有一两百像素高、
+// 为什么不是 FloatingPanelFrame：那个是「临时居中浮层」（队列/歌词可视化/历史），只有一两百像素高、
 // 可以被下一块顶掉；大窗是用户要在里面干活的，不该参与「最多开一个」。
 
 export type WindowSurfacePreset = Extract<GlassPresetName, 'settings-window' | 'work-window'>;

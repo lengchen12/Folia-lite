@@ -11,7 +11,7 @@ describe('main window click-through unlock', () => {
         expect(isCursorInsideUnlockHotspot({ ...options, cursor: { x: 340, y: 70 } })).toBe(true);
         expect(isCursorInsideUnlockHotspot({ ...options, cursor: { x: 1200, y: 70 } })).toBe(false);
         expect(isCursorInsideUnlockHotspot({ ...options, scale: 1.5, viewportOrigin: 370, viewportWidth: 600, cursor: { x: 730, y: 80 } })).toBe(true);
-        const requests = createUnlockHoverRequests({ platform: 'darwin', pollCursor: () => true, setHover: vi.fn() });
+        const requests = createUnlockHoverRequests({ setHover: vi.fn() });
         expect(requests.getSide()).toBe('right');
         requests.handle(false, 930, undefined, options.bounds, 1, 'left');
         expect(requests.getSide()).toBe('left');
@@ -32,26 +32,16 @@ describe('main window click-through unlock', () => {
         expect(isCursorInsideUnlockHotspot({ ...options, viewportOrigin: 370, cursor: { x: 1080, y: 70 } })).toBe(true);
     });
 
-    it('does not let a delayed renderer mouseleave override the macOS cursor', () => {
-        const pollCursor = vi.fn(() => true);
-        const setHover = vi.fn();
-        const requests = createUnlockHoverRequests({ platform: 'darwin', pollCursor, setHover });
-        expect(requests.handle(false, 930)).toBe(true);
-        expect(requests.handle(false, NaN)).toBe(true);
-        expect(requests.getViewportWidth()).toBe(930);
-        requests.handle(false, 930, { screenX: 850, clientX: 480 }, { x: 100, width: 1200 });
-        expect(requests.getViewportOrigin({ x: 100 })).toBe(370);
-        expect(requests.getViewportOrigin({ x: 200 })).toBe(470);
-        expect(setHover).not.toHaveBeenCalled();
-        expect(pollCursor).toHaveBeenCalledTimes(3);
-    });
-
-    it('keeps renderer hover control on other platforms', () => {
+    it('forwards renderer hover state and ignores unknown sides', () => {
         const setHover = vi.fn(() => false);
-        const pollCursor = vi.fn();
-        const requests = createUnlockHoverRequests({ platform: 'linux', pollCursor, setHover });
-        requests.handle(false, 930);
+        const requests = createUnlockHoverRequests({ setHover });
+        expect(requests.handle(false, 930)).toBe(false);
         expect(setHover).toHaveBeenCalledWith(false);
-        expect(pollCursor).not.toHaveBeenCalled();
+        setHover.mockReturnValue(true);
+        expect(requests.handle(true, 930, undefined, undefined, 1, 'left')).toBe(true);
+        expect(requests.getSide()).toBe('left');
+        requests.handle(true, 930, undefined, undefined, 1, 'bogus');
+        expect(requests.getSide()).toBe('left');
+        expect(setHover).toHaveBeenLastCalledWith(true);
     });
 });

@@ -9,8 +9,7 @@ const path = require('path');
 const { spawn } = require('child_process');
 const Store = require('electron-store').default || require('electron-store');
 const crypto = require('crypto');
-const { isCursorInsideUnlockHotspot, createUnlockHoverRequests, resolveUnlockHotspot } = require('./mainWindowClickThrough.cjs');
-const { shouldHideToTrayOnClose, shouldRebuildBeforeMacWallpaper, shouldRebuildAfterMacWallpaper } = require('./nativeTrafficLights.cjs');
+const { isCursorInsideUnlockHotspot, createUnlockHoverRequests } = require('./mainWindowClickThrough.cjs');
 const { createWindowPlaybackHandoffStore } = require('./windowPlaybackHandoff.cjs');
 const { applyTileMemoryBudget } = require('./tileMemoryBudget.cjs');
 const { BACKGROUND_THROTTLING_SETTING_KEY, createBackgroundThrottling } = require('./backgroundThrottling.cjs');
@@ -47,15 +46,6 @@ const { requestWallpaperEntryConfirmation } = require('./wallpaper/wallpaperEntr
 const windowsWallpaperModule = require('./wallpaper/windowsWallpaperController.cjs');
 const { createWindowsWallpaperTargetResolver } = require('./wallpaper/windowsWallpaperTarget.cjs');
 const { createWindowsWallpaperMouseInjector } = require('./wallpaper/windowsWallpaperMouse.cjs');
-const macWallpaperModule = require('./wallpaper/macWallpaperController.cjs');
-const {
-  MAX_HIT_PANELS,
-  coversWholeWallpaper,
-  createMacWallpaperHitPanels,
-  readStageManagerDesktop,
-  toScreenHitRects,
-} = require('./wallpaper/macWallpaperHitPanels.cjs');
-const { createMacDesktopClickGuard, isAccessibilityTrusted } = require('./wallpaper/macDesktopClickGuard.cjs');
 const {
   WALLPAPER_DISPLAY_SETTING_KEY,
   normalizeWallpaperDisplayChoice,
@@ -68,7 +58,6 @@ const { createExternalUrlOpener } = require('./externalUrlPolicy.cjs');
 const { createSenderGuardedHandler } = require('./ipcAccessGuard.cjs');
 const { createVoiceInputPauseMonitor } = require('./voiceInputPause.cjs');
 const { createWindowSystemMenuGuard } = require('./windowSystemMenu.cjs');
-const { createMacDockMenu } = require('./macDockMenu.cjs');
 const { createDisplaySleepBlocker } = require('./displaySleepBlocker.cjs');
 const { createVideoExportFileWriter } = require('./videoExportFileWriter.cjs');
 const { finalizeVideoExportFile } = require('./videoExportMp4.cjs');
@@ -98,19 +87,16 @@ const { createSceneScreenHost } = require('./scenes/screenCapture.cjs');
 const { createDebugHost, runtimeLine } = require('./debug/debugHost.cjs');
 const { createCrashLog, installCrashHandlers, resolveCrashLogDir } = require('./debug/crashLog.cjs');
 const { measureLeftovers, removeDownloadedLeftovers } = require('./analysis/modelPaths.cjs');
-const { resolveLinuxPasswordStore } = require('./linuxPasswordStore.cjs');
-const { resolveLinuxVulkanChoice, logLinuxVulkanChoice } = require('./linuxVulkan.cjs');
-const { isWindowAlwaysOnTopSupported } = require('./windowAlwaysOnTopSupport.cjs');
-const { createGlobalShortcutController, usesGlobalShortcutsPortal } = require('./globalShortcuts.cjs');
+const { createGlobalShortcutController } = require('./globalShortcuts.cjs');
 const { createMpvRuntime } = require('./hifi/mpvRuntime.cjs');
 const { createSourceBridge } = require('./hifi/sourceBridge.cjs');
 const { createStagedSources } = require('./hifi/stagedSources.cjs');
 const { createMpvSession } = require('./hifi/mpvSession.cjs');
 const { createMpvPidStore } = require('./hifi/mpvOrphan.cjs');
 const { registerHifiIpc } = require('./hifi/hifiIpc.cjs');
-const { createPipewireProbe, collectOwnPids } = require('./hifi/pipewireProbe.cjs');
 const { createApprovedMpvPathStore, isReservedHifiSettingKey } = require('./hifi/approvedMpvPath.cjs');
-const { registerMprisIpc } = require('./hifi/mpris/mprisIpc.cjs');
+const { NATIVE_SMTC_SETTING_KEY, applyNativeSmtcSetting, probeWinrt } = require('./systemMediaControls/nativeSmtcSetting.cjs');
+const { registerSmtcIpc } = require('./systemMediaControls/smtcIpc.cjs');
 const { sanitizeDualTheme: sanitizeGeneratedDualTheme } = require('../shared/themeSanitizer.cjs');
 const {
   aiProviderLabel,
@@ -156,15 +142,6 @@ const {
   buildRomanizeSystemPrompt,
 } = require('../shared/lyricsTextPrompt.cjs');
 const { AI_PROMPT_LANGUAGE_TOKEN, overriddenPrompt, promptOverridesOf } = require('../shared/aiPromptOverrides.cjs');
-const useLinuxGraphicsDebugMode = process.env.ELECTRON_LINUX_PACKAGED_GRAPHICS === 'true';
-const isAppImageRuntime =
-  process.platform === 'linux' &&
-  (Boolean(process.env.APPIMAGE) || Boolean(process.env.APPDIR) || useLinuxGraphicsDebugMode);
-const linuxGraphicsMode =
-  process.platform !== 'linux'
-    ? 'system'
-    : (process.env.FOLIA_LINUX_GRAPHICS_MODE || (isAppImageRuntime ? 'swiftshader' : 'system'));
-
 // Every custom scheme must be registered in this one call: each
 // registerSchemesAsPrivileged call overwrites the fetch/secure/cors scheme
 // command-line switches, so a second call silently strips those privileges
@@ -181,56 +158,6 @@ protocol.registerSchemesAsPrivileged([
     },
   },
 ]);
-
-// Logged once the debug host captures the console, so the decision also reaches the in-app log.
-const linuxVulkan = resolveLinuxVulkanChoice({
-  ozonePlatform: app.commandLine.getSwitchValue('ozone-platform'),
-  graphicsMode: linuxGraphicsMode,
-});
-
-// Fix for Arch Linux / Wayland & Vulkan compatibility issues
-if (process.platform === 'linux') {
-  // Must run before the ready event: Chromium reads the password backend once while initialising
-  // OSCrypt, and the default detection leaves unrecognised desktops without any real encryption.
-  const linuxPasswordStore = resolveLinuxPasswordStore();
-  if (linuxPasswordStore) {
-    app.commandLine.appendSwitch('password-store', linuxPasswordStore);
-  }
-
-  if (linuxVulkan.enabled) {
-    appendChromiumFeature('Vulkan');
-  } else {
-    app.commandLine.appendSwitch('disable-vulkan');
-    appendChromiumFeature('Vulkan', 'disable-features');
-  }
-  app.commandLine.appendSwitch('ozone-platform-hint', 'auto');
-  app.commandLine.appendSwitch('log-level', '3');
-
-  // 调试用：只在这个环境变量存在时才开远程调试端口，正常启动一点没变。
-  if (process.env.FOLIA_DEBUG_PORT) {
-    app.commandLine.appendSwitch('remote-debugging-port', process.env.FOLIA_DEBUG_PORT);
-  }
-
-  // Native Wayland cannot grab keys, so the global playback shortcuts go through the desktop's
-  // GlobalShortcuts portal; the listener binds them in their desktop's settings (globalShortcuts.cjs).
-  if (usesGlobalShortcutsPortal({ ozonePlatform: app.commandLine.getSwitchValue('ozone-platform') })) {
-    appendChromiumFeature('GlobalShortcutsPortal');
-  }
-
-  if (linuxGraphicsMode === 'software') {
-    // Hard fallback: safest, but usually slower.
-    app.disableHardwareAcceleration();
-  } else if (linuxGraphicsMode === 'swiftshader') {
-    // AppImage is the only runtime showing broken blur/opacity plus GPU crashes.
-    // Prefer software GL here so Chromium keeps its compositor pipeline
-    // without relying on the host Vulkan / GPU stack.
-    app.commandLine.appendSwitch('use-gl', 'angle');
-    app.commandLine.appendSwitch('use-angle', 'swiftshader');
-    app.commandLine.appendSwitch('enable-unsafe-swiftshader');
-  } else {
-    appendChromiumFeature('WaylandWindowDecorations');
-  }
-}
 
 // Chromium starts the video capture service to enumerate video inputs whenever the renderer calls
 // enumerateDevices() -- which the playback settings panel must do to list audio outputs -- and does
@@ -254,16 +181,7 @@ function appendChromiumFeature(featureName, switchName = 'enable-features') {
   );
 }
 
-if (process.platform === 'win32' || process.platform === 'darwin') {
-  appendChromiumFeature('ReleaseVideoSourceProviderIfNotInUse');
-}
-
-// macOS: GPU 加速优化，解决 Intel Mac + AMD 独显在 Retina 屏幕下的渲染卡顿
-if (process.platform === 'darwin' && process.arch === 'x64') {
-  app.commandLine.appendSwitch('ignore-gpu-blocklist');
-  app.commandLine.appendSwitch('use-angle', 'gl');
-  app.commandLine.appendSwitch('enable-gpu-rasterization');
-}
+appendChromiumFeature('ReleaseVideoSourceProviderIfNotInUse');
 
 // 绿色版：把 userData / sessionData / logs / crashDumps 改到 exe 旁边的 data/。
 // 必须早于下面那行 `new Store()`：electron-store 正是按 app.getPath('userData') 解析配置目录的。
@@ -334,6 +252,8 @@ if (!dataVersionCheck.ok) {
 }
 // Before ready: the GPU process reads its switches when it starts.
 const gpuPreferenceApplied = applyGpuPreference({ app, store });
+// Windows, opt-in (#1506): before ready, so Chromium's media-key handling is decided before it starts.
+const nativeSmtcStatus = applyNativeSmtcSetting({ store, appendFeature: appendChromiumFeature, probe: probeWinrt });
 const readActiveGpu = createActiveGpuReader(app);
 // HiFi: an mpv child plays local and Navidrome songs bit-perfectly. Main only spawns it, relays the
 // main window's commands and pushes state back, with error codes and no text of its own. The
@@ -374,19 +294,11 @@ const hifiSession = createMpvSession({
 // clear it through hifi:configure, never name a program for main to run. It lives in a file of its
 // own under userData/hifi-runtime/, out of the shared store that save-settings writes.
 const hifiApprovedMpvPath = createApprovedMpvPathStore({ getUserDataPath: getHifiUserDataPath });
-// Linux: what PipeWire reports (pw-dump) about mpv's stream on its way to the device. Only what
-// PipeWire says; whether the DAC really gets that rate is for a person to confirm on the hardware.
-// Folia's own processes (main plus every Electron child) mark its own streams, such as the web
-// engine's.
-const hifiOutputProbe = createPipewireProbe({
-  getOwnPids: () => collectOwnPids(process.pid, app.getAppMetrics()),
-});
 hifiIpc = registerHifiIpc({
   ipcMain,
   isTrustedSender: event => isTrustedMainWindowContents(event.sender),
   session: hifiSession,
   runtime: hifiRuntime,
-  outputProbe: hifiOutputProbe,
   dialog,
   getMainWindow: () => mainWindow,
   webContentsFromId: id => electronWebContents.fromId(id),
@@ -394,20 +306,26 @@ hifiIpc = registerHifiIpc({
   getApprovedMpvPath: () => hifiApprovedMpvPath.get(),
   setApprovedMpvPath: value => hifiApprovedMpvPath.set(value),
 });
-// Linux: while HiFi plays, main registers MPRIS on the session bus itself. A silent keep-alive in
-// the page would be a Chromium stream on the same PipeWire device, and PipeWire switches the
-// device's sample rate only while nothing else plays on it (#835). Windows and macOS keep the
-// keep-alive: their shared outputs never switch rates.
-const hifiMpris = process.platform === 'linux'
-  ? registerMprisIpc({
-    ipcMain,
-    isTrustedSender: event => isTrustedMainWindowContents(event.sender),
-    getMainWindow: () => mainWindow,
-    getArtworkDirectory: () => path.join(app.getPath('userData'), 'mpris-artwork'),
-  })
-  : null;
+// Windows, opt-in (#1506): main registers the system media controls itself when nativeSmtcStatus.active.
+const nativeSmtc = registerSmtcIpc({
+  ipcMain,
+  isTrustedSender: event => isTrustedMainWindowContents(event.sender),
+  getMainWindow: () => mainWindow,
+  status: nativeSmtcStatus,
+});
+if (nativeSmtcStatus.active) console.info('[SMTC] Folia registers the system media controls itself; Chromium\'s are off for this run');
+// The shadow spectrum decoder (createSpectrumHost below). Declared here so process.on('exit')
+// can stop it even on paths that skip before-quit / will-quit (app.exit, crash exit).
+let spectrumHost = null;
+const stopSpectrumHost = () => {
+  spectrumHost?.cancel?.();
+  spectrumHost?.discardStages?.();
+};
 // Last resort for every way out, app.exit() included: an mpv left behind would keep playing.
-process.on('exit', () => hifiSession.killSync());
+process.on('exit', () => {
+  hifiSession.killSync();
+  stopSpectrumHost();
+});
 // AI API keys are sealed with safeStorage instead of sitting in config.json as plaintext, and never
 // leave the main process: the renderer only sees AI_API_KEYS_CONFIGURED (#586).
 // AI API keys are sealed with safeStorage instead of sitting in config.json as plaintext, and never
@@ -449,7 +367,7 @@ const aiUsageMeter = {
   },
 };
 
-// --- Desktop wallpaper mode (Windows helper / macOS koffi sink) ---
+// --- Desktop wallpaper mode (Windows helper) ---
 // Settings keys follow the existing electron-store key/value chain.
 const WALLPAPER_MODE_SETTING_KEY = 'wallpaper_mode';
 // Renderer-recorded: the one-time "entering wallpaper mode" warning has been accepted. The tray
@@ -458,25 +376,14 @@ const WALLPAPER_ENTRY_CONFIRMED_SETTING_KEY = 'wallpaper_entry_confirmed';
 // Windows-only helper switches; both default to on (missing = enabled).
 const WALLPAPER_FORWARD_MOUSE_SETTING_KEY = 'wallpaper_forward_mouse';
 const WALLPAPER_ZGUARD_SETTING_KEY = 'wallpaper_zguard';
-// macOS-only: auto-hide the Dock while a wallpaper session is active. Hiding only ever applies to a
-// bottom-edge Dock (side Docks stay untouched); the on/off switch is the override — turning it off
-// disables even a bottom Dock. Exiting wallpaper mode or quitting restores the user's original Dock
-// state either way.
-const WALLPAPER_MAC_AUTOHIDE_DOCK_SETTING_KEY = 'wallpaper_mac_autohide_dock';
-// Set once Folia has asked macOS for the Accessibility grant (issue #698), so a user who declined
-// is not asked again on every launch.
-const WALLPAPER_MAC_ACCESSIBILITY_ASKED_KEY = 'wallpaper_mac_accessibility_asked';
-
 // The one switch every wallpaper path reads; the store is its source of truth.
 function isWallpaperModeEnabled() {
   return store.get(WALLPAPER_MODE_SETTING_KEY) === true;
 }
 
-// Wallpaper mode ships only where the window can be sunk into a desktop layer: the Windows helper
-// or the macOS level sink. Linux never had a working sink, so every tray and settings surface gates
-// on this.
+// Wallpaper mode ships only on Windows (the helper parents the window into the WorkerW layer).
 function isWallpaperModeSupportedPlatform() {
-  return process.platform === 'win32' || process.platform === 'darwin';
+  return process.platform === 'win32';
 }
 
 // --- Windows wallpaper mode (WorkerW parenting via folia-wallpaper-helper.exe) ---
@@ -487,7 +394,7 @@ function isWallpaperModeSupportedPlatform() {
 // is refused here as well — after SetParent the clicks never reach the window anyway, so an
 // ignore-mouse state would only leave the UI answering clicks that cannot happen.
 function isWindowsWallpaperMode() {
-  return process.platform === 'win32' && isWallpaperModeEnabled();
+  return isWallpaperModeEnabled();
 }
 
 // Desktop architecture the wallpaper helper last attached to, as reported by its `attached`
@@ -511,7 +418,7 @@ function isWindowsWallpaperTransparentSupported() {
 // while the new page is still restoring: the playback handoff carries the session on regardless.
 function reconcileWindowsWallpaperWindowTransparency() {
   const needsRebuild = () => {
-    if (process.platform !== 'win32' || !isWindowsWallpaperMode() || !mainWindow || mainWindow.isDestroyed()) {
+    if (!isWindowsWallpaperMode() || !mainWindow || mainWindow.isDestroyed()) {
       return false;
     }
     const desiredTransparent = isTransparentPlayerBackgroundEnabled() && isWindowsWallpaperTransparentSupported();
@@ -536,9 +443,6 @@ function resolveWallpaperHelperPath() {
   return fs.existsSync(candidate) ? candidate : null;
 }
 function refreshWindowsDesktopWallpaper() {
-  if (process.platform !== 'win32') {
-    return;
-  }
   const helperPath = resolveWallpaperHelperPath();
   if (!helperPath) {
     return;
@@ -639,7 +543,7 @@ const windowsWallpaper = windowsWallpaperModule.createWindowsWallpaperController
 // Renderer crash / WorkerW teardown broke the wallpaper session: attach the helper to a live
 // window, or rebuild one first when the Folia window was destroyed together with the WorkerW.
 function rebuildWindowsWallpaperSession() {
-  if (process.platform !== 'win32' || !isWindowsWallpaperMode()) {
+  if (!isWindowsWallpaperMode()) {
     return;
   }
   windowsWallpaper.killHelper();
@@ -651,41 +555,117 @@ function rebuildWindowsWallpaperSession() {
 
 // Runtime change (save-settings IPC): relaunch the whole process so the new mode takes effect.
 // The store value is already written by the save-settings handler before this runs.
+const WALLPAPER_HELPER_DETACH_TIMEOUT_MS = 500;
+let wallpaperExitInFlight = null;
+
+function cancelScheduledWallpaperModeRelaunch() {
+  wallpaperModeRelaunchGeneration += 1;
+  if (wallpaperModeRelaunchTimer) {
+    clearTimeout(wallpaperModeRelaunchTimer);
+    wallpaperModeRelaunchTimer = null;
+  }
+}
+
+function detachWindowsWallpaperHelper() {
+  return new Promise((resolve) => {
+    let settled = false;
+    const done = () => {
+      if (!settled) {
+        settled = true;
+        resolve();
+      }
+    };
+    const safety = setTimeout(done, WALLPAPER_HELPER_DETACH_TIMEOUT_MS);
+    if (typeof safety?.unref === 'function') {
+      safety.unref();
+    }
+    let hadHelper = false;
+    try {
+      hadHelper = windowsWallpaper.detach({
+        onDetached: () => {
+          clearTimeout(safety);
+          done();
+        },
+      });
+    } catch (error) {
+      console.warn('[Wallpaper] helper detach failed:', error && error.message);
+    }
+    if (!hadHelper) {
+      clearTimeout(safety);
+      done();
+    }
+  });
+}
+
+// Single exit path for wallpaper mode: used by the tray exit item, the tray checkbox and the
+// save-settings route. Clears the setting first so every gate reads "off" at once, cancels a
+// pending relaunch, lets the helper go and rebuilds an ordinary window even when the main window
+// was already destroyed (for example torn down together with its WorkerW). Repeated calls share
+// one in-flight exit; the exit never asks for confirmation.
+async function exitWallpaperMode() {
+  if (wallpaperExitInFlight) {
+    return wallpaperExitInFlight;
+  }
+  wallpaperExitInFlight = (async () => {
+    cancelScheduledWallpaperModeRelaunch();
+    wallpaperDisplayApplyGeneration += 1;
+    store.set(WALLPAPER_MODE_SETTING_KEY, false);
+    if (mainWindow && !mainWindow.isDestroyed()) {
+      try {
+        mainWindow.webContents.send('wallpaper-mode-changed', getPublicSettings());
+      } catch (error) {
+        console.warn('[Wallpaper] announcing exit failed:', error && error.message);
+      }
+    }
+    refreshTrayMenu();
+    let handoff = null;
+    try {
+      handoff = await requestWindowPlaybackHandoff();
+    } catch (error) {
+      console.warn('[Wallpaper] playback handoff before exit failed:', error && error.message);
+    }
+    try {
+      await detachWindowsWallpaperHelper();
+      windowsWallpaperTarget.clear();
+    } catch (error) {
+      console.warn('[Wallpaper] detaching helper on exit failed:', error && error.message);
+    }
+    if (isAppQuitting) {
+      refreshTrayMenu();
+      return false;
+    }
+    try {
+      recreateMainWindowWithTransparencyMode(isTransparentPlayerBackgroundEnabled(), handoff);
+    } catch (error) {
+      console.warn('[Wallpaper] rebuilding a normal window on exit failed:', error && error.message);
+      try {
+        windowsWallpaperTarget.clear();
+        const retryHandoff = await requestWindowPlaybackHandoff();
+        recreateMainWindowWithTransparencyMode(isTransparentPlayerBackgroundEnabled(), retryHandoff);
+      } catch (fallbackError) {
+        console.warn('[Wallpaper] normal-window fallback after exit failed:', fallbackError && fallbackError.message);
+      }
+    }
+    refreshTrayMenu();
+    return true;
+  })().finally(() => {
+    wallpaperExitInFlight = null;
+  });
+  return wallpaperExitInFlight;
+}
+
+// Runtime change (save-settings IPC): rebuild the window with the next mode's options. Entering
+// recreates the window (thickFrame:false for wallpaper mode); leaving goes through the single
+// exitWallpaperMode path.
 async function relaunchForWallpaperModeChange(nextEnabled, expectedGeneration = null) {
-  // macOS: in-place toggle — the live window is sunk/raised with no relaunch and no window
-  // rebuild, so the renderer (and its audio / visualizer state) survives untouched.
-  if (process.platform === 'darwin') {
+  if (isAppQuitting) {
+    return;
+  }
+  if (!nextEnabled) {
     if (expectedGeneration !== null && expectedGeneration !== wallpaperModeRelaunchGeneration) {
       return;
     }
-    if (nextEnabled) {
-      // A window whose level was ever touched through Electron's setAlwaysOnTop cannot
-      // present simple full screen correctly anymore (measured: content 33pt low, empty
-      // menu-bar strip above the wallpaper — sticky for the life of the window). Rebuild
-      // it so the entry runs on a fresh window, like the always-correct startup path.
-      // 带系统红绿灯的窗口同样重建：壁纸模式要完全无边框的窗口，这时设置已写入，重建出来的就没有红绿灯。
-      // 进不去（桥不可用、没有输入监控权限）或还在原生全屏时不重建，见 nativeTrafficLights.cjs。
-      const hasLiveWindow = mainWindow && !mainWindow.isDestroyed();
-      const wallpaperController = getMacWallpaperController();
-      const rebuildForTrafficLights = hasLiveWindow && shouldRebuildBeforeMacWallpaper({
-        nativeTrafficLights: mainWindow.__nativeTrafficLights === true,
-        canEnterWallpaper: Boolean(wallpaperController && wallpaperController.isAvailable() && wallpaperController.hasPermission()),
-        fullscreen: mainWindow.isFullScreen(),
-      });
-      if (hasLiveWindow && (mainWindow.__macAlwaysOnTopElectronTouched === true || rebuildForTrafficLights)) {
-        await rebuildMainWindowForMacWallpaper();
-      }
-      enterMacWallpaperMode();
-    } else {
-      exitMacWallpaperMode();
-      // 壁纸会话用的是无边框窗口；开着「原生红绿灯」时退出后重建一次，红绿灯才回得来。
-      if (mainWindow && !mainWindow.isDestroyed() && shouldRebuildAfterMacWallpaper({
-        settingEnabled: readStoredBoolean(USE_NATIVE_MAC_TRAFFIC_LIGHTS_SETTING_KEY, false),
-        nativeTrafficLights: mainWindow.__nativeTrafficLights === true,
-      })) {
-        await rebuildMainWindowForMacWallpaper();
-      }
-    }
+    await exitWallpaperMode();
     return;
   }
   // Windows: the window must be RECREATED with the wallpaper option set, not just re-parented.
@@ -695,63 +675,11 @@ async function relaunchForWallpaperModeChange(nextEnabled, expectedGeneration = 
   // creates the window borderless (thickFrame:false) and has no gap — so the runtime toggle
   // recreates the window to match, and the playback handoff carries the session across the
   // renderer reload.
-  if (process.platform === 'win32') {
-    const handoff = await requestWindowPlaybackHandoff();
-    if (expectedGeneration !== null && expectedGeneration !== wallpaperModeRelaunchGeneration) {
-      return;
-    }
-    if (!nextEnabled) {
-      // Release the helper before its hwnd is destroyed (the recreate path would only kill it).
-      await new Promise((resolve) => {
-        let settled = false;
-        const done = () => {
-          if (!settled) {
-            settled = true;
-            resolve();
-          }
-        };
-        const safety = setTimeout(done, 500);
-        if (typeof safety?.unref === 'function') {
-          safety.unref();
-        }
-        const hadHelper = windowsWallpaper.detach({
-          onDetached: () => {
-            clearTimeout(safety);
-            done();
-          },
-        });
-        if (!hadHelper) {
-          clearTimeout(safety);
-          done();
-        }
-      });
-    }
-    if (!nextEnabled) {
-      // The session is over: the next entry re-derives its monitor from wherever the app window
-      // then is, rather than from where this wallpaper session ran.
-      windowsWallpaperTarget.clear();
-    }
-    recreateMainWindowWithTransparencyMode(isTransparentPlayerBackgroundEnabled(), handoff);
+  const handoff = await requestWindowPlaybackHandoff();
+  if (isAppQuitting || (expectedGeneration !== null && expectedGeneration !== wallpaperModeRelaunchGeneration)) {
     return;
   }
-}
-
-// Rebuilds the main window before a mac wallpaper entry (or after a session exits) so the
-// wallpaper always runs on a window that has never had its level touched through Electron's
-// setAlwaysOnTop — such a window cannot present simple full screen correctly anymore
-// (measured: content presented 33pt below the window top). The playback handoff carries
-// audio/visualizer state across the renderer reload; if wallpaper mode was turned back on
-// before the new window is ready, the recreate path re-sinks it.
-async function rebuildMainWindowForMacWallpaper() {
-  try {
-    const handoff = await requestWindowPlaybackHandoff();
-    if (!mainWindow || mainWindow.isDestroyed()) {
-      return;
-    }
-    recreateMainWindowWithTransparencyMode(isTransparentPlayerBackgroundEnabled(), handoff);
-  } catch (error) {
-    console.warn('[WallpaperMac] window rebuild for wallpaper failed:', error && error.message);
-  }
+  recreateMainWindowWithTransparencyMode(isTransparentPlayerBackgroundEnabled(), handoff);
 }
 
 // Coalesce rapid UI toggles into one relaunch. The generation check also prevents a stale
@@ -765,28 +693,10 @@ function scheduleWallpaperModeRelaunch(nextEnabled) {
 
   wallpaperModeRelaunchTimer = setTimeout(async () => {
     wallpaperModeRelaunchTimer = null;
-    // Windows detaches/recreates the window in place (no process relaunch); the playback
-    // handoff inside keeps the session alive across the renderer reload.
-    if (process.platform === 'win32') {
-      if (generation !== wallpaperModeRelaunchGeneration) {
-        return;
-      }
-      await relaunchForWallpaperModeChange(nextEnabled, generation);
+    if (isAppQuitting || generation !== wallpaperModeRelaunchGeneration) {
       return;
     }
-    if (process.platform === 'darwin') {
-      // macOS switches in place — no handoff, no relaunch; the window is never destroyed.
-      if (generation !== wallpaperModeRelaunchGeneration) {
-        return;
-      }
-      await relaunchForWallpaperModeChange(nextEnabled, generation);
-      return;
-    }
-    await requestWindowPlaybackHandoff();
-    if (generation !== wallpaperModeRelaunchGeneration) {
-      return;
-    }
-    relaunchForWallpaperModeChange(nextEnabled);
+    await relaunchForWallpaperModeChange(nextEnabled, generation);
   }, 300);
 }
 
@@ -797,32 +707,12 @@ function getWallpaperDisplayChoice() {
   return normalizeWallpaperDisplayChoice(store.get(WALLPAPER_DISPLAY_SETTING_KEY));
 }
 
-// macOS and X11: the chosen display while it is connected, else the primary display, which is
-// where the wallpaper went before there was a choice. Windows has its own order
-// (windowsWallpaperTarget.cjs).
-function getChosenOrPrimaryWallpaperDisplay() {
-  const choice = getWallpaperDisplayChoice();
-  if (choice) {
-    try {
-      const chosen = resolveWallpaperDisplay(screen.getAllDisplays(), choice);
-      if (chosen) {
-        return chosen;
-      }
-    } catch {
-      // The display list is changing; the primary display is the answer for now.
-    }
-  }
-  return screen.getPrimaryDisplay();
-}
-
 // What the settings page draws: the connected displays, the stored choice, and the display the
 // wallpaper is on, or would be on if it were entered now.
 function getWallpaperDisplaysState() {
   const choice = getWallpaperDisplayChoice();
   try {
-    const active = process.platform === 'win32'
-      ? (windowsWallpaperTarget.peek() ?? screen.getPrimaryDisplay())
-      : getChosenOrPrimaryWallpaperDisplay();
+    const active = windowsWallpaperTarget.peek() ?? screen.getPrimaryDisplay();
     return describeWallpaperDisplays({
       displays: screen.getAllDisplays(),
       primaryId: screen.getPrimaryDisplay().id,
@@ -845,15 +735,9 @@ function notifyWallpaperDisplaysChanged() {
 }
 
 // The tray's copy of the settings row: the same choice, offered under the same rule (more than
-// one display, on Windows, macOS or Linux X11; Wayland places the layer itself), and the displays
-// named and numbered as the settings map does (left to right, then top to bottom). null when there
-// is nothing to choose.
+// one display), and the displays named and numbered as the settings map does (left to right,
+// then top to bottom). null when there is nothing to choose.
 function buildWallpaperDisplayTrayItem(locale) {
-  const offered = process.platform === 'win32' || process.platform === 'darwin'
-    || (process.platform === 'linux' && !process.env.WAYLAND_DISPLAY);
-  if (!offered) {
-    return null;
-  }
   const state = getWallpaperDisplaysState();
   if (state.displays.length < 2) {
     return null;
@@ -884,31 +768,19 @@ function buildWallpaperDisplayTrayItem(locale) {
   };
 }
 
-// Moves a running wallpaper after the choice or the display list changed, each platform through
-// the path it already has for putting its wallpaper window on a display: macOS re-runs the frame
-// step; Windows rebuilds the window on the new display and re-attaches the helper (the helper
-// fills the display the window is on when it attaches, so the window has to be built there
-// first); X11 relaunches. Resolves true when it did that, false when the wallpaper is not up or
-// is where it belongs.
+// Moves a running wallpaper after the choice or the display list changed: Windows rebuilds the
+// window on the new display and re-attaches the helper (the helper fills the display the window
+// is on when it attaches, so the window has to be built there first). Resolves true when it did
+// that, false when the wallpaper is not up or is where it belongs.
 //
 // Where it belongs depends on what changed. A newly chosen display (`choiceChanged`) gets the
-// wallpaper at once. Back to "automatic", macOS and X11 return to the primary display; on Windows
-// "automatic" follows the app window, so a wallpaper that is up stays where it is. A display change moves the
-// wallpaper only for a chosen display that was unplugged or came back (shouldMoveWallpaper);
-// without a choice it leaves the wallpaper where it is, as before.
+// wallpaper at once. Back to "automatic" follows the app window, so a wallpaper that is up stays
+// where it is. A display change moves the wallpaper only for a chosen display that was unplugged
+// or came back (shouldMoveWallpaper); without a choice it leaves the wallpaper where it is, as
+// before.
 let wallpaperDisplayApplyGeneration = 0;
 async function applyWallpaperDisplayChoice({ choiceChanged = false } = {}) {
-  if (process.platform === 'darwin') {
-    // A deferred entry owns the frame until the full-screen exit lands, and reads the choice then.
-    if (!isMacWallpaperActive || macWallpaperPendingEnter || !mainWindow || mainWindow.isDestroyed()) {
-      return false;
-    }
-    applyMacWallpaperFrame(); // no-op when the window already fills the display it belongs on
-    applyMacAmbientLevel();
-    return true;
-  }
-  const onWindows = isWindowsWallpaperMode();
-  if (!onWindows) {
+  if (!isWindowsWallpaperMode()) {
     return false;
   }
   const hasToMove = () => {
@@ -975,1090 +847,6 @@ function setWallpaperDisplayChoice(displayId) {
   return getWallpaperDisplaysState();
 }
 
-// --- macOS wallpaper mode (in-place desktop-level sink; no helper / no relaunch) ---
-// Unlike Windows (helper re-parent), macOS sinks the LIVE main window below the Finder icons with a koffi NSWindow setLevel: call, then uses a
-// listen-only CGEventTap to forward clicks that macOS routes to the bare desktop into the
-// renderer. All of the FFI + Dock logic lives in macWallpaperController.cjs; this file only wires
-// it to the Electron window and to the same wallpaper_mode setting the other platforms use.
-let macWallpaperControllerInstance = null;
-let isMacWallpaperActive = false;
-let isMacWallpaperInteractionEnabled = false;
-let macWallpaperTapFailures = 0;
-let macWallpaperTapRetryTimer = null;
-let macWallpaperSavedState = null; // { bounds, resizable, movable, maximizable, nativeBlurEnabled }
-let macWallpaperMouseDownAt = { at: 0, x: 0, y: 0 };
-let macWallpaperPendingDrag = null;
-let macWallpaperDragTimer = null;
-// Deferred-entry state: entering wallpaper mode while the window is in native (Space-based)
-// full screen must wait for the exit animation to land before sinking the window (see
-// deferMacWallpaperEnterUntilFullScreenExit). These timers/flags are single-flight and bounded
-// so they can never reschedule themselves off resize events (that looped once before).
-let macWallpaperPendingEnter = false; // posture deferred until a full-screen exit has landed
-let macWallpaperEnterPollElapsed = 0;
-let macWallpaperEnterPollTimer = null;
-let macWallpaperSettleTimer = null;
-let macWallpaperSettleAttempts = 0;
-// Click catchers over the wallpaper's controls, so a click on them never reaches Finder's desktop
-// and Stage Manager does not react to it (issue #698; macWallpaperHitPanels.cjs). The renderer
-// reports the controls' rects (viewport CSS px).
-let macWallpaperHitPanelsInstance = null;
-let macWallpaperHitRects = [];
-// Stage Manager (issue #698). With the desktop items hidden while it is on: one catcher over the
-// whole wallpaper (macWallpaperHitPanels.cjs), no grant needed. With the icons shown: the click
-// guard library (macDesktopClickGuard.cjs) once Folia holds the Accessibility grant, else the
-// catchers over the controls only and a one-time hint. Stage Manager's settings and the grant are
-// re-read on a slow timer while the wallpaper takes input, so changes apply without a restart.
-let macWallpaperStageState = { enabled: false, hidesDesktopItems: false, trusted: false };
-let macWallpaperStageManagerTimer = null;
-let macWallpaperClickGuardInstance = null;
-let macWallpaperAccessibilityHinted = false;
-const MAC_WALLPAPER_STAGE_MANAGER_POLL_MS = 3000;
-const MAC_WALLPAPER_TAP_RETRY_DELAY_MS = 2000;
-const MAC_WALLPAPER_TAP_FAILURE_THRESHOLD = 3;
-const MAC_WALLPAPER_DRAG_FLUSH_MS = 16;
-const MAC_WALLPAPER_FULLSCREEN_EXIT_POLL_MS = 250;
-const MAC_WALLPAPER_FULLSCREEN_EXIT_MAX_WAIT_MS = 6000;
-const MAC_WALLPAPER_FRAME_SETTLE_DELAY_MS = 1000;
-const MAC_WALLPAPER_FRAME_SETTLE_MAX_ATTEMPTS = 4;
-
-function isMacWallpaperMode() {
-  return process.platform === 'darwin' && isWallpaperModeEnabled();
-}
-
-// The controller needs app.getPath('userData') (Dock crash marker), which is only available
-// after app ready; it is created lazily on first use.
-function getMacWallpaperController() {
-  if (process.platform !== 'darwin') {
-    return null;
-  }
-  if (!macWallpaperControllerInstance) {
-    try {
-      macWallpaperControllerInstance = macWallpaperModule.createMacWallpaperController({
-        store,
-        userDataPath: () => app.getPath('userData'),
-      });
-    } catch (error) {
-      console.warn('[WallpaperMac] controller init failed:', error && error.message);
-      macWallpaperControllerInstance = null;
-    }
-  }
-  return macWallpaperControllerInstance;
-}
-
-function isMacSimpleFullScreen(win) {
-  if (!win || win.isDestroyed() || typeof win.isSimpleFullScreen !== 'function') {
-    return false;
-  }
-  try {
-    return win.isSimpleFullScreen();
-  } catch {
-    return false;
-  }
-}
-
-// Ambient wallpaper posture: present on every Space, sunk below the Finder icons, click-through.
-// The all-spaces + FullScreenAuxiliary collection bits come from Electron's own API here; a raw
-// koffi setCollectionBehavior(81) would clobber the FullScreenAuxiliary bit (controller note).
-function applyMacAmbientLevel() {
-  const controller = getMacWallpaperController();
-  if (!controller || !mainWindow || mainWindow.isDestroyed()) {
-    return false;
-  }
-  try {
-    mainWindow.setVisibleOnAllWorkspaces(true, { visibleOnFullScreen: true });
-  } catch {
-    // ignore
-  }
-  controller.setLevel(mainWindow, controller.desktopLevel());
-  try {
-    mainWindow.setIgnoreMouseEvents(true, { forward: true });
-  } catch {
-    // ignore
-  }
-  return true;
-}
-
-// True full-bleed: a plain setBounds(display.bounds) is clamped to the workArea on macOS, so a
-// menu-bar strip and dock gap would leak the real wallpaper. Simple full screen covers the whole
-// display. The caller re-asserts the ambient level afterwards (the presentation change rewrites
-// it). NOTE: simple full screen must be entered FIRST — setBounds(display.bounds) beforehand is
-// clamped by macOS to (0, menuBarHeight, displayW, displayH) (full height, bottom off-screen),
-// and the origin-shift animation into simple full screen can leave the web-contents view offset
-// by the menu-bar height inside the window (measured: the page paints full height, the screen
-// shows an empty menu-bar strip of the desktop behind it).
-function applyMacWallpaperFrame() {
-  const controller = getMacWallpaperController();
-  if (!controller || !mainWindow || mainWindow.isDestroyed()) {
-    return false;
-  }
-  try {
-    // The display chosen in Settings while it is connected, else the primary display.
-    const target = getChosenOrPrimaryWallpaperDisplay().bounds;
-    const current = mainWindow.getBounds();
-    const frameChanged = current.x !== target.x
-      || current.y !== target.y
-      || current.width !== target.width
-      || current.height !== target.height;
-    if (!isMacSimpleFullScreen(mainWindow)) {
-      // Enters simple full screen in ONE animation straight from the current frame: Electron
-      // frames the window to the full display itself, so no workArea-clamped intermediate
-      // frame exists for the content view to get stuck on.
-      mainWindow.setSimpleFullScreen(true);
-    }
-    if (frameChanged && isMacSimpleFullScreen(mainWindow)) {
-      // The window is in simple full screen at another frame than the target display's (a
-      // display chosen in Settings, or a changed display): re-framing it is safe (setBounds is
-      // not blocked in simple full screen).
-      mainWindow.setBounds(target, false);
-    }
-    return true;
-  } catch (error) {
-    console.warn('[WallpaperMac] apply wallpaper frame failed:', error && error.message);
-    return false;
-  }
-}
-
-// Drops every deferred-entry / settle timer the entry may have left behind. Called from the
-// exit path (toggle off, rollback, window closed) so a cancelled entry can never sink the
-// window after the fact.
-function clearMacWallpaperDeferredState() {
-  macWallpaperPendingEnter = false;
-  macWallpaperEnterPollElapsed = 0;
-  if (macWallpaperEnterPollTimer) {
-    clearTimeout(macWallpaperEnterPollTimer);
-    macWallpaperEnterPollTimer = null;
-  }
-  if (macWallpaperSettleTimer) {
-    clearTimeout(macWallpaperSettleTimer);
-    macWallpaperSettleTimer = null;
-  }
-  macWallpaperSettleAttempts = 0;
-}
-
-// One bounded, timer-driven re-assert of the full-bleed frame after the wallpaper posture
-// lands: the simple-full-screen entry animates, and any residual clamping shows up a beat
-// later. Single-flight and capped so it can never loop (a resize-event-driven re-assert was
-// an infinite loop once — never schedule this off events).
-function scheduleMacWallpaperFrameSettleVerify() {
-  if (macWallpaperSettleTimer) {
-    clearTimeout(macWallpaperSettleTimer);
-    macWallpaperSettleTimer = null;
-  }
-  if (macWallpaperSettleAttempts >= MAC_WALLPAPER_FRAME_SETTLE_MAX_ATTEMPTS) {
-    return;
-  }
-  macWallpaperSettleTimer = setTimeout(() => {
-    macWallpaperSettleTimer = null;
-    if (!isMacWallpaperActive || macWallpaperPendingEnter || !mainWindow || mainWindow.isDestroyed()) {
-      return;
-    }
-    if (mainWindow.isFullScreen()) {
-      return; // a full-screen transition owns the frame; nothing to settle
-    }
-    macWallpaperSettleAttempts += 1;
-    try {
-      const target = getChosenOrPrimaryWallpaperDisplay().bounds;
-      const current = mainWindow.getBounds();
-      const frameMatches = current.x === target.x
-        && current.y === target.y
-        && current.width === target.width
-        && current.height === target.height;
-      if (!frameMatches) {
-        applyMacWallpaperFrame(); // no-op when the frame already matches
-        applyMacAmbientLevel(); // the presentation change rewrites the level
-        scheduleMacWallpaperFrameSettleVerify();
-      }
-    } catch {
-      // ignore
-    }
-    // The window may have moved to another display at the same size: the renderer reports no new
-    // rects then, so the catchers follow the frame here.
-    syncMacWallpaperHitPanels();
-  }, MAC_WALLPAPER_FRAME_SETTLE_DELAY_MS);
-}
-
-// The wallpaper posture part of the entry: window locks, vibrancy drop, ambient level +
-// full-bleed frame, Dock auto-hide, interaction tap, stored flag + renderer notify. Runs
-// inline for an already-normal window, or exactly once after a full-screen exit has landed
-// (see enterMacWallpaperMode / deferMacWallpaperEnterUntilFullScreenExit) — never while the
-// exit animation is still in flight.
-function applyMacWallpaperPosture(controller) {
-  if (!controller || !isMacWallpaperActive || !mainWindow || mainWindow.isDestroyed()) {
-    return false;
-  }
-  try {
-    if (mainWindow.isFullScreen() || isMacSimpleFullScreen(mainWindow)) {
-      return false; // the full-screen exit has not landed yet; the caller retries later
-    }
-    if (!macWallpaperSavedState) {
-      // Deferred entry: capture the true normal state only now, once the full-screen exit
-      // restored the window's own frame (capturing earlier, while native-fullscreen, records
-      // the full-screen Space frame that exitMacWallpaperMode would then restore).
-      macWallpaperSavedState = {
-        bounds: mainWindow.getBounds(),
-        resizable: mainWindow.isResizable(),
-        movable: mainWindow.isMovable(),
-        maximizable: mainWindow.isMaximizable(),
-        nativeBlurEnabled: store.get('enable_player_page_native_blur') === true,
-      };
-    }
-    if (mainWindow.isMaximized()) {
-      mainWindow.unmaximize();
-    }
-    mainWindow.setResizable(false);
-    mainWindow.setMovable(false);
-    // Wallpaper geometry is dictated by the display; stop persisting window bounds while it
-    // spans the screen (same guard the Windows/X11 geometry windows use).
-    mainWindow.__wallpaperGeometry = true;
-    // vibrancy at the desktop layer renders behind the icons (the "wallpaper stuck" AppKit trap);
-    // drop it for the session and restore it on exit if the user had native blur on.
-    if (macWallpaperSavedState.nativeBlurEnabled) {
-      try {
-        mainWindow.setVibrancy(null);
-      } catch {
-        // ignore
-      }
-    }
-    // Enter the full-bleed simple-full-screen frame BEFORE sinking the window: the
-    // all-spaces + FullScreenAuxiliary collection behavior applied by applyMacAmbientLevel
-    // makes macOS treat the window as a full-screen auxiliary surface whose content the
-    // system insets below the menu bar (measured: an empty menu-bar strip on top of the
-    // wallpaper) when it is set while the window is already in simple full screen.
-    applyMacWallpaperFrame();
-    applyMacAmbientLevel();
-    // Hide the Dock while the wallpaper is up when the decision says so (default: only a bottom
-    // Dock, overridable by an explicit user on/off). The window already spans the full display and
-    // a visible Dock draws above it either way.
-    if (shouldMacWallpaperAutohideDock(controller)) {
-      void controller.setDockAutohide(true);
-    }
-    isMacWallpaperInteractionEnabled = store.get(WALLPAPER_FORWARD_MOUSE_SETTING_KEY) !== false;
-    startMacWallpaperInteraction();
-    store.set(WALLPAPER_MODE_SETTING_KEY, true);
-    notifyMacWallpaperModeChanged();
-    scheduleMacWallpaperFrameSettleVerify();
-    return true;
-  } catch (error) {
-    console.warn('[WallpaperMac] enter wallpaper mode failed:', error && error.message);
-    try {
-      exitMacWallpaperMode();
-    } catch {
-      // ignore
-    }
-    return false;
-  }
-}
-
-// Entering wallpaper mode while the window is in native (Space-based) full screen used to
-// sink the window while the exit animation was still in flight; Electron's simple-full-screen
-// frame then gets overridden by the tail of the native exit, leaving the window stuck at the
-// visible frame (a menu-bar strip of the real desktop shows through the translucent menu bar)
-// with the simple-full-screen flag already set and no later event to re-assert it — measured
-// on-device. The posture is therefore deferred until the exit has fully landed.
-// 'leave-full-screen' is the primary signal; a bounded poller is the fallback when the event
-// never arrives (e.g. an exit the system cancelled mid-flight).
-function deferMacWallpaperEnterUntilFullScreenExit() {
-  if (!isMacWallpaperActive || !mainWindow || mainWindow.isDestroyed()) {
-    return;
-  }
-  macWallpaperPendingEnter = true;
-  macWallpaperEnterPollElapsed = 0;
-  let leftFullScreenSeen = false;
-  let masksClearSince = 0; // timestamp once both full-screen kinds report off
-  const applyPosture = () => {
-    if (!macWallpaperPendingEnter || !isMacWallpaperActive || !mainWindow || mainWindow.isDestroyed()) {
-      return false;
-    }
-    if (mainWindow.isFullScreen() || isMacSimpleFullScreen(mainWindow)) {
-      return false;
-    }
-    macWallpaperPendingEnter = false;
-    if (macWallpaperEnterPollTimer) {
-      clearTimeout(macWallpaperEnterPollTimer);
-      macWallpaperEnterPollTimer = null;
-    }
-    macWallpaperEnterPollElapsed = 0;
-    const controller = getMacWallpaperController();
-    return applyMacWallpaperPosture(controller);
-  };
-  const onLeftFullScreen = () => {
-    if (!macWallpaperPendingEnter || !mainWindow || mainWindow.isDestroyed()) {
-      return;
-    }
-    leftFullScreenSeen = true;
-    applyPosture();
-  };
-  mainWindow.once('leave-full-screen', onLeftFullScreen);
-  if (mainWindow.isFullScreen()) {
-    mainWindow.setFullScreen(false);
-  }
-  if (isMacSimpleFullScreen(mainWindow)) {
-    mainWindow.setSimpleFullScreen(false);
-  }
-  const poll = () => {
-    macWallpaperEnterPollTimer = null;
-    if (!macWallpaperPendingEnter || !isMacWallpaperActive || !mainWindow || mainWindow.isDestroyed()) {
-      return;
-    }
-    const nativeOn = mainWindow.isFullScreen();
-    const simpleOn = isMacSimpleFullScreen(mainWindow);
-    if (nativeOn || simpleOn) {
-      masksClearSince = 0;
-    } else if (masksClearSince === 0) {
-      masksClearSince = Date.now();
-    }
-    // Apply once the exit has fully landed: the leave event, or masks clear AND stable for a
-    // beat (the native exit animation can outlive the mask flip by a few hundred ms — applying
-    // during it is exactly the stuck-frame state this deferral exists to avoid).
-    if (!nativeOn && !simpleOn) {
-      if (leftFullScreenSeen || Date.now() - masksClearSince >= 1000) {
-        applyPosture();
-      }
-    }
-    if (!macWallpaperPendingEnter) {
-      return; // the posture ran (or rolled back); stop polling
-    }
-    macWallpaperEnterPollElapsed += MAC_WALLPAPER_FULLSCREEN_EXIT_POLL_MS;
-    if (macWallpaperEnterPollElapsed >= MAC_WALLPAPER_FULLSCREEN_EXIT_MAX_WAIT_MS) {
-      // The exit never settled: do not sink the window mid-transition (the exact failure this
-      // deferral exists to avoid) — roll the mode back instead of leaving it half-entered.
-      console.warn('[WallpaperMac] full-screen exit did not settle, wallpaper mode rolled back');
-      macWallpaperPendingEnter = false;
-      try {
-        exitMacWallpaperMode();
-      } catch {
-        // ignore
-      }
-      return;
-    }
-    macWallpaperEnterPollTimer = setTimeout(poll, MAC_WALLPAPER_FULLSCREEN_EXIT_POLL_MS);
-  };
-  macWallpaperEnterPollTimer = setTimeout(poll, MAC_WALLPAPER_FULLSCREEN_EXIT_POLL_MS);
-}
-
-function notifyMacWallpaperModeChanged() {
-  refreshTrayMenu();
-  // macOS switches wallpaper mode in place, not always through save-settings: every change ends here.
-  backgroundThrottling.refresh();
-  if (mainWindow && !mainWindow.isDestroyed()) {
-    mainWindow.webContents.send('wallpaper-mode-changed', getPublicSettings());
-  }
-}
-
-// Input Monitoring is required to forward desktop clicks/hover into the wallpaper window. When it
-// is missing the renderer shows a toast pointing at System Settings (mirrors the Windows
-// wallpaper-transparent-refused prompt pattern).
-function notifyMacWallpaperInputMonitoringNeeded() {
-  if (mainWindow && !mainWindow.isDestroyed()) {
-    mainWindow.webContents.send('wallpaper-input-monitor-requested', null);
-  }
-}
-
-// Dock auto-hide during a wallpaper session is position-aware: the Dock is hidden only while it
-// sits at the bottom edge (where it overlaps the wallpaper's lower content); side Docks are never
-// touched. The stored on/off switch is the override — off disables even a bottom Dock. Whatever
-// the decision, exit/quit restore the user's original Dock state.
-function shouldMacWallpaperAutohideDock(controller) {
-  if (!controller) {
-    return false;
-  }
-  if (store.get(WALLPAPER_MAC_AUTOHIDE_DOCK_SETTING_KEY) === false) {
-    return false;
-  }
-  try {
-    return controller.isDockAtBottom();
-  } catch {
-    return false;
-  }
-}
-
-function enterMacWallpaperMode() {
-  if (process.platform !== 'darwin' || !mainWindow || mainWindow.isDestroyed()) {
-    return false;
-  }
-  if (isMacWallpaperActive) {
-    return true;
-  }
-  // Every failure path below rolls the setting back: the renderer keys its chrome off of the
-  // stored wallpaper_mode, so leaving a stale true would strip the titlebar controls from a
-  // window that is not actually acting as a wallpaper.
-  const revertStoredWallpaperMode = () => {
-    store.set(WALLPAPER_MODE_SETTING_KEY, false);
-    notifyMacWallpaperModeChanged();
-  };
-  const controller = getMacWallpaperController();
-  if (!controller || !controller.isAvailable()) {
-    console.warn('[WallpaperMac] FFI bridge unavailable, wallpaper mode stays off');
-    revertStoredWallpaperMode();
-    return false;
-  }
-  // Interactivity is the point of the mac wallpaper (the sunk window can only be reached through
-  // the tap); refuse entry instead of leaving a dead, unclickable wallpaper behind the icons.
-  if (!controller.hasPermission()) {
-    try {
-      controller.requestPermission(); // surfaces the macOS Input Monitoring prompt
-    } catch {
-      // ignore
-    }
-    notifyMacWallpaperInputMonitoringNeeded();
-    revertStoredWallpaperMode();
-    return false;
-  }
-  try {
-    if (mainWindow.isMinimized()) {
-      mainWindow.restore();
-    }
-    if (!mainWindow.isVisible()) {
-      // The toggle can come from the tray while the window is hidden-to-tray; the wallpaper must
-      // still appear. showInactive keeps focus on whatever the user is doing (the sunk window
-      // never takes key focus anyway).
-      try {
-        mainWindow.showInactive();
-      } catch {
-        mainWindow.show();
-      }
-    }
-    // Mark active BEFORE the mutating calls so a mid-setup throw is rolled back by
-    // exitMacWallpaperMode (which clears the flag and restores whatever it can).
-    isMacWallpaperActive = true;
-    setMainWindowClickThroughEnabled(false);
-    // Wallpaper mode owns the z-order (FFI level sink below the icons), so an always-on-top
-    // preference cannot survive the session. Flip the STORED flag only — calling Electron's
-    // setAlwaysOnTop here (or from the tray before the entry) poisons the simple-full-screen
-    // presentation of this window (measured: content presented 33pt low, empty menu-bar
-    // strip above the wallpaper).
-    if (mainWindowAlwaysOnTop) {
-      mainWindowAlwaysOnTop = false;
-      store.set(MAIN_WINDOW_ALWAYS_ON_TOP_SETTING_KEY, false);
-    }
-    if (mainWindow.isFullScreen() || isMacSimpleFullScreen(mainWindow)) {
-      // Leaving native (Space-based) full screen is async, and any geometry we set while the
-      // exit animation is in flight gets overwritten by it — leaving the window stuck at the
-      // visible frame (measured: menu-bar strip of real desktop above the wallpaper, no later
-      // event to re-assert). Defer the whole posture until the exit has fully landed.
-      deferMacWallpaperEnterUntilFullScreenExit();
-      return true;
-    }
-    macWallpaperSavedState = {
-      bounds: mainWindow.getBounds(),
-      resizable: mainWindow.isResizable(),
-      movable: mainWindow.isMovable(),
-      maximizable: mainWindow.isMaximizable(),
-      nativeBlurEnabled: store.get('enable_player_page_native_blur') === true,
-    };
-    return applyMacWallpaperPosture(controller);
-  } catch (error) {
-    console.warn('[WallpaperMac] enter wallpaper mode failed:', error && error.message);
-    try {
-      exitMacWallpaperMode();
-    } catch {
-      // ignore
-    }
-    return false;
-  }
-}
-
-// Electron's simple-full-screen entry sets APP-LEVEL AutoHideDock|AutoHideMenuBar options
-// (they apply whenever this app is frontmost) and its exit restores the value captured at
-// entry. When a window is destroyed while still in simple full screen (window close /
-// transparent-toggle rebuild), no exit runs and the bits survive; the next session then
-// captures them as "the value to restore", stranding macOS in auto-hide every time this app
-// is focused. After every wallpaper teardown, clear exactly those two bits. Only ever called
-// once the window is restored/gone — never during a full-screen transition, and never with
-// the FullScreen bit (clearing that mid-transition made an earlier fix loop).
-function clearMacWallpaperAutoHideLeftovers() {
-  const controller = getMacWallpaperController();
-  if (!controller || typeof controller.clearAutoHidePresentationOptions !== 'function') {
-    return false;
-  }
-  try {
-    return controller.clearAutoHidePresentationOptions();
-  } catch {
-    return false;
-  }
-}
-
-function exitMacWallpaperMode() {
-  if (process.platform !== 'darwin') {
-    return false;
-  }
-  const controller = getMacWallpaperController();
-  // These are system/process state: they must be restored even when the window is already gone.
-  if (macWallpaperTapRetryTimer) {
-    clearTimeout(macWallpaperTapRetryTimer);
-    macWallpaperTapRetryTimer = null;
-  }
-  if (macWallpaperDragTimer) {
-    clearTimeout(macWallpaperDragTimer);
-    macWallpaperDragTimer = null;
-  }
-  macWallpaperPendingDrag = null;
-  isMacWallpaperInteractionEnabled = false;
-  macWallpaperTapFailures = 0;
-  // A deferred entry (full-screen exit still in flight) must not sink the window after a
-  // toggle-off / rollback / window close; stop its timers and pending latch.
-  clearMacWallpaperDeferredState();
-  if (controller) {
-    try {
-      controller.stop();
-    } catch {
-      // ignore
-    }
-    try {
-      void controller.restoreDock();
-    } catch {
-      // ignore
-    }
-  }
-  const wasActive = isMacWallpaperActive;
-  isMacWallpaperActive = false;
-  macWallpaperHitRects = [];
-  syncMacWallpaperHitPanels(); // takes the click catchers down
-  if (!mainWindow || mainWindow.isDestroyed()) {
-    macWallpaperSavedState = null;
-    if (wasActive) {
-      store.set(WALLPAPER_MODE_SETTING_KEY, false);
-      notifyMacWallpaperModeChanged();
-    }
-    // A destroyed window never ran Electron's simple-full-screen exit, so the app-level
-    // AutoHide bits it set on entry survive unless cleared here.
-    clearMacWallpaperAutoHideLeftovers();
-    return wasActive;
-  }
-  if (!wasActive) {
-    clearMacWallpaperAutoHideLeftovers();
-    return false;
-  }
-  try {
-    if (controller) {
-      controller.setLevel(mainWindow, controller.normalLevel());
-    }
-    try {
-      mainWindow.setVisibleOnAllWorkspaces(false);
-    } catch {
-      // ignore
-    }
-    try {
-      mainWindow.setIgnoreMouseEvents(false);
-    } catch {
-      // ignore
-    }
-    // Resolve the frame to restore BEFORE leaving simple full screen: Electron's simple-full-
-    // screen exit animates the window back to the frame that was current when it ENTERED —
-    // which is the clamped pre-wallpaper display frame (setBounds is clamped to the workArea
-    // on macOS), not the user's window. Restoring the bounds after the exit call races and
-    // loses to that animation, leaving the window at the clamped full-display frame (measured
-    // on-device: (0, menuBarHeight, displayW, displayH) — bottom off-screen). Pointing the
-    // exit at the real restore frame first (setBounds updates Electron's recorded original
-    // frame) makes the exit animation land exactly there.
-    let macWallpaperRestoreBounds = null;
-    if (macWallpaperSavedState && macWallpaperSavedState.bounds) {
-      // Entering wallpaper from native full screen records the full-display frame; macOS
-      // restores the real pre-fullscreen frame only for the window itself, so fall back to the
-      // persisted normal bounds when the saved frame looks like a full-display rect.
-      macWallpaperRestoreBounds = macWallpaperSavedState.bounds;
-      try {
-        const displayBounds = screen.getPrimaryDisplay().bounds;
-        const looksLikeFullDisplay = macWallpaperRestoreBounds.x === displayBounds.x
-          && macWallpaperRestoreBounds.y === displayBounds.y
-          && macWallpaperRestoreBounds.width === displayBounds.width
-          && macWallpaperRestoreBounds.height === displayBounds.height;
-        if (looksLikeFullDisplay) {
-          const storedNormal = getStoredWindowState();
-          if (storedNormal.bounds && !storedNormal.isMaximized) {
-            macWallpaperRestoreBounds = storedNormal.bounds;
-          }
-        }
-      } catch {
-        // ignore
-      }
-    }
-    if (isMacSimpleFullScreen(mainWindow)) {
-      if (macWallpaperRestoreBounds) {
-        try {
-          // Updates Electron's recorded original frame so its exit animation lands here.
-          mainWindow.setBounds(macWallpaperRestoreBounds, false);
-        } catch {
-          // ignore
-        }
-      }
-      try {
-        mainWindow.setSimpleFullScreen(false);
-      } catch {
-        // ignore
-      }
-    }
-    if (macWallpaperSavedState) {
-      mainWindow.setResizable(macWallpaperSavedState.resizable);
-      mainWindow.setMovable(macWallpaperSavedState.movable);
-      // setResizable(false) + simple full screen flip maximizable as an AppKit side effect and
-      // neither setter restores it; put it back explicitly (after setResizable, which rewrites
-      // the zoom-button style mask).
-      try {
-        mainWindow.setMaximizable(macWallpaperSavedState.maximizable !== false);
-      } catch {
-        // ignore
-      }
-      if (!isTransparentPlayerBackgroundEnabled() && store.get('enable_player_page_native_blur') === true) {
-        try {
-          mainWindow.setVibrancy('fullscreen-ui');
-        } catch {
-          // ignore
-        }
-      }
-    } else {
-      mainWindow.setResizable(true);
-      mainWindow.setMovable(true);
-      try {
-        mainWindow.setMaximizable(true);
-      } catch {
-        // ignore
-      }
-    }
-    if (macWallpaperRestoreBounds) {
-      mainWindow.setBounds(macWallpaperRestoreBounds, false);
-    }
-    // Restore the geometry guard only after the saved bounds are back, so the restore-induced
-    // move/resize events cannot persist an intermediate geometry.
-    mainWindow.__wallpaperGeometry = false;
-    mainWindow.show();
-    mainWindow.focus();
-  } catch (error) {
-    console.warn('[WallpaperMac] exit wallpaper mode restore issue:', error && error.message);
-  } finally {
-    macWallpaperSavedState = null;
-    store.set(WALLPAPER_MODE_SETTING_KEY, false);
-    notifyMacWallpaperModeChanged();
-    // Runs after Electron's simple-full-screen exit restored its (possibly stale) capture;
-    // this is the last word on the app-level AutoHide bits.
-    clearMacWallpaperAutoHideLeftovers();
-  }
-  return true;
-}
-
-// The transparent-background toggle rebuilds the main window (the `transparent` flag is fixed at
-// window creation), destroying the window the wallpaper session was sunk into. The session's
-// per-window state — level, geometry, click-through, saved state — dies with it, so re-assert the
-// full wallpaper posture on the replacement. Without this the window comes back as an ordinary
-// window while the stored wallpaper_mode stays on: the renderer keeps its wallpaper chrome but the
-// mode is visually gone (the in-place macOS path otherwise never rebuilds the window).
-function rebindMacWallpaperSessionToCurrentWindow() {
-  const controller = getMacWallpaperController();
-  if (process.platform !== 'darwin' || !isMacWallpaperActive || !controller || !controller.isAvailable()) {
-    return false;
-  }
-  if (!mainWindow || mainWindow.isDestroyed()) {
-    return false;
-  }
-  if (macWallpaperTapRetryTimer) {
-    clearTimeout(macWallpaperTapRetryTimer);
-    macWallpaperTapRetryTimer = null;
-  }
-  if (macWallpaperDragTimer) {
-    clearTimeout(macWallpaperDragTimer);
-    macWallpaperDragTimer = null;
-  }
-  macWallpaperPendingDrag = null;
-  // The replacement window starts clean; drop any deferred-entry/settle timers the destroyed
-  // window's session may still carry.
-  clearMacWallpaperDeferredState();
-  try {
-    if (mainWindow.isMinimized()) {
-      mainWindow.restore();
-    }
-    if (!mainWindow.isVisible()) {
-      try {
-        mainWindow.showInactive();
-      } catch {
-        mainWindow.show();
-      }
-    }
-    // Capture the replacement's normal state before mutating it — the recorded state from the
-    // destroyed wallpaper window describes a frame that no longer exists.
-    macWallpaperSavedState = {
-      bounds: mainWindow.getBounds(),
-      resizable: mainWindow.isResizable(),
-      movable: mainWindow.isMovable(),
-      maximizable: mainWindow.isMaximizable(),
-      nativeBlurEnabled: store.get('enable_player_page_native_blur') === true,
-    };
-    if (mainWindow.isMaximized()) {
-      mainWindow.unmaximize();
-    }
-    if (isMacSimpleFullScreen(mainWindow)) {
-      mainWindow.setSimpleFullScreen(false);
-    }
-    mainWindow.setResizable(false);
-    mainWindow.setMovable(false);
-    // The wallpaper frame is dictated by the display; never persist the replacement's geometry
-    // while it spans the screen (same guard enterMacWallpaperMode sets).
-    mainWindow.__wallpaperGeometry = true;
-    // vibrancy at the desktop layer renders behind the icons (the "wallpaper stuck" AppKit trap);
-    // drop it for the session and restore it on exit if the user had native blur on.
-    if (macWallpaperSavedState.nativeBlurEnabled) {
-      try {
-        mainWindow.setVibrancy(null);
-      } catch {
-        // ignore
-      }
-    }
-    // Frame first, then ambient — same order the posture uses (see applyMacWallpaperPosture).
-    applyMacWallpaperFrame();
-    applyMacAmbientLevel();
-    if (shouldMacWallpaperAutohideDock(controller)) {
-      void controller.setDockAutohide(true);
-    }
-    // Re-arm the tap against the replacement window. When interactivity was already disabled
-    // this degrades gracefully instead of failing the rebind.
-    startMacWallpaperInteraction();
-    scheduleMacWallpaperFrameSettleVerify();
-    return true;
-  } catch (error) {
-    console.warn('[WallpaperMac] re-sink wallpaper after window swap failed:', error && error.message);
-    return false;
-  }
-}
-
-// Bare-desktop events only matter where the wallpaper window actually is. The tap is session-wide,
-// so on a multi-display setup the other screens' bare desktop would otherwise start gestures that
-// this window (spanning one display only) must never receive.
-function macWallpaperWindowHitTest(x, y) {
-  if (!mainWindow || mainWindow.isDestroyed()) {
-    return false;
-  }
-  try {
-    const b = mainWindow.getBounds();
-    return x >= b.x && x < b.x + b.width && y >= b.y && y < b.y + b.height;
-  } catch {
-    return false;
-  }
-}
-
-// Toggle the "click the wallpaper directly" behaviour (default ON in wallpaper mode). Starts or
-// stops the listen-only mouse tap. Needs the Input Monitoring grant; until it is granted the
-// wallpaper stays on but non-interactive.
-function startMacWallpaperInteraction() {
-  const controller = getMacWallpaperController();
-  if (!isMacWallpaperActive || !controller || !controller.isAvailable()) {
-    return false;
-  }
-  if (!isMacWallpaperInteractionEnabled) {
-    controller.stop();
-    return false;
-  }
-  if (!controller.hasPermission()) {
-    try {
-      controller.requestPermission();
-    } catch {
-      // ignore
-    }
-    isMacWallpaperInteractionEnabled = false;
-    // The grant may have been revoked mid-session: catchers without a tap would leave the
-    // controls dead to every click.
-    syncMacWallpaperHitPanels();
-    notifyMacWallpaperInputMonitoringNeeded();
-    return false;
-  }
-  const started = controller.start(forwardMacWallpaperMouse, macWallpaperWindowHitTest);
-  if (!started) {
-    macWallpaperTapFailures += 1;
-    if (macWallpaperTapFailures >= MAC_WALLPAPER_TAP_FAILURE_THRESHOLD) {
-      // Repeated failure -> degrade to a non-interactive wallpaper instead of a retry loop.
-      console.warn('[WallpaperMac] event tap keeps failing, wallpaper is now non-interactive');
-      isMacWallpaperInteractionEnabled = false;
-      controller.stop();
-      syncMacWallpaperHitPanels();
-      notifyMacWallpaperInputMonitoringNeeded();
-      return false;
-    }
-    if (!macWallpaperTapRetryTimer) {
-      macWallpaperTapRetryTimer = setTimeout(() => {
-        macWallpaperTapRetryTimer = null;
-        if (isMacWallpaperActive && isMacWallpaperInteractionEnabled) {
-          startMacWallpaperInteraction();
-        }
-      }, MAC_WALLPAPER_TAP_RETRY_DELAY_MS);
-      if (typeof macWallpaperTapRetryTimer?.unref === 'function') {
-        macWallpaperTapRetryTimer.unref();
-      }
-    }
-    return false;
-  }
-  macWallpaperTapFailures = 0;
-  syncMacWallpaperHitPanels();
-  return true;
-}
-
-function stopMacWallpaperInteraction() {
-  isMacWallpaperInteractionEnabled = false;
-  const controller = getMacWallpaperController();
-  if (controller) {
-    try {
-      controller.stop();
-    } catch {
-      // ignore
-    }
-  }
-  syncMacWallpaperHitPanels();
-}
-
-function getMacWallpaperHitPanels(controller) {
-  if (!macWallpaperHitPanelsInstance) {
-    macWallpaperHitPanelsInstance = createMacWallpaperHitPanels({
-      // One above the Finder icons (the wallpaper sits one below them): above the desktop,
-      // below every normal window, the Dock and the menu bar.
-      level: controller.desktopLevel() + 2,
-      primaryHeight: () => screen.getPrimaryDisplay().bounds.height,
-    });
-  }
-  return macWallpaperHitPanelsInstance;
-}
-
-// Puts the click catchers over the controls the renderer last reported (or one over the whole
-// wallpaper while Stage Manager hides the desktop items), or takes them all down.
-// They are only up while the tap runs: a catcher takes the click away from Finder, and only the
-// tap hands it on to the wallpaper, so without it the controls would go dead.
-function syncMacWallpaperHitPanels() {
-  if (process.platform !== 'darwin') {
-    return;
-  }
-  const controller = getMacWallpaperController();
-  const live = isMacWallpaperActive
-    && isMacWallpaperInteractionEnabled
-    && !macWallpaperPendingEnter
-    && controller
-    && controller.isRunning()
-    && mainWindow
-    && !mainWindow.isDestroyed();
-  if (!live) {
-    if (macWallpaperStageManagerTimer) {
-      clearInterval(macWallpaperStageManagerTimer);
-      macWallpaperStageManagerTimer = null;
-    }
-    if (macWallpaperClickGuardInstance) {
-      macWallpaperClickGuardInstance.stop();
-    }
-    if (macWallpaperHitPanelsInstance) {
-      macWallpaperHitPanelsInstance.clear();
-    }
-    return;
-  }
-  if (!macWallpaperStageManagerTimer) {
-    macWallpaperStageState = readMacWallpaperStageState();
-    macWallpaperStageManagerTimer = setInterval(() => {
-      const next = readMacWallpaperStageState();
-      const prev = macWallpaperStageState;
-      if (next.enabled !== prev.enabled || next.hidesDesktopItems !== prev.hidesDesktopItems || next.trusted !== prev.trusted) {
-        macWallpaperStageState = next;
-        syncMacWallpaperHitPanels();
-      }
-    }, MAC_WALLPAPER_STAGE_MANAGER_POLL_MS);
-    if (typeof macWallpaperStageManagerTimer.unref === 'function') {
-      macWallpaperStageManagerTimer.unref();
-    }
-  }
-  try {
-    const bounds = mainWindow.getBounds();
-    const frame = { x: bounds.x, y: bounds.y, width: bounds.width, height: bounds.height };
-    const stage = macWallpaperStageState;
-    const coversWhole = coversWholeWallpaper(stage);
-    const wantsGuard = stage.enabled && !stage.hidesDesktopItems;
-    let guardRunning = false;
-    if (wantsGuard && stage.trusted) {
-      guardRunning = getMacWallpaperClickGuard().start(frame);
-    } else if (macWallpaperClickGuardInstance) {
-      macWallpaperClickGuardInstance.stop();
-    }
-    // Granted while Folia was running: macOS can report the grant but refuse the tap until Folia
-    // restarts. Same one-time hint, which says to restart Folia.
-    const staleGrant = wantsGuard && stage.trusted && !guardRunning
-      && macWallpaperClickGuardInstance?.lastFailure() === 'tap-failed';
-    if (staleGrant && !macWallpaperAccessibilityHinted) {
-      macWallpaperAccessibilityHinted = true;
-      notifyMacWallpaperAccessibilitySuggested();
-    }
-    if (wantsGuard && !stage.trusted && !macWallpaperAccessibilityHinted
-      && store.get(WALLPAPER_MAC_ACCESSIBILITY_ASKED_KEY) !== true) {
-      macWallpaperAccessibilityHinted = true;
-      store.set(WALLPAPER_MAC_ACCESSIBILITY_ASKED_KEY, true);
-      getMacWallpaperClickGuard().requestAccess();
-      notifyMacWallpaperAccessibilitySuggested();
-    }
-    const rects = coversWhole
-      ? [frame]
-      : toScreenHitRects(macWallpaperHitRects, bounds, mainWindow.webContents.getZoomFactor());
-    getMacWallpaperHitPanels(controller).apply(rects);
-  } catch (error) {
-    console.warn('[WallpaperMac] hit panel sync failed:', error && error.message);
-  }
-}
-
-// Stage Manager's switch and "hide desktop items", plus whether Folia holds the Accessibility
-// grant the click guard needs. Both cheap: CFPreferences and AXIsProcessTrusted, no child process.
-function readMacWallpaperStageState() {
-  const stage = readStageManagerDesktop() || { enabled: false, hidesDesktopItems: false };
-  return {
-    enabled: stage.enabled === true,
-    hidesDesktopItems: stage.hidesDesktopItems === true,
-    trusted: stage.enabled === true && stage.hidesDesktopItems !== true && isAccessibilityTrusted(),
-  };
-}
-
-// Packaged: Resources/libfolia_click_guard.dylib (built by packaging/macos/build-desktop-click-guard.mjs).
-// FOLIA_DESKTOP_CLICK_GUARD_PATH overrides it for local runs.
-function resolveMacDesktopClickGuardPath() {
-  if (process.env.FOLIA_DESKTOP_CLICK_GUARD_PATH) {
-    return process.env.FOLIA_DESKTOP_CLICK_GUARD_PATH;
-  }
-  return path.join(process.resourcesPath, 'libfolia_click_guard.dylib');
-}
-
-function getMacWallpaperClickGuard() {
-  if (!macWallpaperClickGuardInstance) {
-    macWallpaperClickGuardInstance = createMacDesktopClickGuard({ libraryPath: resolveMacDesktopClickGuardPath });
-  }
-  return macWallpaperClickGuardInstance;
-}
-
-// Stage Manager is on with the desktop icons shown and Folia lacks the Accessibility grant: clicks
-// on the bare wallpaper still send the stage aside. Asked once per session; never turns the
-// wallpaper off.
-function notifyMacWallpaperAccessibilitySuggested() {
-  if (mainWindow && !mainWindow.isDestroyed()) {
-    mainWindow.webContents.send('wallpaper-accessibility-suggested', null);
-  }
-}
-
-function flushMacWallpaperPendingDrag() {
-  if (macWallpaperDragTimer) {
-    clearTimeout(macWallpaperDragTimer);
-    macWallpaperDragTimer = null;
-  }
-  if (!macWallpaperPendingDrag) {
-    return;
-  }
-  const dragEvent = macWallpaperPendingDrag;
-  macWallpaperPendingDrag = null;
-  sendMacWallpaperMouseEvent(dragEvent);
-}
-
-// The tap only reports events it verified as bare-desktop, so nothing an app/Dock/window owns is
-// ever hijacked. Down/up/scroll pass through immediately; drag events are coalesced to the latest
-// position and flushed at ~display rate so the main -> renderer IPC does not flood.
-function forwardMacWallpaperMouse(event) {
-  if (!isMacWallpaperActive || !isMacWallpaperInteractionEnabled) {
-    return;
-  }
-  if (event.kind === 'drag' || event.kind === 'rdrag') {
-    macWallpaperPendingDrag = event; // only the most recent position survives
-    if (!macWallpaperDragTimer) {
-      macWallpaperDragTimer = setTimeout(flushMacWallpaperPendingDrag, MAC_WALLPAPER_DRAG_FLUSH_MS);
-    }
-    return;
-  }
-  flushMacWallpaperPendingDrag(); // emit any pending move first (event order + final position)
-  sendMacWallpaperMouseEvent(event);
-}
-
-// Inject one screen-space desktop mouse event into the wallpaper renderer via sendInputEvent
-// (the behind-icons window never receives these natively). Screen point -> window content point.
-function sendMacWallpaperMouseEvent(event) {
-  if (!isMacWallpaperActive || !isMacWallpaperInteractionEnabled || !mainWindow || mainWindow.isDestroyed()) {
-    return;
-  }
-  try {
-    const bounds = mainWindow.getBounds();
-    const x = Math.round(event.x - bounds.x);
-    const y = Math.round(event.y - bounds.y);
-    const webContents = mainWindow.webContents;
-    switch (event.kind) {
-      case 'down': {
-        // clickCount must be synthesised: injected events bypass the OS multi-click detector.
-        const now = Date.now();
-        const isDoubleClick = now - macWallpaperMouseDownAt.at < 500
-          && Math.abs(event.x - macWallpaperMouseDownAt.x) <= 8
-          && Math.abs(event.y - macWallpaperMouseDownAt.y) <= 8;
-        macWallpaperMouseDownAt = { at: now, x: event.x, y: event.y };
-        webContents.sendInputEvent({
-          type: 'mouseDown',
-          x,
-          y,
-          button: 'left',
-          clickCount: isDoubleClick ? 2 : 1,
-          modifiers: ['leftbuttondown'],
-        });
-        return;
-      }
-      case 'up':
-        webContents.sendInputEvent({ type: 'mouseUp', x, y, button: 'left', clickCount: 1 });
-        return;
-      case 'drag': {
-        // Injected mouseMove events carry no button state of their own; the modifier is what
-        // keeps MouseEvent.buttons=1 so Chromium does not tear the drag down mid-gesture.
-        webContents.sendInputEvent({ type: 'mouseMove', x, y, modifiers: ['leftbuttondown'] });
-        return;
-      }
-      case 'rdrag': {
-        // Right-drag mirrors the left-drag case with the right-button modifier (buttons=2).
-        webContents.sendInputEvent({ type: 'mouseMove', x, y, modifiers: ['rightbuttondown'] });
-        return;
-      }
-      case 'rdown':
-        webContents.sendInputEvent({
-          type: 'mouseDown',
-          x,
-          y,
-          button: 'right',
-          clickCount: 1,
-          modifiers: ['rightbuttondown'],
-        });
-        return;
-      case 'rup':
-        webContents.sendInputEvent({ type: 'mouseUp', x, y, button: 'right', clickCount: 1 });
-        return;
-      case 'move': {
-        if (x < 0 || y < 0 || x > bounds.width || y > bounds.height) {
-          return; // nothing to hover outside the window
-        }
-        webContents.sendInputEvent({ type: 'mouseMove', x, y });
-        return;
-      }
-      case 'scroll': {
-        if (x < 0 || y < 0 || x > bounds.width || y > bounds.height) {
-          return;
-        }
-        // Quartz line deltas scale to CSS px for Chromium's mouseWheel (calibrated with the same
-        // multiplier the reference implementation uses on-device).
-        webContents.sendInputEvent({
-          type: 'mouseWheel',
-          x,
-          y,
-          deltaX: (event.dx || 0) * 16,
-          deltaY: (event.dy || 0) * 16,
-          canScroll: true,
-        });
-        return;
-      }
-      default:
-        break;
-    }
-  } catch {
-    // ignore
-  }
-}
-
-// Only the main process reaches main.cjs (GPU/renderer children start with --type=... and exit
-// before this).
-const onWayland = Boolean(process.env.WAYLAND_DISPLAY);
-// False on the native Wayland backend: setAlwaysOnTop there is silently ignored (issue #657), so every
-// always-on-top switch is greyed out instead of showing a state the compositor never received.
-const windowAlwaysOnTopSupported = isWindowAlwaysOnTopSupported({
-  ozonePlatform: app.commandLine.getSwitchValue('ozone-platform'),
-});
-if (!windowAlwaysOnTopSupported) {
-  console.info('[Window] always-on-top unavailable: running on the native Wayland backend');
-}
-
 // Serializes ownership: the first process runs, every later one only focuses it.
 async function prepareMainProcessStartup() {
   const gotSingleInstanceLock = await acquireSingleInstanceLock();
@@ -2079,26 +867,16 @@ const mainProcessStartupPromise = prepareMainProcessStartup();
 const APP_LOCALE_KEY = 'APP_LOCALE';
 const mainLocale = {
   'zh-CN': {
-    dockNotPlaying: '未播放',
-    dockRepeat: '循环模式：{mode}',
-    dockRepeatOff: '关闭循环',
-    dockRepeatAll: '列表循环',
-    dockRepeatOne: '单曲循环',
-    dockPrevious: '上一首',
-    dockPlay: '播放',
-    dockPause: '暂停',
-    dockNext: '下一首',
     trayShowWindow: '显示窗口',
     trayHideWindow: '隐藏窗口',
-    trayOpenRemote: '小窗播放器',
-    trayUnlockRemote: '解锁小窗播放器',
+    trayOpenRemote: '桌面歌词',
+    trayUnlockRemote: '解锁桌面歌词',
     trayTransparentBackground: '透明背景',
     trayToggleClickThrough: '点击穿透',
     trayAlwaysOnTop: '窗口置顶',
-    trayAlwaysOnTopUnavailable: '窗口置顶（Wayland 下不可用）',
     trayHideTaskbar: '隐藏任务栏图标',
-    trayDesktopLyricMode: '桌面歌词',
     trayToggleWallpaperMode: '壁纸模式',
+    trayExitWallpaperMode: '退出壁纸模式',
     trayWallpaperDisplay: '壁纸显示器',
     trayWallpaperDisplayAuto: '自动',
     trayWallpaperDisplayPrimary: '主显示器',
@@ -2117,26 +895,16 @@ const mainLocale = {
     crashClose: '关闭',
   },
   'zh-TW': {
-    dockNotPlaying: '未播放',
-    dockRepeat: '迴圈模式：{mode}',
-    dockRepeatOff: '關閉迴圈',
-    dockRepeatAll: '清單迴圈',
-    dockRepeatOne: '單曲迴圈',
-    dockPrevious: '上一首',
-    dockPlay: '播放',
-    dockPause: '暫停',
-    dockNext: '下一首',
     trayShowWindow: '顯示視窗',
     trayHideWindow: '隱藏視窗',
-    trayOpenRemote: '小窗播放器',
-    trayUnlockRemote: '解鎖小窗播放器',
+    trayOpenRemote: '桌面歌詞',
+    trayUnlockRemote: '解鎖桌面歌詞',
     trayTransparentBackground: '透明背景',
     trayToggleClickThrough: '點選穿透',
     trayAlwaysOnTop: '視窗置頂',
-    trayAlwaysOnTopUnavailable: '視窗置頂（Wayland 下不可用）',
     trayHideTaskbar: '隱藏工作列圖示',
-    trayDesktopLyricMode: '桌面歌詞',
     trayToggleWallpaperMode: '桌布模式',
+    trayExitWallpaperMode: '退出桌布模式',
     trayWallpaperDisplay: '桌布顯示器',
     trayWallpaperDisplayAuto: '自動',
     trayWallpaperDisplayPrimary: '主顯示器',
@@ -2155,26 +923,16 @@ const mainLocale = {
     crashClose: '關閉',
   },
   en: {
-    dockNotPlaying: 'Not Playing',
-    dockRepeat: 'Repeat: {mode}',
-    dockRepeatOff: 'Off',
-    dockRepeatAll: 'All',
-    dockRepeatOne: 'One',
-    dockPrevious: 'Previous Track',
-    dockPlay: 'Play',
-    dockPause: 'Pause',
-    dockNext: 'Next Track',
     trayShowWindow: 'Show Window',
     trayHideWindow: 'Hide Window',
-    trayOpenRemote: 'Mini Player',
-    trayUnlockRemote: 'Unlock Mini Player',
+    trayOpenRemote: 'Desktop Lyrics',
+    trayUnlockRemote: 'Unlock Desktop Lyrics',
     trayTransparentBackground: 'Transparent Background',
     trayToggleClickThrough: 'Click-Through',
     trayAlwaysOnTop: 'Always on Top',
-    trayAlwaysOnTopUnavailable: 'Always on Top (unavailable on Wayland)',
     trayHideTaskbar: 'Hide Taskbar Icon',
-    trayDesktopLyricMode: 'Desktop Lyrics',
     trayToggleWallpaperMode: 'Wallpaper Mode',
+    trayExitWallpaperMode: 'Exit Wallpaper Mode',
     trayWallpaperDisplay: 'Wallpaper Display',
     trayWallpaperDisplayAuto: 'Automatic',
     trayWallpaperDisplayPrimary: 'Primary',
@@ -2193,26 +951,16 @@ const mainLocale = {
     crashClose: 'Close',
   },
   in: {
-    dockNotPlaying: 'Tidak diputar',
-    dockRepeat: 'Ulangi: {mode}',
-    dockRepeatOff: 'Nonaktif',
-    dockRepeatAll: 'Semua',
-    dockRepeatOne: 'Satu',
-    dockPrevious: 'Lagu Sebelumnya',
-    dockPlay: 'Putar',
-    dockPause: 'Jeda',
-    dockNext: 'Lagu Berikutnya',
     trayShowWindow: 'Tampilkan Jendela',
     trayHideWindow: 'Sembunyikan Jendela',
-    trayOpenRemote: 'Pemutar Mini',
-    trayUnlockRemote: 'Buka Kunci Pemutar Mini',
+    trayOpenRemote: 'Lirik Desktop',
+    trayUnlockRemote: 'Buka Kunci Lirik Desktop',
     trayTransparentBackground: 'Latar Belakang Transparan',
     trayToggleClickThrough: 'Click-Through',
     trayAlwaysOnTop: 'Selalu di Atas',
-    trayAlwaysOnTopUnavailable: 'Selalu di Atas (tidak tersedia di Wayland)',
     trayHideTaskbar: 'Sembunyikan Ikon Taskbar',
-    trayDesktopLyricMode: 'Lirik Desktop',
     trayToggleWallpaperMode: 'Mode Wallpaper',
+    trayExitWallpaperMode: 'Keluar Mode Wallpaper',
     trayWallpaperDisplay: 'Layar Wallpaper',
     trayWallpaperDisplayAuto: 'Otomatis',
     trayWallpaperDisplayPrimary: 'Utama',
@@ -2369,23 +1117,20 @@ installCrashHandlers({
       || (contents === mainWindow?.webContents && shouldReloadMainRenderer(mainWindow, details))
     )
   ),
-  beforeExit: () => hifiSession.killSync(),
+  beforeExit: () => {
+    hifiSession.killSync();
+    stopSpectrumHost();
+  },
 });
 
 
 let mainWindow = null;
-// macOS only; off macOS every call on it does nothing.
-const macDockMenu = createMacDockMenu({
-  app,
-  Menu,
-  isSupported: process.platform === 'darwin',
-  getMainWindow: () => mainWindow,
-  getLocale: () => getMainLocale(),
-  sendTransport: (action) => sendThumbarAction(action),
-});
 let remoteControlWindow = null;
 let appTray = null;
 let latestRemoteControlSnapshot = null;
+// Display-change timers scheduled inside whenReady; hoisted so before-quit can clear them.
+let wallpaperGeometryTimer = null;
+let wallpaperDisplaysChangedTimer = null;
 let remoteControlAlwaysOnTop = false;
 let remoteControlSkipTaskbarEnabled = false;
 let remoteControlHideTitlebarEnabled = false;
@@ -2451,8 +1196,6 @@ const REMOTE_CONTROL_ALWAYS_ON_TOP_SETTING_KEY = 'REMOTE_CONTROL_ALWAYS_ON_TOP';
 const REMOTE_CONTROL_SKIP_TASKBAR_SETTING_KEY = 'REMOTE_CONTROL_SKIP_TASKBAR';
 const MAIN_WINDOW_ALWAYS_ON_TOP_SETTING_KEY = 'MAIN_WINDOW_ALWAYS_ON_TOP';
 const TRANSPARENT_PLAYER_BACKGROUND_SETTING_KEY = 'TRANSPARENT_PLAYER_BACKGROUND';
-// macOS 原生红绿灯（设置 → 桌面）：默认关，开了才把自绘的最小化/最大化/关闭换成系统红绿灯。
-const USE_NATIVE_MAC_TRAFFIC_LIGHTS_SETTING_KEY = 'USE_NATIVE_MAC_TRAFFIC_LIGHTS';
 const VOICE_INPUT_PAUSE_ENABLED_SETTING_KEY = 'VOICE_INPUT_PAUSE_ENABLED';
 const PREVENT_DISPLAY_SLEEP_DURING_PLAYBACK_SETTING_KEY = 'PREVENT_DISPLAY_SLEEP_DURING_PLAYBACK';
 // Master switch for the experimental mod system. Off by default: with it off no
@@ -2462,11 +1205,11 @@ const MOD_SYSTEM_ENABLED_SETTING_KEY = 'MOD_SYSTEM_ENABLED';
 
 const DEFAULT_LYRIC_API_PORT = 32109;
 const WINDOWS_APP_USER_MODEL_ID = 'top.izuna.foliamajor';
-const REMOTE_CONTROL_WINDOW_TITLE = 'Folia Mini Player';
+const REMOTE_CONTROL_WINDOW_TITLE = 'Folia 桌面歌词';
 const WINDOW_PLAYBACK_HANDOFF_REQUEST_TIMEOUT_MS = 800;
 const bundledAppIconPath = path.join(__dirname, '../build/icon.png');
 const extraResourceIconPath = path.join(process.resourcesPath, 'icon.png');
-// 托盘图标全套改用彩色小图（16 + 32@2x），不再走 macOS 的单色模板图。
+// 托盘图标全套改用彩色小图（16 + 32@2x）。
 const bundledTrayIconPath = path.join(__dirname, '../build/trayIcon.png');
 const bundledTrayIcon2xPath = path.join(__dirname, '../build/trayIcon@2x.png');
 const extraResourceTrayIconPath = path.join(process.resourcesPath, 'trayIcon.png');
@@ -2506,18 +1249,15 @@ function loadThumbarIcon(name) {
   });
 }
 
-const THUMBAR_BUTTON_ICONS = process.platform === 'win32'
-  ? {
-    previous: loadThumbarIcon('previous.png'),
-    play: loadThumbarIcon('play.png'),
-    pause: loadThumbarIcon('pause.png'),
-    next: loadThumbarIcon('next.png'),
-  }
-  : null;
+const THUMBAR_BUTTON_ICONS = {
+  previous: loadThumbarIcon('previous.png'),
+  play: loadThumbarIcon('play.png'),
+  pause: loadThumbarIcon('pause.png'),
+  next: loadThumbarIcon('next.png'),
+};
 
-// 托盘图标：三个平台统一用主图标缩出来的 16px / 32px@2x。
-// 以前 macOS 走单色模板图、Windows/Linux 直接拿 512px 的 APP_ICON_PATH 让系统缩，
-// 两边的观感对不上；现在都读 build/trayIcon*.png——就是主图标本身，不再另做一套配色。
+// 托盘图标用主图标缩出来的 16px / 32px@2x：直接读 build/trayIcon*.png——就是主图标本身，
+// 不再另做一套配色。
 function createTrayIconImage() {
   if (!nativeImage || typeof nativeImage.createFromPath !== 'function') {
     return APP_ICON_PATH;
@@ -2592,13 +1332,11 @@ function getPublicSettings() {
     [MOD_SYSTEM_ENABLED_SETTING_KEY]: readStoredBoolean(MOD_SYSTEM_ENABLED_SETTING_KEY, false),
     [BACKGROUND_THROTTLING_SETTING_KEY]: readStoredBoolean(BACKGROUND_THROTTLING_SETTING_KEY, false),
     'enable_player_page_native_blur': store.get('enable_player_page_native_blur') === true,
-    'wallpaper_attach_mode': process.platform === 'win32' ? wallpaperWindowsAttachMode : null,
+    'wallpaper_attach_mode': wallpaperWindowsAttachMode,
     [GPU_PREFERENCE_SETTING_KEY]: readGpuPreference(store),
+    [NATIVE_SMTC_SETTING_KEY]: nativeSmtcStatus.supported && readStoredBoolean(NATIVE_SMTC_SETTING_KEY, false),
     [WALLPAPER_MODE_SETTING_KEY]: isWallpaperModeEnabled(),
     [WALLPAPER_ENTRY_CONFIRMED_SETTING_KEY]: readStoredBoolean(WALLPAPER_ENTRY_CONFIRMED_SETTING_KEY, false),
-    [WALLPAPER_MAC_AUTOHIDE_DOCK_SETTING_KEY]: readStoredBoolean(WALLPAPER_MAC_AUTOHIDE_DOCK_SETTING_KEY, true),
-    // Not a stored setting: whether always-on-top can take effect in this process at all.
-    'window_always_on_top_supported': windowAlwaysOnTopSupported,
   };
 }
 
@@ -2632,7 +1370,6 @@ const displaySleepBlocker = createDisplaySleepBlocker(powerSaveBlocker);
 // The developer debug module: the runtime log and the memory monitor, both switched from
 // Settings > Developer. Created BEFORE the analysis host, which logs through it.
 createDebugHost({ app, ipcMain, store, BrowserWindow, isTrustedSender: isFirstPartyWindowContents });
-logLinuxVulkanChoice(linuxVulkan, linuxGraphicsMode);
 
 // 外部组件（用户自备的模型权重）：路径、状态与组件页的通道。分析进程要先拿到它的目录列表，
 // 所以它必须先建。见 electron/components/ 与 docs/plans/optional-assets.md。
@@ -2655,7 +1392,7 @@ createAnalysisHost({
 // The shadow spectrum (window.electron.spectrumEnsure and friends): a second mpv decodes the file to
 // PCM without opening an audio device, the main process turns it into a bands file cached under
 // userData. Playback never waits for it. See electron/spectrum/ and docs/plans/hifi-shadow-spectrum.md.
-createSpectrumHost({
+spectrumHost = createSpectrumHost({
   app, ipcMain, isTrustedSender: isFirstPartyWindowContents,
   // hifiIpc is created later in this file; the closure is only called once a song asks for a spectrum.
   resolveMpvPath: async () => {
@@ -2846,7 +1583,7 @@ function isMainWindowFullscreen(win) {
 }
 
 function setMainWindowFullscreen(win, fullscreen) {
-  if (process.platform === 'win32' && win.__wallpaperWindowTransparent === true) {
+  if (win.__wallpaperWindowTransparent === true) {
     if (isMainWindowFullscreen(win) === fullscreen) {
       return;
     }
@@ -3133,7 +1870,6 @@ function buildRemoteControlWindowSettings() {
     clickThrough: remoteControlClickThroughEnabled,
     expandCover: remoteControlExpandCoverEnabled,
     textShade: remoteControlTextShadeEnabled,
-    alwaysOnTopSupported: windowAlwaysOnTopSupported,
   };
 }
 
@@ -3168,11 +1904,6 @@ function applyMainWindowAlwaysOnTop() {
   }
 
   mainWindow.setAlwaysOnTop(mainWindowAlwaysOnTop, 'screen-saver');
-  // Electron's setAlwaysOnTop poisons this window's later simple-full-screen presentation
-  // (measured on-device: content presented 33pt below the window top, empty menu-bar strip
-  // above the wallpaper — sticky for the life of the window). Mark it so the mac wallpaper
-  // entry rebuilds the window instead of sinking a poisoned one.
-  mainWindow.__macAlwaysOnTopElectronTouched = true;
   if (mainWindowAlwaysOnTop && typeof mainWindow.moveTop === 'function') {
     mainWindow.moveTop();
   }
@@ -3195,158 +1926,20 @@ function setMainWindowAlwaysOnTop(enabled) {
   return mainWindowAlwaysOnTop;
 }
 
-function isDesktopLyricModeActive() {
-  return mainWindowClickThroughEnabled
-    && mainWindowAlwaysOnTop
-    && isTransparentPlayerBackgroundEnabled()
-    && mainWindowSkipTaskbarEnabled;
-}
-
-async function setDesktopLyricMode(enabled) {
-  const nextEnabled = Boolean(enabled);
-  if (nextEnabled && isWallpaperModeEnabled()) {
-    return false;
-  }
-
-  // The preset has no state of its own: it only applies one exact combination of independent
-  // window switches. Drop click-through before a possible window rebuild, then reapply it last.
-  setMainWindowClickThroughEnabled(false);
-  setMainWindowAlwaysOnTop(nextEnabled);
-  persistMainWindowSkipTaskbarEnabled(nextEnabled);
-  if (isTransparentPlayerBackgroundEnabled() !== nextEnabled) {
-    await setMainWindowTransparentModeFromRemote(nextEnabled);
-  }
-  if (nextEnabled) {
-    setMainWindowClickThroughEnabled(true);
-  }
-  return nextEnabled;
-}
-
+// Resets the window presentation to the default: the four independent window switches all off.
+// Click-through goes first (it may rebuild the window), transparency last, as before.
 async function resetMainWindowPresentation() {
-  return setDesktopLyricMode(false);
-}
-
-/**
- * 桌面歌词此刻是什么样。
- *
- * 这个模式没有自己的开关：它就是四个窗口开关同时为真的那一种组合
- * （点击穿透 + 置顶 + 播放背景透明 + 跳过任务栏），所以状态只能读组合，不能读某个变量。
- * supported 讲的是「现在能不能应用」——没有主窗口就没有可整形的对象。
- */
-function readDesktopLyricModeState() {
-  return {
-    active: isDesktopLyricModeActive(),
-    wallpaperActive: isWallpaperModeEnabled(),
-    supported: Boolean(mainWindow && !mainWindow.isDestroyed()),
-  };
-}
-
-function notifyDesktopLyricModeChanged() {
-  if (mainWindow && !mainWindow.isDestroyed()) {
-    mainWindow.webContents.send('desktop-lyric-changed', readDesktopLyricModeState());
-  }
-}
-
-/**
- * 应用桌面歌词模式，并把结果讲清楚。
- *
- * 壁纸模式优先：壁纸开着时进入桌面歌词会静默失败（见 setDesktopLyricMode），
- * 这里把它变成一条可分辨的结果，让设置页能说明原因而不只是「没反应」。
- * 自动退壁纸要 relaunch，只留在托盘那条路径上（enableDesktopLyricsLeavingWallpaperMode）。
- */
-/**
- * 开发态闸门。
- *
- * 这个模式会把整窗变成点击穿透 + 置顶 + 隐藏任务栏，而 dev 实例没有打包版的常驻托盘，
- * 一旦开着就只剩重启能回来（2026-11-18 就这么把人锁在外面一次）。
- * 所以默认在未打包时拒绝进入；要调试就显式给 FOLIA_ALLOW_DESKTOP_LYRIC_DEV=1，
- * 放行后 5 分钟自动回落——够看清楚效果，又不会把调试者关在里面。
- */
-const DESKTOP_LYRIC_DEV_OVERRIDE = process.env.FOLIA_ALLOW_DESKTOP_LYRIC_DEV === '1';
-const DESKTOP_LYRIC_DEV_REVERT_MS = 5 * 60 * 1000;
-let desktopLyricDevRevertTimer = null;
-
-function clearDesktopLyricDevRevert() {
-  if (desktopLyricDevRevertTimer) {
-    clearTimeout(desktopLyricDevRevertTimer);
-    desktopLyricDevRevertTimer = null;
-  }
-}
-
-function scheduleDesktopLyricDevRevert() {
-  clearDesktopLyricDevRevert();
-  if (app.isPackaged) {
-    return;
-  }
-  desktopLyricDevRevertTimer = setTimeout(() => {
-    desktopLyricDevRevertTimer = null;
-    if (!isDesktopLyricModeActive()) {
-      return;
-    }
-    console.warn('[DesktopLyric] dev build: five minutes are up, turning the mode back off');
-    void setDesktopLyricMode(false).then(() => {
-      refreshTrayMenu();
-      notifyDesktopLyricModeChanged();
-    });
-  }, DESKTOP_LYRIC_DEV_REVERT_MS);
-  if (typeof desktopLyricDevRevertTimer.unref === 'function') {
-    desktopLyricDevRevertTimer.unref();
-  }
-}
-
-async function applyDesktopLyricMode(enabled) {
-  const nextEnabled = Boolean(enabled);
-  if (nextEnabled && isWallpaperModeEnabled()) {
-    return { applied: false, reason: 'wallpaper', state: readDesktopLyricModeState() };
-  }
-  if (nextEnabled && !app.isPackaged && !DESKTOP_LYRIC_DEV_OVERRIDE) {
-    console.warn(
-      '[DesktopLyric] refused: this build is not packaged, and the mode leaves no way back without a restart. '
-        + 'Start with FOLIA_ALLOW_DESKTOP_LYRIC_DEV=1 to try it (it turns itself off after five minutes).'
-    );
-    return { applied: false, reason: 'dev', state: readDesktopLyricModeState() };
-  }
-
-  await setDesktopLyricMode(nextEnabled);
-  if (nextEnabled) {
-    scheduleDesktopLyricDevRevert();
-  } else {
-    clearDesktopLyricDevRevert();
+  setMainWindowClickThroughEnabled(false);
+  setMainWindowAlwaysOnTop(false);
+  persistMainWindowSkipTaskbarEnabled(false);
+  if (isTransparentPlayerBackgroundEnabled()) {
+    await setMainWindowTransparentModeFromRemote(false);
   }
   refreshTrayMenu();
-  notifyDesktopLyricModeChanged();
-  return { applied: true, state: readDesktopLyricModeState() };
-}
-
-async function enableDesktopLyricsLeavingWallpaperMode() {
-  store.set(WALLPAPER_MODE_SETTING_KEY, false);
-  refreshTrayMenu();
-
-  if (process.platform === 'linux') {
-    mainWindowAlwaysOnTop = true;
-    mainWindowSkipTaskbarEnabled = true;
-    store.set(MAIN_WINDOW_ALWAYS_ON_TOP_SETTING_KEY, true);
-    store.set(HIDE_TASKBAR_ICON_SETTING_KEY, true);
-    store.set(TRANSPARENT_PLAYER_BACKGROUND_SETTING_KEY, true);
-    process.env.FOLIA_PENDING_DESKTOP_LYRIC = '1';
-    scheduleWallpaperModeRelaunch(false);
-    return;
-  }
-
-  wallpaperModeRelaunchGeneration += 1;
-  const generation = wallpaperModeRelaunchGeneration;
-  if (wallpaperModeRelaunchTimer) {
-    clearTimeout(wallpaperModeRelaunchTimer);
-    wallpaperModeRelaunchTimer = null;
-  }
-  await relaunchForWallpaperModeChange(false, generation);
-  await setDesktopLyricMode(true);
-  refreshTrayMenu();
+  return true;
 }
 
 function refreshTrayMenu() {
-  // The Dock menu shares the tray's triggers (locale, window coming and going); it skips unchanged menus.
-  macDockMenu.refresh();
   if (!appTray) {
     return;
   }
@@ -3366,7 +1959,7 @@ function refreshTrayMenu() {
   // switches those modes are made of, then reset and quit. Every switch is one click away, and a
   // mode and its parts stay visible together so the checkboxes explain each other. The one
   // submenu is the wallpaper display: a list to pick from, not a switch.
-  const wallpaperDisplayItem = isWallpaperModeSupportedPlatform() ? buildWallpaperDisplayTrayItem(locale) : null;
+  const wallpaperDisplayItem = buildWallpaperDisplayTrayItem(locale);
   const menu = Menu.buildFromTemplate([
     {
       label: isMainWindowVisible() ? locale.trayHideWindow : locale.trayShowWindow,
@@ -3396,33 +1989,20 @@ function refreshTrayMenu() {
     }] : []),
     { type: 'separator' },
     {
-      label: locale.trayDesktopLyricMode,
-      type: 'checkbox',
-      checked: isDesktopLyricModeActive(),
-      enabled: hasMainWindow,
-      click: () => {
-        const nextEnabled = !isDesktopLyricModeActive();
-        if (nextEnabled && isWallpaperModeEnabled()) {
-          // 从壁纸模式进桌面歌词要先退出壁纸，那一步会 relaunch，只能走这条托盘路径。
-          void enableDesktopLyricsLeavingWallpaperMode();
-          return;
-        }
-        // 与设置页同一个入口：应用、刷新托盘、把新状态广播给渲染进程。
-        void applyDesktopLyricMode(nextEnabled);
-      },
-    },
-    ...(isWallpaperModeSupportedPlatform() ? [{
       label: locale.trayToggleWallpaperMode,
       type: 'checkbox',
       checked: isWallpaperModeEnabled(),
       click: () => {
         const nextEnabled = !isWallpaperModeEnabled();
+        if (!nextEnabled) {
+          void exitWallpaperMode();
+          return;
+        }
         // Entering is a user-initiated switch, so the first entry asks for confirmation through the
         // renderer and then enters through save-settings. Once the renderer has recorded that first
         // entry, there is no dialog left to show: enter directly instead of bringing the window
         // forward for nothing. Leaving never needs a confirmation.
         if (
-          nextEnabled &&
           !readStoredBoolean(WALLPAPER_ENTRY_CONFIRMED_SETTING_KEY, false) &&
           requestWallpaperEntryConfirmation({ mainWindow, focusMainWindow, isClickThroughActive: () => mainWindowClickThroughEnabled })
         ) {
@@ -3430,20 +2010,19 @@ function refreshTrayMenu() {
           refreshTrayMenu();
           return;
         }
-        // NOTE: no Electron window calls here. Calling setAlwaysOnTop/setIgnoreMouseEvents
-        // on the window right before the entry poisons the upcoming simple-full-screen
-        // presentation (measured on-device: the content is presented 33pt low, leaving an
-        // empty menu-bar strip above the wallpaper). The wallpaper entry asserts click-
-        // through and the always-on-top state itself (state-only flip + level sink).
         store.set(WALLPAPER_MODE_SETTING_KEY, nextEnabled);
-        if (nextEnabled) {
-          // Either the renderer already accepted the warning, or it could not answer (destroyed,
-          // loading, crashed, click-through) and the click wins over the dialog. Entering counts
-          // as the first use either way, so the next tray click must not ask again.
-          store.set(WALLPAPER_ENTRY_CONFIRMED_SETTING_KEY, true);
-        }
+        // Either the renderer already accepted the warning, or it could not answer (destroyed,
+        // loading, crashed, click-through) and the click wins over the dialog. Entering counts
+        // as the first use either way, so the next tray click must not ask again.
+        store.set(WALLPAPER_ENTRY_CONFIRMED_SETTING_KEY, true);
         refreshTrayMenu();
-        scheduleWallpaperModeRelaunch(nextEnabled);
+        scheduleWallpaperModeRelaunch(true);
+      },
+    },
+    ...(wallpaperOn ? [{
+      label: locale.trayExitWallpaperMode,
+      click: () => {
+        void exitWallpaperMode();
       },
     }] : []),
     ...(wallpaperDisplayItem ? [wallpaperDisplayItem] : []),
@@ -3471,11 +2050,10 @@ function refreshTrayMenu() {
       },
     },
     {
-      // Native Wayland ignores the request; the label says so, since a tray menu has no tooltip on Linux.
-      label: windowAlwaysOnTopSupported ? locale.trayAlwaysOnTop : locale.trayAlwaysOnTopUnavailable,
+      label: locale.trayAlwaysOnTop,
       type: 'checkbox',
-      checked: windowAlwaysOnTopSupported && mainWindowAlwaysOnTop,
-      enabled: hasMainWindow && !wallpaperOn && windowAlwaysOnTopSupported,
+      checked: mainWindowAlwaysOnTop,
+      enabled: hasMainWindow && !wallpaperOn,
       click: () => {
         setMainWindowAlwaysOnTop(!mainWindowAlwaysOnTop);
       },
@@ -4512,24 +3090,15 @@ function isCursorInsideMainWindowClickThroughUnlockHotspot() {
 
   const bounds = mainWindow.getBounds();
   const cursor = screen.getCursorScreenPoint();
-  const scale = process.platform === 'darwin' ? mainWindow.webContents.getZoomFactor() : 1;
   // Docked DevTools can make the page narrower than the native window.
   return isCursorInsideUnlockHotspot({
     bounds, cursor,
-    hotspot: resolveUnlockHotspot(MAIN_WINDOW_CLICK_THROUGH_UNLOCK_HOTSPOT, {
-      nativeTrafficLights: mainWindow.__nativeTrafficLights === true,
-      side: mainWindowUnlockHoverRequests.getSide(),
-    }),
+    hotspot: MAIN_WINDOW_CLICK_THROUGH_UNLOCK_HOTSPOT,
     side: mainWindowUnlockHoverRequests.getSide(),
-    viewportWidth: process.platform === 'darwin' ? mainWindowUnlockHoverRequests.getViewportWidth() : null,
-    viewportOrigin: process.platform === 'darwin' ? mainWindowUnlockHoverRequests.getViewportOrigin(bounds) : null,
-    scale,
   });
 }
 
 const mainWindowUnlockHoverRequests = createUnlockHoverRequests({
-  platform: process.platform,
-  pollCursor: () => syncMainWindowClickThroughUnlockHoverFromCursor(),
   setHover: (active) => setMainWindowClickThroughUnlockHover(active),
 });
 
@@ -4545,14 +3114,6 @@ function startMainWindowClickThroughUnlockHoverMonitor() {
   if (mainWindowClickThroughUnlockHoverTimer) {
     return;
   }
-  // Wayland exposes neither window position nor a global cursor: getBounds() sits at (0,0) and
-  // getCursorScreenPoint() stays (0,0), so this poll would read "outside" every tick and fight the
-  // renderer's mousemove hit test (the unlock button blinks every interval and can't be clicked).
-  // The renderer keeps receiving mouse-move while ignoring there, so it drives the hotspot alone.
-  if (process.platform === 'linux' && onWayland) {
-    return;
-  }
-
   syncMainWindowClickThroughUnlockHoverFromCursor();
   mainWindowClickThroughUnlockHoverTimer = setInterval(
     syncMainWindowClickThroughUnlockHoverFromCursor,
@@ -4583,11 +3144,9 @@ function applyMainWindowMouseIgnoreState() {
 }
 
 function setMainWindowClickThroughEnabled(enabled) {
-  // Refuse to enable on wallpaper modes: Windows sinks the window below the desktop-icon layer,
-  // where real clicks never reach it; the live macOS session forces the window mouse-transparent
-  // at the full-screen presentation layer, where an unlock hotspot would eat the desktop clicks
-  // the session forwards through its tap. The state stays off.
-  if (Boolean(enabled) && (isWindowsWallpaperMode() || isMacWallpaperActive)) {
+  // Refuse to enable in wallpaper mode: Windows sinks the window below the desktop-icon layer,
+  // where real clicks never reach it. The state stays off.
+  if (Boolean(enabled) && isWindowsWallpaperMode()) {
     return mainWindowClickThroughEnabled;
   }
 
@@ -4637,9 +3196,6 @@ function sendRemoteControlSnapshot(snapshot) {
 // look's large cover fills that part, so a pointer resting there must not swap the looks back
 // and forth. That part lets clicks through while the cursor is over it; the cursor is then in the
 // window, so the card is in use and the part is empty.
-// On a Wayland session this cannot be answered: a client is told neither where the cursor is
-// on the screen nor where its own window is. There nothing is polled, the question is answered
-// with null, and the page uses its own mouse events instead.
 const REMOTE_CONTROL_POINTER_POLL_INTERVAL_MS = 80;
 let remoteControlPointerInside = false;
 let remoteControlPointerTimer = null;
@@ -4679,7 +3235,7 @@ function syncRemoteControlMouseIgnore() {
   }
 
   const ignore = remoteControlClickThroughEnabled
-    || (!onWayland && isPointOverRemoteControlStrip(win.getBounds(), screen.getCursorScreenPoint()));
+    || isPointOverRemoteControlStrip(win.getBounds(), screen.getCursorScreenPoint());
   if (ignore !== remoteControlMouseIgnored) {
     remoteControlMouseIgnored = applyRemoteControlMouseIgnore(win, ignore);
   }
@@ -4760,7 +3316,7 @@ function setRemoteControlQueueExpansion(win, wantedHeight, { preview = false, di
   const next = Number.isFinite(wantedHeight) && wantedHeight > 0
     ? getRemoteControlQueueExpansion(
       cardBounds,
-      onWayland ? null : screen.getDisplayMatching(cardBounds).workArea,
+      screen.getDisplayMatching(cardBounds).workArea,
       wantedHeight,
       remoteControlQueueExpansion?.direction ?? direction,
     )
@@ -4844,9 +3400,7 @@ function createRemoteControlWindow() {
   remoteControlPointerInside = false;
   remoteControlMouseIgnored = false;
   clearInterval(remoteControlPointerTimer);
-  remoteControlPointerTimer = onWayland
-    ? null
-    : setInterval(pollRemoteControlPointer, REMOTE_CONTROL_POINTER_POLL_INTERVAL_MS);
+  remoteControlPointerTimer = setInterval(pollRemoteControlPointer, REMOTE_CONTROL_POINTER_POLL_INTERVAL_MS);
   broadcastPlaybackSyncBridgeStatus();
   // Capture exclusion belongs to the fourth background only: a reload must not leave the window out
   // of every screenshot from then on. The page turns it back on when it needs it.
@@ -4859,14 +3413,12 @@ function createRemoteControlWindow() {
     event.preventDefault();
     win.setTitle(REMOTE_CONTROL_WINDOW_TITLE);
   });
-  if (process.platform === 'win32') {
-    win.on('will-move', (event, newBounds) => keepRemoteControlCoverOnScreen(win, event, newBounds));
-  }
+  win.on('will-move', (event, newBounds) => keepRemoteControlCoverOnScreen(win, event, newBounds));
   // Remember where the window last sat: after a drag, and again when it closes so an undragged
   // window keeps the spot it opened on.
-  // macOS fires 'moved' on every frame of a drag and electron-store rewrites config.json
-  // synchronously on each set, so the save after a move waits until the window has settled, the
-  // same way the main window's state is saved; 'close' saves at once and drops the pending one.
+  // electron-store rewrites config.json synchronously on each set, so the save after a move waits
+  // until the window has settled, the same way the main window's state is saved; 'close' saves at
+  // once and drops the pending one.
   let remoteControlPositionSaveTimer = null;
   const clearRemoteControlPositionSaveTimer = () => {
     clearTimeout(remoteControlPositionSaveTimer);
@@ -5007,12 +3559,6 @@ function createWindow(options = {}) {
   // window remembers what it was built as so the reconcile path can detect mismatches.
   const useTransparentWindow = isTransparentPlayerBackgroundEnabled()
     && !(useWindowsWallpaper && !isWindowsWallpaperTransparentSupported());
-  // macOS 正常模式：开了「原生红绿灯」设置才用 hidden 标题栏替代自绘窗口按钮；
-  // 壁纸模式仍是完全无边框，沉进桌面层的窗口不能带着红绿灯。默认关，关时与主线行为一致。
-  const useMacNativeTrafficLights = process.platform === 'darwin'
-    && !isWallpaperModeEnabled()
-    && !useWallpaperGeometry
-    && readStoredBoolean(USE_NATIVE_MAC_TRAFFIC_LIGHTS_SETTING_KEY, false);
   const enableNativeBlur = store.get('enable_player_page_native_blur') === true;
   let win;
   try {
@@ -5022,20 +3568,15 @@ function createWindow(options = {}) {
       // 壁纸模式下几何由 helper 决定，这里的最小值不参与，所以只在普通窗口里收紧。
       minWidth: useWallpaperGeometry ? 350 : Math.min(MAIN_WINDOW_MIN_WIDTH, screen.getPrimaryDisplay().workArea.width),
       minHeight: useWallpaperGeometry ? 100 : Math.min(MAIN_WINDOW_MIN_HEIGHT, screen.getPrimaryDisplay().workArea.height),
-      // macOS 正常模式：hidden 标题栏保留系统红绿灯，内容仍铺满整窗；
-      // 其余平台（以及 mac 壁纸模式）保持完全无边框。
-      ...(useMacNativeTrafficLights
-        ? { titleBarStyle: 'hidden', trafficLightPosition: { x: 14, y: 11 } }
-        : { frame: false }),
+      frame: false,
       transparent: useTransparentWindow,
       hasShadow: !useTransparentWindow,
       // Windows wallpaper mode must drop WS_THICKFRAME entirely: with it, Windows treats the
       // window as frame-bearing and the geometry work leaves frame-width gaps at the screen
       // edges (and the pre-attach bounds get adjusted off the requested display rect).
-      thickFrame: process.platform === 'win32' ? !useTransparentWindow && !useWindowsWallpaper : undefined,
+      thickFrame: !useTransparentWindow && !useWindowsWallpaper,
       backgroundColor: (useTransparentWindow || enableNativeBlur) ? '#00000000' : '#09090b',
-      vibrancy: (!useTransparentWindow && enableNativeBlur) && process.platform === 'darwin' ? 'fullscreen-ui' : undefined,
-      backgroundMaterial: (!useTransparentWindow && enableNativeBlur) && process.platform === 'win32' ? 'acrylic' : undefined,
+      backgroundMaterial: (!useTransparentWindow && enableNativeBlur) ? 'acrylic' : undefined,
       autoHideMenuBar: true,
       icon: APP_ICON_PATH,
       skipTaskbar: mainWindowSkipTaskbarEnabled,
@@ -5069,12 +3610,10 @@ function createWindow(options = {}) {
     // 下限 / 比例 / 纠正都在一处（含渲染进程 resizeTo 能绕过的情形）。
     applyWindowGeometryRules(win);
   }
-  // 这个窗口是不是带着系统红绿灯建的：设置改了要到下次建窗才生效，渲染层和解锁热区都按窗口实际的样子来。
-  win.__nativeTrafficLights = useMacNativeTrafficLights;
   win.__wallpaperGeometry = useWallpaperGeometry;
   win.__transparentFullscreen = false;
 
-  if (process.platform === 'win32' && useTransparentWindow) {
+  if (useTransparentWindow) {
     win.webContents.on('before-input-event', (event, input) => {
       if (input.type !== 'keyDown' || input.key !== 'F11' || input.isAutoRepeat) {
         return;
@@ -5086,8 +3625,6 @@ function createWindow(options = {}) {
     });
   }
 
-  macDockMenu.attach(win);
-
   // A window that stops answering: only noted, for the watchdog and the crash dialog below. There
   // is no mod system to reopen the window without.
   win.on('unresponsive', () => {
@@ -5096,6 +3633,12 @@ function createWindow(options = {}) {
   win.on('responsive', () => {
     // It answers again: the question is no longer true, so it is taken down.
     noteWindowNotStuck(win);
+  });
+  win.webContents.on('render-process-gone', () => {
+    if (win === mainWindow) nativeSmtc.suspend();
+  });
+  win.webContents.on('did-navigate', () => {
+    if (win === mainWindow) nativeSmtc.suspend();
   });
   win.webContents.on('render-process-gone', (_event, details) => {
     // Whatever ended it, the page that may have been stuck is gone.
@@ -5110,12 +3653,8 @@ function createWindow(options = {}) {
     // Reloading the webContents restores the UI in place; the full window rebuild
     // (rebuildWindowsWallpaperSession) is reserved for the window-destroyed case where the
     // WorkerW teardown took the window with it.
-    // macOS: same in-place reload — the desktop level / all-spaces / click-through live on the
-    // BrowserWindow, which a page crash does not destroy, and the new page re-reads the stored
-    // wallpaper_mode through the usual settings sync.
     const crashed = details?.reason === 'crashed' && !win.isDestroyed();
-    const macWallpaperCrash = process.platform === 'darwin' && isMacWallpaperMode();
-    if ((useWindowsWallpaper || macWallpaperCrash) && crashed) {
+    if (useWindowsWallpaper && crashed) {
       win.webContents.reload();
       return;
     }
@@ -5154,22 +3693,11 @@ function createWindow(options = {}) {
     win.webContents.once('did-finish-load', () => startupTrace.mark('main', 'didFinishLoad'));
   }
   isolateFirstPartyWindow(win);
-  if (useMacNativeTrafficLights) {
-    // 先藏起来，等渲染层按标题栏 reveal 再放出，避免启动时红绿灯常驻在沉浸页面上。
-    // 常驻标题栏设置的用户由渲染层随即打开（那个设置只存在渲染层，这里读不到）。
-    try {
-      win.setWindowButtonVisibility(false);
-    } catch {
-      // setWindowButtonVisibility 只在 macOS 且窗口带红绿灯时有意义。
-    }
-  }
   backgroundThrottling.attach(win);
   ensureTray();
   setMainWindowSkipTaskbarEnabled(mainWindowSkipTaskbarEnabled);
   // Full initializer, not just applyMainWindowMouseIgnoreState(): when click-through is on at
-  // startup (Wayland wallpaper mode) this also starts the unlock-hotspot monitor, so hover near
-  // the titlebar corner can temporarily restore mouse interaction even though the lock toggle
-  // itself is no longer rendered in wallpaper mode.
+  // startup this also starts the unlock-hotspot monitor.
   setMainWindowClickThroughEnabled(mainWindowClickThroughEnabled);
   updateWindowThumbarButtons();
   win.on('resize', () => {
@@ -5178,10 +3706,8 @@ function createWindow(options = {}) {
   win.on('move', () => {
     saveWindowState(win, { deferred: true });
   });
-  // macOS completes fullscreen asynchronously; notify after the native transition, including
-  // transitions initiated by the system menu or keyboard instead of the titlebar button.
   win.on('enter-full-screen', () => {
-    if (process.platform === 'win32' && useTransparentWindow) {
+    if (useTransparentWindow) {
       if (!win.__transparentFullscreen) {
         saveWindowState(win);
         win.__transparentFullscreenRestoreBounds = win.getBounds();
@@ -5191,7 +3717,7 @@ function createWindow(options = {}) {
     win.webContents.send('window-fullscreen-changed', true);
   });
   win.on('leave-full-screen', () => {
-    if (process.platform === 'win32' && useTransparentWindow) {
+    if (useTransparentWindow) {
       win.__transparentFullscreen = false;
     }
     win.webContents.send('window-fullscreen-changed', false);
@@ -5202,39 +3728,16 @@ function createWindow(options = {}) {
   win.on('unmaximize', () => {
     saveWindowState(win);
   });
-  win.on('close', (event) => {
-    // 系统红灯（以及 Cmd+W）直接关窗，不经过 window-close 通道。开了「关闭到托盘」时照自绘的关闭键办：
-    // 藏进托盘，不销毁窗口，歌接着放。退出应用（Cmd+Q、托盘的退出）先走 before-quit，照常关。
-    if (shouldHideToTrayOnClose({
-      nativeTrafficLights: win.__nativeTrafficLights === true,
-      isAppQuitting,
-      wallpaperMode: isWallpaperModeEnabled(),
-      closeToTray: readStoredBoolean(CLOSE_TO_TRAY_SETTING_KEY, false),
-      hasTray: Boolean(appTray),
-    })) {
-      event.preventDefault();
-      hideMainWindow();
-      return;
-    }
+  win.on('close', () => {
     saveWindowState(win);
   });
   win.on('closed', () => {
     if (mainWindow === win) {
       mainWindow = null;
-      macDockMenu.reset();
-      // macOS wallpaper mode is window-bound: when the window goes away (external destroy, a
-      // path that bypasses the normal toggles) the session must stop its tap and restore the
-      // Dock, otherwise the app keeps running with a hidden Dock and a stale wallpaper flag.
-      if (process.platform === 'darwin' && isMacWallpaperActive) {
-        try {
-          exitMacWallpaperMode();
-        } catch (error) {
-          console.warn('[WallpaperMac] exit on window close failed:', error && error.message);
-        }
-      }
+      nativeSmtc.suspend();
       displaySleepBlocker.stop();
       // HiFi: mpv plays on in its own process, with no page left to pause it, move to the next
-      // song or let the device go (macOS keeps the app running here). A window rebuild hands mpv
+      // song or let the device go. A window rebuild hands mpv
       // over to the new page and has replaced mainWindow before the old one closes, so this only
       // runs when the page that drove it is gone for good: stop it, as the Web engine stops with
       // its page.
@@ -5270,16 +3773,13 @@ function recreateMainWindowWithTransparencyMode(enabled, handoff = null) {
   // the helper holds the old window's hwnd, which is about to be destroyed. Detach (graceful)
   // so the old window is un-parented from the WorkerW before its destroy — killing the helper
   // instead would leave the destroyed window's last frame stuck on the desktop layer.
-  const reattachWindowsWallpaper = process.platform === 'win32' && isWindowsWallpaperMode();
+  const reattachWindowsWallpaper = isWindowsWallpaperMode();
   if (reattachWindowsWallpaper) {
     windowsWallpaper.detach();
   }
 
   if (!mainWindow || mainWindow.isDestroyed()) {
     const createdWindow = createWindow();
-    if (process.platform === 'darwin' && rebindMacWallpaperSessionToCurrentWindow()) {
-      return createdWindow;
-    }
     focusMainWindow();
     if (reattachWindowsWallpaper) {
       windowsWallpaper.attach();
@@ -5288,6 +3788,7 @@ function recreateMainWindowWithTransparencyMode(enabled, handoff = null) {
   }
 
   const previousWindow = mainWindow;
+  nativeSmtc.suspend();
   saveWindowState(previousWindow);
   // Capture the monitor the app window is on *before* it is destroyed: the wallpaper window that
   // replaces it must land on that display, and a maximized window never updates WINDOW_BOUNDS, so
@@ -5304,25 +3805,7 @@ function recreateMainWindowWithTransparencyMode(enabled, handoff = null) {
     if (!previousWindow.isDestroyed()) {
       previousWindow.destroy();
     }
-    // macOS wallpaper mode never rebuilds the window anywhere else, so a transparent toggle
-    // reaching this path would otherwise sink the wallpaper together with the destroyed window.
-    // Re-sink the replacement; a wallpaper window never takes key focus, so skip it on success.
-    // If the re-sink fails, exit the session so the rebuilt window is not left flagged as a
-    // wallpaper it is not actually running (the renderer keys its chrome off that flag).
-    const macWallpaperLiveBeforeSwap = process.platform === 'darwin' && isMacWallpaperActive;
-    if (macWallpaperLiveBeforeSwap) {
-      const rebound = rebindMacWallpaperSessionToCurrentWindow();
-      if (!rebound) {
-        try {
-          exitMacWallpaperMode();
-        } catch {
-          // ignore
-        }
-      }
-    }
-    if (!macWallpaperLiveBeforeSwap || !isMacWallpaperActive) {
-      focusMainWindow();
-    }
+    focusMainWindow();
     if (reattachWindowsWallpaper) {
       windowsWallpaper.attach();
     }
@@ -5336,7 +3819,7 @@ async function setMainWindowTransparentMode(enabled, handoff = null) {
   // Classic-desktop wallpaper windows cannot present a transparent surface after SetParent
   // (the wallpaper goes black); refuse the toggle instead of recreating into a broken state.
   // The renderer keeps its previous state and shows the unsupported hint.
-  if (nextEnabled && process.platform === 'win32' && isWindowsWallpaperMode() && !isWindowsWallpaperTransparentSupported()) {
+  if (nextEnabled && isWindowsWallpaperMode() && !isWindowsWallpaperTransparentSupported()) {
     if (mainWindow && !mainWindow.isDestroyed()) {
       mainWindow.webContents.send('wallpaper-transparent-refused', getPublicSettings());
     }
@@ -5380,25 +3863,11 @@ app.whenReady().then(async () => {
     }).catch(error => console.warn('[Cache] prune failed', error));
   }, 45_000);
 
-  if (process.platform === 'win32') {
-    app.setAppUserModelId(WINDOWS_APP_USER_MODEL_ID);
-  }
+  app.setAppUserModelId(WINDOWS_APP_USER_MODEL_ID);
   logGpuPreference(gpuPreferenceApplied);
   // The active adapter is read only when the settings page asks: the 'complete' info behind it holds the
   // GPU process's main thread about half a second (CollectDawnInfo), and every window's frames stop with it.
   // Measured 2026-11-10: read 10 s after launch, it froze the picture 0.5 s on every start.
-
-  if (process.platform === 'linux' && typeof safeStorage.getSelectedStorageBackend === 'function') {
-    const backend = safeStorage.getSelectedStorageBackend();
-    // Credentials sealed with safeStorage do not survive a restart without it, so this line is the
-    // fastest way to tell a lost-sign-in report apart from a bug in the store.
-    if (backend === 'basic_text' || !safeStorage.isEncryptionAvailable()) {
-      console.warn('[Electron] No OS credential encryption available; online accounts will not persist', {
-        backend,
-        desktop: process.env.XDG_CURRENT_DESKTOP || null,
-      });
-    }
-  }
 
   // Seal AI API keys that older versions left in config.json as plaintext.
   try {
@@ -5448,18 +3917,7 @@ app.whenReady().then(async () => {
 
   await lyricApi.start();
   ensureTray();
-  // macOS wallpaper: create the controller once userData is available and recover a Dock left
-  // auto-hidden by a crashed wallpaper session. Recovery is enqueued FIRST on the Dock op queue
-  // (this runs before any enter can hide the Dock again), so the re-enter's hide reads the
-  // restored state — never the still-hidden crash state — as the user's own preference.
-  if (process.platform === 'darwin') {
-    const macController = getMacWallpaperController();
-    if (macController) {
-      macController.configureDockRecovery();
-      void macController.recoverStrandedDock();
-    }
-  }
-    if (app.isPackaged) {
+  if (app.isPackaged) {
     try {
       await localAppServer.start();
     } catch (error) {
@@ -5600,14 +4058,6 @@ app.whenReady().then(async () => {
   if (!deferStartupShow) {
     focusMainWindow();
   }
-  if (process.env.FOLIA_PENDING_DESKTOP_LYRIC === '1') {
-    delete process.env.FOLIA_PENDING_DESKTOP_LYRIC;
-    if (!isWallpaperModeEnabled()) {
-      void setDesktopLyricMode(true).then(() => {
-        refreshTrayMenu();
-      });
-    }
-  }
   // Windows wallpaper mode: attach the helper once the window exists (startup with the setting
   // on; runtime toggles go through scheduleWallpaperModeRelaunch → relaunchForWallpaperModeChange).
   if (isWindowsWallpaperMode()) {
@@ -5626,23 +4076,12 @@ app.whenReady().then(async () => {
       recreateMainWindowWithTransparencyMode(isTransparentPlayerBackgroundEnabled(), null);
     }
   }
-  // macOS wallpaper mode is an in-place sink that dies with the window, so a `wallpaper_mode`
-  // left on by a previous session must be re-applied to the fresh window here. If the FFI bridge
-  // or the Input Monitoring permission is unavailable, degrade to a normal window and DROP the
-  // stale flag — otherwise the renderer would keep its custom chrome off and its window-control
-  // IPC refused for a mode the window is not actually in.
-  if (process.platform === 'darwin') {
-    if (isMacWallpaperMode() && !enterMacWallpaperMode()) {
-      store.set(WALLPAPER_MODE_SETTING_KEY, false);
-      notifyMacWallpaperModeChanged();
-    }
-  }
   // Display hotplug / resolution change: re-assert the fullscreen geometry (DIP) and ask the
   // helper to re-fill the monitor in physical pixels.
   // Registered outside the startup-mode branch: the Windows toggle recreates the window
   // without a process relaunch, so wallpaper mode can be entered long after startup and the
   // geometry must keep following display changes.
-  if (process.platform === 'win32') {
+  {
     // Display changes arrive as event bursts with different shapes: a resolution edit emits
     // display-metrics-changed, but a topology switch (monitor plug/unplug, Win+P, lid) emits
     // only display-removed + display-added — a metrics-changed listener alone misses it and the
@@ -5651,9 +4090,8 @@ app.whenReady().then(async () => {
     // to a *child* of the WorkerW, where Windows interprets the coordinates in the parent's client
     // space (which is what puts the wallpaper on its host's display), so only the helper re-fills
     // the monitor the window is on.
-    let wallpaperGeometryTimer = null;
     const reassertWallpaperGeometry = async () => {
-      if (!isWindowsWallpaperMode()) {
+      if (isAppQuitting || !isWindowsWallpaperMode()) {
         return;
       }
       // Asked whether or not the helper is attached: a display that comes back while the window
@@ -5666,7 +4104,7 @@ app.whenReady().then(async () => {
         return;
       }
       // That may have waited for the page; the mode can have been left meanwhile.
-      if (!isWindowsWallpaperMode() || !windowsWallpaper.isAttached()) {
+      if (isAppQuitting || !isWindowsWallpaperMode() || !windowsWallpaper.isAttached()) {
         return;
       }
       const helperPath = resolveWallpaperHelperPath();
@@ -5684,6 +4122,9 @@ app.whenReady().then(async () => {
       }
       wallpaperGeometryTimer = setTimeout(() => {
         wallpaperGeometryTimer = null;
+        if (isAppQuitting) {
+          return;
+        }
         reassertWallpaperGeometry().catch((error) => {
           console.warn('[WallpaperWin] handling the display change failed:', error && error.message);
         });
@@ -5693,45 +4134,17 @@ app.whenReady().then(async () => {
     screen.on('display-removed', scheduleWallpaperGeometryReassert);
     screen.on('display-metrics-changed', scheduleWallpaperGeometryReassert);
   }
-  // macOS: resolution / display-topology changes must re-assert the wallpaper frame (simple-full
-  // screen geometry) while the session is live. Registered once like the Windows block above,
-  // because the toggle does not restart the process.
-  if (process.platform === 'darwin') {
-    let macWallpaperGeometryTimer = null;
-    const scheduleMacWallpaperFrameReassert = () => {
-      if (macWallpaperGeometryTimer) {
-        clearTimeout(macWallpaperGeometryTimer);
-      }
-      macWallpaperGeometryTimer = setTimeout(() => {
-        macWallpaperGeometryTimer = null;
-        // A deferred entry owns the frame until the full-screen exit lands; do not race it.
-        if (isMacWallpaperActive && !macWallpaperPendingEnter && mainWindow && !mainWindow.isDestroyed()) {
-          applyMacWallpaperFrame();
-          applyMacAmbientLevel();
-        }
-      }, 200);
-    };
-    screen.on('display-added', scheduleMacWallpaperFrameReassert);
-    screen.on('display-removed', scheduleMacWallpaperFrameReassert);
-    screen.on('display-metrics-changed', scheduleMacWallpaperFrameReassert);
-  }
-  // Every platform: the settings page draws the connected displays, so it is told when they
-  // change. X11 has no display handling of its own above: a chosen display that was unplugged or
-  // came back is applied from here (a relaunch; without a choice nothing happens, as before).
-  // Wayland places its layer itself and is left alone.
-  let wallpaperDisplaysChangedTimer = null;
+  // The settings page draws the connected displays, so it is told when they change.
   const scheduleWallpaperDisplaysChanged = () => {
     if (wallpaperDisplaysChangedTimer) {
       clearTimeout(wallpaperDisplaysChangedTimer);
     }
     wallpaperDisplaysChangedTimer = setTimeout(() => {
       wallpaperDisplaysChangedTimer = null;
-      notifyWallpaperDisplaysChanged();
-      if (process.platform === 'linux') {
-        applyWallpaperDisplayChoice().catch((error) => {
-          console.warn('[Wallpaper] handling the display change failed:', error && error.message);
-        });
+      if (isAppQuitting) {
+        return;
       }
+      notifyWallpaperDisplaysChanged();
     }, 200);
   };
   screen.on('display-added', scheduleWallpaperDisplaysChanged);
@@ -5739,18 +4152,6 @@ app.whenReady().then(async () => {
   screen.on('display-metrics-changed', scheduleWallpaperDisplaysChanged);
   voiceInputPauseMonitor.syncState();
 
-  app.on('activate', () => {
-    if (BrowserWindow.getAllWindows().length === 0) {
-      createWindow();
-      // The mac wallpaper sink is window-bound: a window rebuilt under an active (stored)
-      // wallpaper mode must be sunk again once it exists.
-      if (process.platform === 'darwin' && isMacWallpaperMode()) {
-        enterMacWallpaperMode();
-      }
-    } else {
-      focusMainWindow();
-    }
-  });
 });
 
 // Set in before-quit so window-all-closed can tell an intentional shutdown apart from the main
@@ -5778,13 +4179,11 @@ app.on('window-all-closed', () => {
   // window-destroyed recovery may also arrive later over the pipe; whichever wins, the
   // attach latch and the stdout ownership guard dedupe the two paths). Intentional quits run
   // before-quit first and take the regular path below.
-  if (process.platform === 'win32' && isWindowsWallpaperMode() && !isAppQuitting) {
+  if (isWindowsWallpaperMode() && !isAppQuitting) {
     rebuildWindowsWallpaperSession();
     return;
   }
-  if (process.platform !== 'darwin') {
-    app.quit();
-  }
+  app.quit();
 });
 
 app.on('before-quit', () => {
@@ -5792,6 +4191,22 @@ app.on('before-quit', () => {
   hifiSession.killSync();
   videoExportFileWriter.disposeSync();
   isAppQuitting = true;
+  // Don't let a queued wallpaper-mode relaunch or display-change timer rebuild a window or
+  // spawn a helper while the app is on its way out.
+  wallpaperModeRelaunchGeneration += 1;
+  if (wallpaperModeRelaunchTimer) {
+    clearTimeout(wallpaperModeRelaunchTimer);
+    wallpaperModeRelaunchTimer = null;
+  }
+  if (wallpaperGeometryTimer) {
+    clearTimeout(wallpaperGeometryTimer);
+    wallpaperGeometryTimer = null;
+  }
+  if (wallpaperDisplaysChangedTimer) {
+    clearTimeout(wallpaperDisplaysChangedTimer);
+    wallpaperDisplaysChangedTimer = null;
+  }
+  stopMainWindowClickThroughUnlockHoverMonitor();
   clearPendingWindowPlaybackHandoffRequests();
   // A question about a window that stopped answering is taken down: the app is leaving.
   mainWindow?.__unresponsivePrompt?.abort();
@@ -5802,46 +4217,9 @@ app.on('before-quit', () => {
   // parented leaves its last frame stuck on the desktop. killHelper() is the fallback for
   // anything that races the graceful path (the helper also self-detaches on stdin EOF).
   windowsWallpaper.detach();
-  // macOS wallpaper: stop the event tap and restore the Dock. Tap/level state dies with the
-  // process, but the Dock is SYSTEM state — the async restore chain could be cut short by the
-  // process exiting mid-way, so restore synchronously (execFileSync + killall Dock).
-  if (process.platform === 'darwin') {
-    if (macWallpaperTapRetryTimer) {
-      clearTimeout(macWallpaperTapRetryTimer);
-      macWallpaperTapRetryTimer = null;
-    }
-    if (macWallpaperDragTimer) {
-      clearTimeout(macWallpaperDragTimer);
-      macWallpaperDragTimer = null;
-    }
-    macWallpaperPendingDrag = null;
-    isMacWallpaperActive = false;
-    isMacWallpaperInteractionEnabled = false;
-    macWallpaperSavedState = null;
-    const macController = getMacWallpaperController();
-    if (macWallpaperStageManagerTimer) {
-      clearInterval(macWallpaperStageManagerTimer);
-      macWallpaperStageManagerTimer = null;
-    }
-    if (macWallpaperClickGuardInstance) {
-      macWallpaperClickGuardInstance.stop();
-    }
-    if (macWallpaperHitPanelsInstance) {
-      macWallpaperHitPanelsInstance.destroy();
-    }
-    if (macController) {
-      try {
-        macController.stop();
-      } catch {
-        // ignore
-      }
-      try {
-        macController.restoreDockSync();
-      } catch {
-        // ignore
-      }
-    }
-  }
+  // Release the local HTTP surfaces and connections; stop() also closes keep-alive sockets.
+  void localAppServer.stop();
+  void hifiBridge.stop();
   void lyricApi.stop();
 });
 
@@ -5951,7 +4329,7 @@ ipcMain.handle('clear-browser-cache', firstParty('clear-browser-cache', async ()
 // the asking page is not the main window. Answers at once: reading the active adapter is the slow
 // complete GPU info request and is only done by 'gpu-preference-active' when the user asks for it.
 ipcMain.handle('gpu-preference-state', async (event) => {
-  if (process.platform !== 'win32' || !isTrustedMainWindowContents(event.sender)) {
+  if (!isTrustedMainWindowContents(event.sender)) {
     return null;
   }
   return { applied: gpuPreferenceApplied.preference, source: gpuPreferenceApplied.source };
@@ -5961,7 +4339,7 @@ ipcMain.handle('gpu-preference-state', async (event) => {
 // Windows the complete GPU info request holds the GPU process about half a second, freezing the
 // frames of every window, so opening a settings page must never trigger it.
 ipcMain.handle('gpu-preference-active', async (event) => {
-  if (process.platform !== 'win32' || !isTrustedMainWindowContents(event.sender)) {
+  if (!isTrustedMainWindowContents(event.sender)) {
     return null;
   }
   try {
@@ -5985,16 +4363,6 @@ ipcMain.handle('wallpaper-display-set', (event, displayId) => {
     return null;
   }
   return setWallpaperDisplayChoice(displayId);
-});
-
-// macOS wallpaper mode: the rects (viewport CSS px) of the controls on screen, for the click
-// catchers that keep those clicks away from Finder and so from Stage Manager (issue #698).
-ipcMain.on('wallpaper-hit-regions', (event, rects) => {
-  if (process.platform !== 'darwin' || !isTrustedMainWindowContents(event.sender)) {
-    return;
-  }
-  macWallpaperHitRects = Array.isArray(rects) ? rects.slice(0, MAX_HIT_PANELS) : [];
-  syncMacWallpaperHitPanels();
 });
 
 // The 后台节流 switch as the main window sees it: in force (on, not standing down), and the window
@@ -6046,6 +4414,10 @@ ipcMain.handle('save-settings', firstParty('save-settings', (event, key, value) 
     }
     console.info(`[Gpu] Preference set to ${value}; takes effect on the next launch`);
   }
+  if (key === NATIVE_SMTC_SETTING_KEY) {
+    if (!nativeSmtcStatus.supported) return getPublicSettings();
+    console.info(`[SMTC] Folia's own system media controls set ${value ? 'on' : 'off'}; takes effect on the next launch`);
+  }
   if (
     key === MINIMIZE_TO_TRAY_SETTING_KEY ||
     key === CLOSE_TO_TRAY_SETTING_KEY ||
@@ -6060,12 +4432,11 @@ ipcMain.handle('save-settings', firstParty('save-settings', (event, key, value) 
     key === VOICE_INPUT_PAUSE_ENABLED_SETTING_KEY ||
     key === PREVENT_DISPLAY_SLEEP_DURING_PLAYBACK_SETTING_KEY ||
     key === BACKGROUND_THROTTLING_SETTING_KEY ||
+    key === NATIVE_SMTC_SETTING_KEY ||
     key === WALLPAPER_MODE_SETTING_KEY ||
     key === WALLPAPER_ENTRY_CONFIRMED_SETTING_KEY ||
     key === WALLPAPER_FORWARD_MOUSE_SETTING_KEY ||
-    key === WALLPAPER_ZGUARD_SETTING_KEY ||
-    key === WALLPAPER_MAC_AUTOHIDE_DOCK_SETTING_KEY ||
-    key === USE_NATIVE_MAC_TRAFFIC_LIGHTS_SETTING_KEY
+    key === WALLPAPER_ZGUARD_SETTING_KEY
   ) {
     nextValue = Boolean(value);
   }
@@ -6086,7 +4457,6 @@ ipcMain.handle('save-settings', firstParty('save-settings', (event, key, value) 
   // switch takes effect. Kill + re-attach keeps the window welded to the WorkerW throughout
   // (a graceful detach would race the fresh attach over the same window).
   if (
-    process.platform === 'win32' &&
     (key === WALLPAPER_FORWARD_MOUSE_SETTING_KEY || key === WALLPAPER_ZGUARD_SETTING_KEY) &&
     isWindowsWallpaperMode()
   ) {
@@ -6094,65 +4464,12 @@ ipcMain.handle('save-settings', firstParty('save-settings', (event, key, value) 
     windowsWallpaper.attach();
   }
 
-  // macOS: the forward-mouse switch is the in-place interactivity toggle — start/stop the tap on
-  // the live wallpaper session (no helper to restart).
-  if (
-    process.platform === 'darwin' &&
-    key === WALLPAPER_FORWARD_MOUSE_SETTING_KEY &&
-    isMacWallpaperMode()
-  ) {
-    if (isMacWallpaperActive) {
-      isMacWallpaperInteractionEnabled = Boolean(nextValue);
-      if (isMacWallpaperInteractionEnabled) {
-        startMacWallpaperInteraction();
-      } else {
-        stopMacWallpaperInteraction();
-      }
-    }
-  }
-
-  // macOS: the Dock auto-hide switch applies live to the wallpaper session. Turning it off always
-  // restores the Dock; turning it on hides only while the Dock is at the bottom edge (same rule the
-  // wallpaper entry uses — a side Dock is never touched).
-  if (
-    process.platform === 'darwin' &&
-    key === WALLPAPER_MAC_AUTOHIDE_DOCK_SETTING_KEY &&
-    isMacWallpaperMode()
-  ) {
-    if (isMacWallpaperActive) {
-      const macController = getMacWallpaperController();
-      if (macController) {
-        if (Boolean(nextValue)) {
-          try {
-            if (macController.isDockAtBottom()) {
-              void macController.setDockAutohide(true);
-            }
-          } catch {
-            // ignore
-          }
-        } else {
-          void macController.restoreDock();
-        }
-      }
-    }
-  }
-
   if (key === 'enable_player_page_native_blur') {
     if (!isTransparentPlayerBackgroundEnabled()) {
       if (mainWindow && !mainWindow.isDestroyed()) {
         const enableNativeBlur = Boolean(nextValue);
         mainWindow.setBackgroundColor(enableNativeBlur ? '#00000000' : '#09090b');
-        if (process.platform === 'darwin') {
-          // A wallpaper session holds the window at the desktop layer, where vibrancy renders
-          // behind the icons (the "wallpaper stuck" AppKit trap the entry path clears). The
-          // stored choice is re-applied on session exit, so a mid-session toggle must not apply
-          // vibrancy live — the session keeps it suppressed throughout.
-          if (!isMacWallpaperActive) {
-            mainWindow.setVibrancy(enableNativeBlur ? 'fullscreen-ui' : null);
-          }
-        } else if (process.platform === 'win32') {
-          mainWindow.setBackgroundMaterial(enableNativeBlur ? 'acrylic' : 'none');
-        }
+        mainWindow.setBackgroundMaterial(enableNativeBlur ? 'acrylic' : 'none');
       }
     }
   }
@@ -6338,7 +4655,7 @@ ipcMain.handle('external-tool-pick', firstParty('external-tool-pick', async () =
   const win = mainWindow;
   const options = {
     properties: ['openFile'],
-    filters: process.platform === 'win32' ? [{ name: 'Programs', extensions: ['exe'] }] : [],
+    filters: [{ name: 'Programs', extensions: ['exe'] }],
   };
   const result = win && !win.isDestroyed()
     ? await dialog.showOpenDialog(win, options)
@@ -6846,31 +5163,6 @@ ipcMain.handle('window-is-fullscreen', (event) => {
   return isMainWindowFullscreen(mainWindow);
 });
 
-// macOS 原生红绿灯显隐：渲染层把标题栏 reveal / 点击穿透状态同步过来。
-// 全屏时系统自己会藏，这里照常设置也不会冲突。
-ipcMain.handle('window-set-traffic-lights-visible', (event, visible) => {
-  if (!isTrustedMainWindowContents(event.sender) || !mainWindow || mainWindow.isDestroyed()) {
-    return false;
-  }
-  if (mainWindow.__nativeTrafficLights !== true || typeof mainWindow.setWindowButtonVisibility !== 'function') {
-    return false;
-  }
-  try {
-    mainWindow.setWindowButtonVisibility(visible === true);
-    return true;
-  } catch {
-    return false;
-  }
-});
-
-// 当前主窗口是不是带系统红绿灯建的。设置重启后才生效，渲染层靠它决定还画不画自绘的窗口按钮。
-ipcMain.handle('window-has-native-traffic-lights', (event) => {
-  if (!isTrustedMainWindowContents(event.sender) || !mainWindow || mainWindow.isDestroyed()) {
-    return false;
-  }
-  return mainWindow.__nativeTrafficLights === true;
-});
-
 ipcMain.handle('window-get-transparent-mode', (event) => {
   if (!isTrustedMainWindowContents(event.sender)) {
     return false;
@@ -6921,22 +5213,6 @@ ipcMain.handle('window-set-click-through', (event, enabled) => {
   }
 
   return setMainWindowClickThroughEnabled(enabled);
-});
-
-ipcMain.handle('desktop-lyric-get-state', (event) => {
-  if (!isTrustedMainWindowContents(event.sender)) {
-    return null;
-  }
-
-  return readDesktopLyricModeState();
-});
-
-ipcMain.handle('desktop-lyric-set', (event, enabled) => {
-  if (!isTrustedMainWindowContents(event.sender)) {
-    return { applied: false, state: readDesktopLyricModeState() };
-  }
-
-  return applyDesktopLyricMode(enabled);
 });
 
 ipcMain.handle('window-remember-size-get', (event) => {
@@ -7022,11 +5298,6 @@ ipcMain.handle('window-get-always-on-top', (event) => {
     return false;
   }
 
-  // On native Wayland isAlwaysOnTop() only echoes the last request, never the compositor's state.
-  if (!windowAlwaysOnTopSupported) {
-    return false;
-  }
-
   if (mainWindow && !mainWindow.isDestroyed()) {
     mainWindowAlwaysOnTop = mainWindow.isAlwaysOnTop();
   }
@@ -7086,10 +5357,6 @@ const getGlobalShortcutController = () => {
   if (!globalShortcutController) {
     globalShortcutController = createGlobalShortcutController({
       globalShortcut,
-      backend: usesGlobalShortcutsPortal({ ozonePlatform: app.commandLine.getSwitchValue('ozone-platform') }) ? 'portal' : 'native',
-      // TODO: macOS keeps the app running after its window closes, so the keys stay held and a
-      // press with no window does nothing. Reopening the window, or letting the keys go on `closed`,
-      // is undecided until it can be tried on a Mac.
       onTrigger: (accelerator) => {
         if (mainWindow && !mainWindow.isDestroyed()) {
           mainWindow.webContents.send('global-shortcut-triggered', accelerator);
@@ -7099,10 +5366,6 @@ const getGlobalShortcutController = () => {
   }
   return globalShortcutController;
 };
-
-ipcMain.handle('global-shortcuts-backend', () => (
-  usesGlobalShortcutsPortal({ ozonePlatform: app.commandLine.getSwitchValue('ozone-platform') }) ? 'portal' : 'native'
-));
 
 ipcMain.handle('global-shortcuts-set', (event, accelerators) => {
   if (!isTrustedMainWindowContents(event.sender)) {
@@ -7116,7 +5379,17 @@ app.on('will-quit', () => {
   globalShortcutController?.dispose();
   hifiSession.killSync();
   hifiMpvPids.clear();
-  hifiMpris?.dispose();
+  stopSpectrumHost();
+  nativeSmtc.dispose();
+  // Remove the tray icon explicitly instead of relying on the OS cleanup.
+  if (appTray) {
+    try {
+      appTray.destroy();
+    } catch {
+      // already destroyed
+    }
+    appTray = null;
+  }
 });
 
 ipcMain.handle('thumbar-update-buttons', (event, state) => {
@@ -7124,8 +5397,6 @@ ipcMain.handle('thumbar-update-buttons', (event, state) => {
     throw new Error('Untrusted renderer attempted to update taskbar controls.');
   }
 
-  // One report feeds both: the Windows taskbar buttons and the macOS Dock menu.
-  macDockMenu.setState(state);
   return updateWindowThumbarButtons({
     hasActiveTrack: Boolean(state?.hasActiveTrack),
     canGoPrevious: Boolean(state?.canGoPrevious),
@@ -7175,11 +5446,6 @@ ipcMain.handle('remote-control-get-always-on-top', (event) => {
     throw new Error('Untrusted renderer attempted to read remote control always-on-top state.');
   }
 
-  // On native Wayland isAlwaysOnTop() only echoes the last request, never the compositor's state.
-  if (!windowAlwaysOnTopSupported) {
-    return false;
-  }
-
   if (remoteControlWindow && !remoteControlWindow.isDestroyed()) {
     remoteControlAlwaysOnTop = remoteControlWindow.isAlwaysOnTop();
   }
@@ -7190,10 +5456,6 @@ ipcMain.handle('remote-control-get-always-on-top', (event) => {
 ipcMain.handle('remote-control-set-always-on-top', (event, nextAlwaysOnTop) => {
   if (!isTrustedRemoteControlContents(event.sender)) {
     throw new Error('Untrusted renderer attempted to update remote control always-on-top state.');
-  }
-
-  if (!windowAlwaysOnTopSupported) {
-    return false;
   }
 
   remoteControlAlwaysOnTop = Boolean(nextAlwaysOnTop);
@@ -7245,10 +5507,6 @@ ipcMain.handle('remote-control-get-window-settings', (event) => {
 ipcMain.handle('remote-control-get-pointer-inside', (event) => {
   if (!isTrustedRemoteControlContents(event.sender)) {
     throw new Error('Untrusted renderer attempted to read the remote control pointer state.');
-  }
-
-  if (onWayland) {
-    return null;
   }
 
   remoteControlPointerInside = isCursorInsideRemoteControlWindow();

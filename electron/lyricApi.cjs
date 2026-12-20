@@ -178,7 +178,10 @@ function createLyricApi({
     }
     const activeServer = server;
     server = null;
-    await new Promise((resolve) => activeServer.close(() => resolve()));
+    await new Promise((resolve) => {
+      activeServer.close(() => resolve());
+      activeServer.closeAllConnections?.();
+    });
     broadcastStatus();
     return buildStatus();
   };

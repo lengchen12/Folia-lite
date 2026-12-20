@@ -12,6 +12,8 @@ import type { PlayerControlSlots } from '../../../types/playerControlSlots';
 import type { TrackNavigation } from '../../FloatingPlayerControls';
 import type { WallLocateAction } from '../../../stores/useBottomDockStore';
 import type { NowPlayingToastSong } from '../../app/overlays/NowPlayingToast';
+import type { AudioQualityInfo } from '../../../utils/audioQuality';
+import QualityBadge from '../../shared/QualityBadge';
 import {
     CompactCollapsedView,
     CompactCover,
@@ -47,6 +49,7 @@ type CompactCapsuleContentProps = {
     isDaylight: boolean;
     controlsDisabled: boolean;
     trackNavigation: TrackNavigation | null;
+    currentQuality?: AudioQualityInfo | null;
     slots: PlayerControlSlots;
     slotContext: PlayerControlSlotContext;
     onCustomizeSlot: (index: number, anchorRect: DOMRect) => void;
@@ -75,6 +78,7 @@ const CompactCapsuleContent: React.FC<CompactCapsuleContentProps> = ({
     isDaylight,
     controlsDisabled,
     trackNavigation,
+    currentQuality = null,
     slots,
     slotContext,
     onCustomizeSlot,
@@ -146,6 +150,11 @@ const CompactCapsuleContent: React.FC<CompactCapsuleContentProps> = ({
         );
     }
 
+    // 封面旁边的字跟着封面走：卡片不在场（没有封面）就不写。预告时封面是下一首的，字也写下一首，带“接下来播放”小标。
+    const isNextUp = card !== null && card.isNextUp && card.nextUp !== null;
+    const qualityBadge = currentQuality && currentQuality.tier !== 'unknown' && !isNextUp
+        ? <QualityBadge tier={currentQuality.tier} spec={currentQuality.spec} size="xs" isDaylight={isDaylight} hideUnknown />
+        : null;
     const titleRow = trackNavigation ? (
         <TrackTitleNavigator
             title={currentSong?.name || noTrackText}
@@ -163,14 +172,20 @@ const CompactCapsuleContent: React.FC<CompactCapsuleContentProps> = ({
             color={primaryColor}
             isDaylight={isDaylight}
             disabled={controlsDisabled}
+            titleBadge={qualityBadge}
         />
+    ) : qualityBadge ? (
+        <div className="flex min-w-0 items-center justify-center gap-1" style={{ color: primaryColor }}>
+            <span className="min-w-0 truncate text-center text-sm font-bold select-none">
+                {currentSong?.name || noTrackText}
+            </span>
+            {qualityBadge}
+        </div>
     ) : (
         <div className="truncate text-center text-sm font-bold select-none" style={{ color: primaryColor }}>
             {currentSong?.name || noTrackText}
         </div>
     );
-    // 封面旁边的字跟着封面走：卡片不在场（没有封面）就不写。预告时封面是下一首的，字也写下一首，带“接下来播放”小标。
-    const isNextUp = card !== null && card.isNextUp && card.nextUp !== null;
     const meta: CompactCapsuleMeta | null = card !== null && card.mode !== 'never' && cardSong !== null
         ? isNextUp
             ? { label: t('ui.stageTrackPillNext'), primary: cardSong.title, secondary: cardSong.artist }

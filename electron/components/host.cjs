@@ -25,6 +25,16 @@ const createComponentsHost = ({ app, ipcMain, isTrustedSender, getBundledModelsD
     const firstParty = (channel, handler) => createSenderGuardedHandler({ channel, isTrusted, handler });
     const userData = () => app.getPath('userData');
 
+    // 退出时中止还在进行的下载：否则 tar.exe / 连接要等进程被带走，半成品临时目录
+    // （%TEMP%/folia-component-*）也可能留在磁盘上。
+    const activeDownloads = new Set();
+    if (app && typeof app.on === 'function') {
+        app.on('before-quit', () => {
+            for (const controller of activeDownloads) controller.abort();
+            activeDownloads.clear();
+        });
+    }
+
     const dirs = () => ({
         components: componentsModelsDir(userData()),
         bundled: getBundledModelsDir?.(),
@@ -141,8 +151,8 @@ const createComponentsHost = ({ app, ipcMain, isTrustedSender, getBundledModelsD
 
     /**
      * 下载：照 manifest 里写的镜像顺序试，校验通过才落地。进度用事件推回去，渲染层只需要一个
-     * 「现在到百分之几」；取消靠渲染层 reload/离开页面时 AbortController -> 这里没有长连接要收拾，
-     * 半成品都写在系统临时目录，失败即删。
+     * 「现在到百分之几」；进程退出时由主进程中止（before-quit），没有长连接要收拾，
+     * 半成品都写在系统临时目录，失败或中止即删。
      */
     ipcMain.handle('components-download', firstParty('components-download', async (event, id) => {
         if (typeof id !== 'string' || !id) return { ok: false, status: 'failed', reason: 'unknown-component' };
@@ -155,14 +165,21 @@ const createComponentsHost = ({ app, ipcMain, isTrustedSender, getBundledModelsD
             if (sender.isDestroyed()) return;
             sender.send('components-download-progress', { id, ...progress });
         };
-        const downloaded = await downloadComponent({
-            spec,
-            mirrors: manifest.mirrors,
-            modelsRoot: installRootFor(spec, userData()),
-            fetchImpl,
-            onProgress,
-        });
-        return settleShell(downloaded, spec);
+        const controller = new AbortController();
+        activeDownloads.add(controller);
+        try {
+            const downloaded = await downloadComponent({
+                spec,
+                mirrors: manifest.mirrors,
+                modelsRoot: installRootFor(spec, userData()),
+                fetchImpl,
+                onProgress,
+                signal: controller.signal,
+            });
+            return settleShell(downloaded, spec);
+        } finally {
+            activeDownloads.delete(controller);
+        }
     }));
 
     return { modelsDirs, root, sherpaRuntimeDir: () => componentsRuntimeDir(userData()), sherpaShellDir: bundledShellDir };

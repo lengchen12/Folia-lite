@@ -1,7 +1,6 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { SlidersHorizontal, Volume1, Volume2, VolumeX } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
-import type { ReplayGainMode } from '../../types';
 import { useHifiSettingsStore } from '../../stores/useHifiSettingsStore';
 import { useIsHifiRoute } from '../hifi/useHifiSignalPath';
 import { PopoverSurface } from '../floating-base/PopoverSurface';
@@ -25,26 +24,9 @@ interface CapsuleVolumeBarProps {
     onChange: (volume: number) => void;
     onToggleMute: () => void;
     onClose: () => void;
-    /**
-     * 音频增益（ReplayGain）四档。歌曲信息面板的「控制」页退休后，这是它唯一的入口，
-     * 所以跟着音量一起出现 —— 两者都是「输出响度」这一类设置。
-     */
     /** 打开分轨调音台（M2-37）：按钮收在音量条里，因为「声音」的操作都在这里。 */
     onOpenMixer?: () => void;
-    replayGain?: {
-        mode: ReplayGainMode;
-        onChangeMode: (mode: ReplayGainMode) => void;
-    };
 }
-
-const GAIN_MODES: ReplayGainMode[] = ['off', 'auto', 'track', 'album'];
-
-const GAIN_LABEL_KEYS: Record<ReplayGainMode, string> = {
-    off: 'localMusic.replayGainOff',
-    auto: 'localMusic.replayGainAuto',
-    track: 'localMusic.replayGainTrack',
-    album: 'localMusic.replayGainAlbum',
-};
 
 const CapsuleVolumeBar: React.FC<CapsuleVolumeBarProps> = ({
     volume,
@@ -54,7 +36,6 @@ const CapsuleVolumeBar: React.FC<CapsuleVolumeBarProps> = ({
     onToggleMute,
     onClose,
     onOpenMixer,
-    replayGain,
 }) => {
     const { t } = useTranslation();
     const isHifiRoute = useIsHifiRoute();
@@ -269,35 +250,6 @@ const CapsuleVolumeBar: React.FC<CapsuleVolumeBarProps> = ({
                 )}
             </div>
 
-            {replayGain && (
-                <div
-                    data-testid="capsule-gain-row"
-                    className="flex items-center gap-1 border-t border-current/10 pt-1.5"
-                >
-                    {GAIN_MODES.map(mode => {
-                        const active = replayGain.mode === mode;
-                        return (
-                            <button
-                                key={mode}
-                                type="button"
-                                data-capsule-gain={mode}
-                                aria-pressed={active}
-                                onClick={event => {
-                                    event.stopPropagation();
-                                    replayGain.onChangeMode(mode);
-                                }}
-                                className={`flex-1 whitespace-nowrap rounded-full px-1.5 py-0.5 text-[11px] leading-4 transition-colors ${
-                                    active
-                                        ? 'bg-current/10 font-medium'
-                                        : 'opacity-65 hover:opacity-100'
-                                }`}
-                            >
-                                {t(GAIN_LABEL_KEYS[mode])}
-                            </button>
-                        );
-                    })}
-                </div>
-            )}
         </PopoverSurface>
     );
 };

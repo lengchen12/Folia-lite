@@ -46,7 +46,7 @@ interface ControllerOptions {
 
 interface Controller {
   attach: () => string;
-  detach: () => void;
+  detach: (options?: { onDetached?: () => void }) => void;
   killHelper: () => void;
   handleHelperEvent: (event: HelperEvent) => void;
   isAttached: () => boolean;
@@ -272,6 +272,20 @@ describe('watchdog state machine', () => {
     children[0].emitExit(0);
     vi.advanceTimersByTime(30_000);
     expect(children).toHaveLength(1);
+  });
+
+  it('detach clears its grace kill timer once the helper reports detached', () => {
+    const { controller, children } = createHarness();
+    controller.attach();
+    children[0].writeStdout('{"event":"attached"}\n');
+    const onDetached = vi.fn();
+    controller.detach({ onDetached });
+    expect(children[0].stdinWrites.join('')).toContain('detach');
+    // The helper emits `detached` on stdout, then finishes its graceful path before the timer.
+    children[0].writeStdout('{"event":"detached"}\n');
+    expect(onDetached).toHaveBeenCalledTimes(1);
+    vi.advanceTimersByTime(6000);
+    expect(children[0].killed).toBe(false);
   });
 
   it('a superseded child exit must not clobber the new session or spawn a duplicate', () => {

@@ -8,7 +8,7 @@ const path = require('node:path');
 // 末期才炸。这五个值是 electron-builder 的公开契约，比提升可靠。
 const ARCH_NAMES = ['ia32', 'x64', 'armv7l', 'arm64', 'universal'];
 
-const MNN_LIBRARY_FILES = { darwin: 'libfolia_mnn.dylib', linux: 'libfolia_mnn.so', win32: 'folia_mnn.dll' };
+const MNN_LIBRARY_FILE = 'folia_mnn.dll';
 
 /**
  * 包里必须有分析模型的运行库（resources/mnn，build/buildMnnRuntime.mjs 在 beforePack 里编出来）。
@@ -16,9 +16,8 @@ const MNN_LIBRARY_FILES = { darwin: 'libfolia_mnn.dylib', linux: 'libfolia_mnn.s
  * 所以在打包时就失败，而不是发出去再靠人发现。
  */
 async function verifyBundledMnn(context) {
-  const library = MNN_LIBRARY_FILES[context.electronPlatformName];
-  if (!library) return;
-  const file = path.join(context.packager.getResourcesDir(context.appOutDir), 'mnn', library);
+  if (context.electronPlatformName !== 'win32') return;
+  const file = path.join(context.packager.getResourcesDir(context.appOutDir), 'mnn', MNN_LIBRARY_FILE);
   try {
     await fs.access(file);
   } catch {
@@ -37,27 +36,15 @@ async function pathExists(candidate) {
 
 /*
  * electron-builder 拿 electronLanguages 里的字符串去比对盘上的文件名，不在连字符和下划线之间换算。
- * Windows/Linux 的 Chromium 语言包叫 locales/zh-CN.pak，所以 build.electronLanguages 写连字符；
- * macOS 的是 zh_CN.lproj，所以 build.mac.electronLanguages 单独写一份下划线的。写错了对应目录会被
- * 当成没人要的语言删掉，Chromium 的 app.getLocale() 落回英文，「跟随系统」也就成了英文，而应用里
- * 没有任何报错。macOS 上应用包里的 .lproj 告诉系统支持哪些语言，Electron 框架里的 locale.pak 才是
- * 真正的翻译，两边都要在。
+ * Windows 的 Chromium 语言包叫 locales/zh-CN.pak，所以 build.electronLanguages 写连字符。写错了
+ * 对应目录会被当成没人要的语言删掉，Chromium 的 app.getLocale() 落回英文，「跟随系统」也就成了
+ * 英文，而应用里没有任何报错。
  */
-const BUNDLED_LOCALES = {
-  darwin: ['en', 'zh_CN', 'zh_TW', 'id'],
-  win32: ['en-US', 'zh-CN', 'zh-TW', 'id'],
-  linux: ['en-US', 'zh-CN', 'zh-TW', 'id'],
-};
+const BUNDLED_LOCALES = ['en-US', 'zh-CN', 'zh-TW', 'id'];
 
 async function verifyBundledLocales(context) {
-  const locales = BUNDLED_LOCALES[context.electronPlatformName];
-  if (!locales) return;
-  const files = context.electronPlatformName === 'darwin'
-    ? locales.flatMap(locale => [
-      path.join(context.packager.getResourcesDir(context.appOutDir), `${locale}.lproj`),
-      path.join(context.packager.getMacOsElectronFrameworkResourcesDir(context.appOutDir), `${locale}.lproj`, 'locale.pak'),
-    ])
-    : locales.map(locale => path.join(context.appOutDir, 'locales', `${locale}.pak`));
+  if (context.electronPlatformName !== 'win32') return;
+  const files = BUNDLED_LOCALES.map(locale => path.join(context.appOutDir, 'locales', `${locale}.pak`));
   const missing = [];
   for (const file of files) {
     if (!(await pathExists(file))) missing.push(file);
@@ -79,8 +66,6 @@ const LIBRESPOT_PREBUILDS_RELATIVE_PATH = path.join(
 
 // The Spotify playback component ships one native build per system, each in a folder named
 // `<platform>-<arch>` with an optional suffix (`win32-x64-msvc`). Only the target's is kept.
-// It has none for some targets (darwin-x64 in 0.5.1): Spotify cannot be played in that package,
-// and the app says so when a track is asked for.
 async function pruneLibrespotBinaries(context) {
   const prebuildsDir = path.join(context.packager.getResourcesDir(context.appOutDir), LIBRESPOT_PREBUILDS_RELATIVE_PATH);
   if (!(await pathExists(prebuildsDir))) return;
@@ -108,17 +93,5 @@ exports.default = async (context) => {
   if (context.electronPlatformName === 'win32') {
     const { verifyWindowsCompanion } = require('../electron/appleMusic/windows/prepareBundle.cjs');
     await verifyWindowsCompanion(context.packager.getResourcesDir(context.appOutDir));
-  }
-  if (context.electronPlatformName === 'darwin') {
-    const { verifyMacCompanion } = require('../electron/appleMusic/macos/prepareBundle.cjs');
-    await verifyMacCompanion(context.packager.getResourcesDir(context.appOutDir));
-    const { verifyBundledKoffi } = await import('../packaging/macos/prepare-koffi.mjs');
-    await verifyBundledKoffi({
-      resourcesDir: context.packager.getResourcesDir(context.appOutDir),
-      arch: ARCH_NAMES[context.arch],
-      version: JSON.parse(await fs.readFile(
-        path.join(path.dirname(require.resolve('koffi')), 'package.json'), 'utf8',
-      )).version,
-    });
   }
 };

@@ -109,14 +109,10 @@ export async function installBaseState(
         // WindowControls 一挂载就订阅全屏变化并查询一次；桩里缺了它们，整个应用在首屏就抛错。
         isWindowFullscreen: async () => false,
         onWindowFullscreenChanged: () => () => {},
-        // AppShell 一挂载就问窗口带不带系统红绿灯。
-        hasNativeTrafficLights: async () => false,
         // useElectronWindowChrome 一挂载就把解锁热区的位置与视口宽度报给主进程（titlebarSide 那条 effect），
         // 这个调用没有 ?. 保护，桩里缺了它整个 App 会在首屏抛错、React 根被卸载（页面只剩空 #root）。
         setMainWindowClickThroughUnlockHover: () => {},
         setMainWindowClickThroughEnabled: () => {},
-        // AppShell 的另一条挂载期副作用，同样没有 ?. 保护方法本身。
-        setTrafficLightsVisible: () => {},
         // SettingsModal 一打开就把这两条塞进 Promise.allSettled([...])：参数先求值，桩里缺任何一个
         // 都会在 effect 里同步抛错、把整棵 React 树卸载（设置窗打不开，页面只剩空 #root）。
         getSettings: async () => ({}),

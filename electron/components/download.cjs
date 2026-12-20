@@ -62,12 +62,12 @@ const tarFlagFor = (archive) => {
     return '-xf';
 };
 
-/** Extracts a .tar.{bz2,gz} with the Windows/macOS built-in tar; no bundling, no new dependency. */
-const extractArchive = async ({ archive, directory }) => {
+/** Extracts a .tar.{bz2,gz} with the Windows built-in tar; no bundling, no new dependency. */
+const extractArchive = async ({ archive, directory, signal }) => {
     await fs.promises.mkdir(directory, { recursive: true });
     const systemTar = path.join(process.env.SystemRoot ?? process.env.windir ?? 'C:\\Windows', 'System32', 'tar.exe');
     const tar = fs.existsSync(systemTar) ? systemTar : 'tar';
-    await execFileAsync(tar, [tarFlagFor(archive), archive, '-C', directory], { windowsHide: true });
+    await execFileAsync(tar, [tarFlagFor(archive), archive, '-C', directory], { windowsHide: true, signal });
 };
 
 /** The single folder a tarball unpacked into, or the directory itself when it unpacked flat. */
@@ -105,13 +105,16 @@ const downloadComponent = async ({ spec, mirrors, modelsRoot, fetchImpl, onProgr
                 const source = spec.kind === 'directory'
                     ? await (async () => {
                         const unpack = path.join(temporary, 'unpacked');
-                        await extractArchive({ archive: download, directory: unpack });
+                        await extractArchive({ archive: download, directory: unpack, signal });
                         return unpackedRoot(unpack);
                     })()
                     : download;
                 const installed = await installComponent({ spec, source, modelsRoot });
                 return { ...installed, url };
             } catch (error) {
+                // A quit-driven abort should not fall through to the next mirror; the caller
+                // is going away and the finally block cleans the temporary directory.
+                if (signal?.aborted) throw error;
                 lastError = error;
                 await fs.promises.rm(download, { force: true });
             }

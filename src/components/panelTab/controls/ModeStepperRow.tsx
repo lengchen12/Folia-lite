@@ -37,7 +37,7 @@ interface ModeStepperRowProps<Value extends string> {
     /** Whether the row's picker is open; the section keeps it, so one clock serves both rows' pictures. */
     open: boolean;
     onOpenChange: (open: boolean) => void;
-    /** 'inline'：不弹选择器，把文本选项直接铺在这一行下面（播放特效浮窗用）。 */
+    /** 'inline'：不弹选择器，把文本选项直接铺在这一行下面（歌词可视化浮窗用）。 */
     variant?: 'popover' | 'inline';
 }
 

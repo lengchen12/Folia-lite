@@ -1,4 +1,5 @@
 import React from 'react';
+import type { ReactNode } from 'react';
 import { AnimatePresence, motion } from 'framer-motion';
 import { useTranslation } from 'react-i18next';
 import { ChevronLeft, ChevronRight } from 'lucide-react';
@@ -32,6 +33,8 @@ export interface TrackTitleNavigatorProps {
     color: string;
     isDaylight?: boolean;
     disabled?: boolean;
+    /** 主标题右侧的音质徽标；只放当前层，预览另一首时不显示。 */
+    titleBadge?: ReactNode;
 }
 
 /**
@@ -62,6 +65,7 @@ const TrackTitleNavigator: React.FC<TrackTitleNavigatorProps> = ({
     color,
     isDaylight = false,
     disabled = false,
+    titleBadge,
 }) => {
     const { t } = useTranslation();
     const prevEdgeNotice = atQueueStart ? t('player.queueEdgeFirst') : null;
@@ -180,7 +184,16 @@ const TrackTitleNavigator: React.FC<TrackTitleNavigatorProps> = ({
                             exit={{ opacity: 0, x: -slide }}
                             transition={{ duration: 0.22, ease: 'easeOut' }}
                         >
-                            <span className={textClass} style={{ color }}>{displayTitle}</span>
+                            {!isPreview && titleBadge ? (
+                                <span className="flex w-full min-w-0 max-w-full items-center justify-center gap-1">
+                                    <span className="min-w-0 flex-1 truncate text-center text-sm font-bold" style={{ color }}>
+                                        {displayTitle}
+                                    </span>
+                                    {titleBadge}
+                                </span>
+                            ) : (
+                                <span className={textClass} style={{ color }}>{displayTitle}</span>
+                            )}
                         </motion.div>
                     </AnimatePresence>
 

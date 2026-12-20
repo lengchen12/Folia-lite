@@ -171,8 +171,6 @@ export type PlayerChromeSettingsState = {
     titlebarSide: 'left' | 'right';
     handleSetTitlebarSide: (side: 'left' | 'right') => void;
     hideFullscreenButton: boolean;
-    useNativeMacFullscreenButton: boolean;
-    useNativeMacTrafficLights: boolean;
     transparentPlayerBackground: boolean;
     enablePlayerPageNativeBlur: boolean;
     autoHidePlayerChrome: boolean;
@@ -196,8 +194,6 @@ export type PlayerChromeSettingsState = {
     handleTogglePlayerHeaderBlur: (enable: boolean) => void;
     handleTogglePrevRestartsTrack: (enable: boolean) => void;
     handleToggleHideFullscreenButton: (enable: boolean) => void;
-    handleToggleNativeMacFullscreenButton: (enable: boolean) => void;
-    handleToggleNativeMacTrafficLights: (enable: boolean) => void;
     handleToggleTransparentPlayerBackground: (enable: boolean) => void;
     handleWallpaperTransparentRefused: () => void;
     handleToggleAutoHidePlayerChrome: (enable: boolean) => void;
@@ -223,8 +219,6 @@ export const usePlayerChromeSettingsStore = create<PlayerChromeSettingsState>((s
         set({ titlebarSide: side });
     },
     hideFullscreenButton: getStoredBoolean('hide_fullscreen_button', false),
-    useNativeMacFullscreenButton: getStoredBoolean('use_native_mac_fullscreen_button', false),
-    useNativeMacTrafficLights: getStoredBoolean('use_native_mac_traffic_lights', false),
     transparentPlayerBackground: getStoredBoolean('transparent_player_background', false),
     enablePlayerPageNativeBlur: getStoredBoolean('enable_player_page_native_blur', false),
     autoHidePlayerChrome: getStoredBoolean('auto_hide_player_chrome', false),
@@ -379,23 +373,6 @@ export const usePlayerChromeSettingsStore = create<PlayerChromeSettingsState>((s
         setStoredBoolean('hide_fullscreen_button', enable);
         set({ hideFullscreenButton: enable });
     },
-    handleToggleNativeMacFullscreenButton: (enable) => {
-        setStoredBoolean('use_native_mac_fullscreen_button', enable);
-        set({ useNativeMacFullscreenButton: enable });
-    },
-    handleToggleNativeMacTrafficLights: (enable) => {
-        setStoredBoolean('use_native_mac_traffic_lights', enable);
-        set({ useNativeMacTrafficLights: enable });
-        // The titlebar style is a window-creation option: the switch lands in the main process
-        // store and the new value is read the next time the main window is built.
-        if (window.electron?.saveSettings) {
-            void window.electron.saveSettings('USE_NATIVE_MAC_TRAFFIC_LIGHTS', enable);
-        }
-        setStatusMessage({
-            type: 'info',
-            text: i18n.t('notifications.restartToApplyWindowChrome'),
-        });
-    },
     handleToggleHidePlayerRightPanelButton: (enable) => {
         setStoredBoolean('hide_player_right_panel_button', enable);
         set({ hidePlayerRightPanelButton: enable });
@@ -440,9 +417,6 @@ export const selectPlayerChromeSettingsSnapshot = (state: PlayerChromeSettingsSt
     titlebarSide: state.titlebarSide,
     handleSetTitlebarSide: state.handleSetTitlebarSide,
     hideFullscreenButton: state.hideFullscreenButton,
-    useNativeMacFullscreenButton: state.useNativeMacFullscreenButton,
-    useNativeMacTrafficLights: state.useNativeMacTrafficLights,
-    handleToggleNativeMacTrafficLights: state.handleToggleNativeMacTrafficLights,
     transparentPlayerBackground: state.transparentPlayerBackground,
     enablePlayerPageNativeBlur: state.enablePlayerPageNativeBlur,
     autoHidePlayerChrome: state.autoHidePlayerChrome,
@@ -461,7 +435,6 @@ export const selectPlayerChromeSettingsSnapshot = (state: PlayerChromeSettingsSt
     handleToggleAlwaysShowMainWindowTitlebar: state.handleToggleAlwaysShowMainWindowTitlebar,
     handleTogglePlayerHeaderBlur: state.handleTogglePlayerHeaderBlur,
     handleToggleHideFullscreenButton: state.handleToggleHideFullscreenButton,
-    handleToggleNativeMacFullscreenButton: state.handleToggleNativeMacFullscreenButton,
     handleToggleTransparentPlayerBackground: state.handleToggleTransparentPlayerBackground,
     setTransparentPlayerBackgroundFromSystem: state.setTransparentPlayerBackgroundFromSystem,
     handleTogglePlayerPageNativeBlur: state.handleTogglePlayerPageNativeBlur,

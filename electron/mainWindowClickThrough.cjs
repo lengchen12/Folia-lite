@@ -12,38 +12,16 @@ function isCursorInsideUnlockHotspot({ bounds, cursor, hotspot, viewportWidth, v
     && cursor.y >= top && cursor.y <= top + hotspot.height * scale;
 }
 
-// With the macOS traffic lights the drawn minimize / maximize / close are gone, so the lock and the
-// media buttons sit three buttons (132px) closer to the edge. On the left they also clear the
-// traffic lights (76px). Same numbers as resolveWindowControlsExtent in clickThroughUnlockHotspot.ts.
-const NATIVE_TRAFFIC_LIGHTS_DROPPED_BUTTONS_WIDTH = 132;
-const NATIVE_TRAFFIC_LIGHTS_RESERVED_WIDTH = 76;
-
-function resolveUnlockHotspot(hotspot, { nativeTrafficLights = false, side = 'right' } = {}) {
-  if (!nativeTrafficLights) return hotspot;
-  const shift = NATIVE_TRAFFIC_LIGHTS_DROPPED_BUTTONS_WIDTH - (side === 'left' ? NATIVE_TRAFFIC_LIGHTS_RESERVED_WIDTH : 0);
-  return { ...hotspot, rightInset: hotspot.rightInset - shift };
-}
-
-function createUnlockHoverRequests({ platform, pollCursor, setHover }) {
+function createUnlockHoverRequests({ setHover }) {
   let side = 'right';
-  let viewportWidth = null;
-  let originOffset = 0;
   return {
     getSide: () => side,
-    getViewportWidth: () => viewportWidth,
-    getViewportOrigin: (bounds) => bounds.x + originOffset,
-    handle(active, width, coordinates, bounds, scale = 1, nextSide) {
+    handle(active, ...args) {
+      const nextSide = args[4];
       if (nextSide === 'left' || nextSide === 'right') side = nextSide;
-      if (platform !== 'darwin') return setHover(active);
-      if (typeof width === 'number' && Number.isFinite(width) && width > 0) viewportWidth = width;
-      if (coordinates && bounds && Number.isFinite(coordinates.screenX) && Number.isFinite(coordinates.clientX)) {
-        const offset = coordinates.screenX - coordinates.clientX * scale - bounds.x;
-        if (offset >= 0 && offset + width * scale <= bounds.width + 2) originOffset = offset;
-      }
-      // Only the native cursor decides hover on macOS, including after a delayed mouseleave.
-      return pollCursor();
+      return setHover(active);
     },
   };
 }
 
-module.exports = { isCursorInsideUnlockHotspot, createUnlockHoverRequests, resolveUnlockHotspot };
+module.exports = { isCursorInsideUnlockHotspot, createUnlockHoverRequests };

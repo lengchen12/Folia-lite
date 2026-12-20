@@ -24,21 +24,16 @@ export const VENDOR_DIR = join(dirname(fileURLToPath(import.meta.url)), 'steam-a
 /** Says which zip the folders came from; written last, so a half-finished run is never taken as done. */
 const STAMP = join(VENDOR_DIR, 'SOURCE-SHA256');
 
-/** Zip entry -> the `${os}-${arch}` folders it goes into. The macOS dylib is universal (x64 and arm64). */
+/** Zip entry -> the `${os}-${arch}` folder it goes into. */
 const WANTED = {
     'steamaudio/lib/windows-x64/phonon.dll': ['win-x64'],
-    'steamaudio/lib/linux-x64/libphonon.so': ['linux-x64'],
-    'steamaudio/lib/osx/libphonon.dylib': ['mac-x64', 'mac-arm64'],
     // The SDK zip's only license file: the third-party notices (IPP, FFTS, ...) that must travel with the library.
     // Steam Audio's own Apache-2.0 text is not in the zip: build/steamAudio.LICENSE.md (from the v4.8.1 tag), shipped by extraResources.
-    'steamaudio/THIRDPARTY.md': ['win-x64', 'linux-x64', 'mac-x64', 'mac-arm64'],
+    'steamaudio/THIRDPARTY.md': ['win-x64'],
 };
 
 /** Whether the SDK has a library for an electron-builder target (platform as electronPlatformName, arch as its name). */
-export const hasSteamAudioFor = (platform, arch) => {
-    const folder = `${{ darwin: 'mac', win32: 'win' }[platform] ?? platform}-${arch}`;
-    return Object.entries(WANTED).some(([entry, folders]) => !entry.endsWith('.md') && folders.includes(folder));
-};
+export const hasSteamAudioFor = (platform, arch) => platform === 'win32' && arch === 'x64';
 
 const sha256 = (bytes) => createHash('sha256').update(bytes).digest('hex');
 const baseName = (entry) => entry.slice(entry.lastIndexOf('/') + 1);

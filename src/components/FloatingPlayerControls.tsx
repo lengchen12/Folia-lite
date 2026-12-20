@@ -43,6 +43,8 @@ import { usePlaybackEntryViewStore } from '../stores/usePlaybackEntryViewStore';
 import { usePlaybackStore } from '../stores/usePlaybackStore';
 import type { PlayMode } from '../player/sequencing';
 import { SignalBadge, SignalProgressRow } from './hifi/HifiBadge';
+import type { AudioQualityInfo } from '../utils/audioQuality';
+import QualityBadge from './shared/QualityBadge';
 
 // 牌子在四种形态里的缩放：展开/快捷 1，紧凑胶囊 0.85，收起细条 0.72（细条只有 32px 高）。
 const COMPACT_BADGE_SCALE = 0.85;
@@ -183,6 +185,8 @@ interface FloatingPlayerControlsProps {
     nextUp?: NowPlayingToastSong | null;
     /** 预览态：标题带上「接下来播放」。 */
     isNextUp?: boolean;
+    /** 当前本地曲目的音质档位与规格；非本地曲、未知档不画徽标。 */
+    currentQuality?: AudioQualityInfo | null;
     /** 当前曲目封面：收起态那颗珠子和展开态的 48 封面都用它。 */
     coverUrl?: string | null;
     /**
@@ -239,6 +243,7 @@ const FloatingPlayerControls: React.FC<FloatingPlayerControlsProps> = ({
     songLine = null,
     nextUp = null,
     isNextUp = false,
+    currentQuality = null,
     coverUrl = null,
     volume = 1,
     isMuted = false,
@@ -407,8 +412,6 @@ const FloatingPlayerControls: React.FC<FloatingPlayerControlsProps> = ({
     // 这一下仍然去墙，不抢原有的跳转。
     const playbackEntryView = usePlaybackEntryViewStore(state => state.playbackEntryView);
     const isFmMode = usePlaybackStore(state => state.isFmMode);
-    const replayGainMode = usePlaybackStore(state => state.replayGainMode);
-    const setReplayGainMode = usePlaybackStore(state => state.setReplayGainMode);
     // 播放页的胶囊：手指点一下是「把这排点出来」，不是「去播放页」（本来就在播放页）。
     const touchTapReveals = currentView === 'player'
         && resolvePlayerCapsuleNavigationTarget('player', playbackEntryView, isFmMode) === 'player';
@@ -1001,6 +1004,7 @@ const FloatingPlayerControls: React.FC<FloatingPlayerControlsProps> = ({
                                     locate={compactLocate}
                                     hasCompanion={hasCompanion}
                                     currentSong={currentSong}
+                                    currentQuality={currentQuality}
                                     playerState={playerState}
                                     currentTime={currentTime}
                                     duration={duration}
@@ -1062,6 +1066,7 @@ const FloatingPlayerControls: React.FC<FloatingPlayerControlsProps> = ({
                                     )}
                                     <ExpandedView
                                         currentSong={currentSong}
+                                        currentQuality={currentQuality}
                                         playerState={playerState}
                                         currentTime={currentTime}
                                         lyricCurrentTime={lyricCurrentTime}
@@ -1130,7 +1135,6 @@ const FloatingPlayerControls: React.FC<FloatingPlayerControlsProps> = ({
                                 setIsVolumeBarOpen(false);
                                 openAudioWorkspace();
                             }}
-                            replayGain={{ mode: replayGainMode, onChangeMode: setReplayGainMode }}
                         />
                     )}
                     </div>
@@ -1231,6 +1235,7 @@ interface ExpandedViewProps {
     nextUp?: NowPlayingToastSong | null;
     /** 混音已经在为 `nextUp` 铺路（自报）。 */
     isNextUp?: boolean;
+    currentQuality?: AudioQualityInfo | null;
 }
 
 const ExpandedView: React.FC<ExpandedViewProps> = ({
@@ -1255,6 +1260,7 @@ const ExpandedView: React.FC<ExpandedViewProps> = ({
     onOpenCoverPanel,
     nextUp = null,
     isNextUp = false,
+    currentQuality = null,
 }) => {
     // 紧凑胶囊里的牌子要按比例缩一号（0.85），与 CompactCapsuleContent 保持一致。
     const compactLayout = useBottomDockStore(state => state.layout === 'compact');
@@ -1283,6 +1289,9 @@ const ExpandedView: React.FC<ExpandedViewProps> = ({
     // 不再拼「艺人 · 专辑」——那两项在预告下一首时会读成别的歌的歌手，且大多数文件本来就有备注。
     // 必须和标题读同一个对象：读别处的当前曲会慢一拍，切歌后标题换了、备注还留在上一首。
     const songSubtitle = useMemo(() => (currentSong?.comment ?? '').trim(), [currentSong]);
+    const qualityBadge = currentQuality && currentQuality.tier !== 'unknown' && previewSong === null && !isNextUp
+        ? <QualityBadge tier={currentQuality.tier} spec={currentQuality.spec} size="xs" isDaylight={isDaylight} hideUnknown />
+        : null;
     const progressBar = (
         <ProgressBar
             currentTime={currentTime}
@@ -1362,12 +1371,22 @@ const ExpandedView: React.FC<ExpandedViewProps> = ({
                                 color={primaryColor}
                                 isDaylight={isDaylight}
                                 disabled={controlsDisabled}
+                                titleBadge={qualityBadge}
                             />
                         ) : (
                             <div className="capsule__meta-row">
-                                <div className="capsule__title" style={{ color: primaryColor }}>
-                                    {currentSong?.name || noTrackText}
-                                </div>
+                                {qualityBadge ? (
+                                    <div className="flex min-w-0 items-center justify-center gap-1">
+                                        <div className="capsule__title" style={{ color: primaryColor }}>
+                                            {currentSong?.name || noTrackText}
+                                        </div>
+                                        {qualityBadge}
+                                    </div>
+                                ) : (
+                                    <div className="capsule__title" style={{ color: primaryColor }}>
+                                        {currentSong?.name || noTrackText}
+                                    </div>
+                                )}
                                 {songSubtitle ? (
                                     <div className="capsule__sub" title={songSubtitle}>{songSubtitle}</div>
                                 ) : null}

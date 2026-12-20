@@ -1,8 +1,6 @@
 import React, { useState, useEffect } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Copy, Maximize, Minimize, Minus, Radio, Square, X } from 'lucide-react';
-import { usePlayerChromeSettingsStore } from '../stores/usePlayerChromeSettingsStore';
-import { useNativeTrafficLights } from '../hooks/useNativeTrafficLights';
 
 export default function WindowControls({
     side = 'right',
@@ -20,13 +18,8 @@ export default function WindowControls({
     const { t } = useTranslation();
     const [isMaximized, setIsMaximized] = useState(false);
     const [isFullscreen, setIsFullscreen] = useState(false);
-    const useNativeMacFullscreenButton = usePlayerChromeSettingsStore(state => state.useNativeMacFullscreenButton);
-    // 窗口带系统红绿灯时，最小化/最大化/关闭由系统接管，这里只剩遥控和全屏。
-    const nativeTrafficLights = useNativeTrafficLights();
     const electron = window.electron;
-    const isMac = electron?.platform === 'darwin';
-    const usesNativeFullscreen = isMac && (useNativeMacFullscreenButton || isFullscreen);
-    const isExpanded = usesNativeFullscreen ? isFullscreen : isMaximized;
+    const isExpanded = isMaximized;
 
     useEffect(() => {
         if (!electron) return;
@@ -59,9 +52,7 @@ export default function WindowControls({
     const remoteControlVisible = revealed && !isMainWindowClickThroughEnabled;
     const standardControlsVisible = revealed && !isMainWindowClickThroughEnabled;
     // Keep the full titlebar hit area while centering the rounded hover surface on the icon.
-    const buttonBaseClass = `relative flex items-center justify-center w-11 h-full transition-all duration-200 before:pointer-events-none before:absolute before:inset-x-1 before:rounded-lg before:transition-colors before:duration-200 before:content-[''] [&_svg]:relative ${
-        isMac ? 'before:top-1.5 before:-bottom-0.5' : 'before:top-0.5 before:bottom-0.5'
-    }`;
+    const buttonBaseClass = `relative flex items-center justify-center w-11 h-full transition-all duration-200 before:pointer-events-none before:absolute before:inset-x-1 before:rounded-lg before:transition-colors before:duration-200 before:content-[''] before:top-0.5 before:bottom-0.5 [&_svg]:relative`;
     const remoteBtnClass = `${buttonBaseClass} ${
         remoteControlVisible
             ? isDaylight
@@ -118,24 +109,14 @@ export default function WindowControls({
         <button
             className={btnClass}
             tabIndex={standardControlsVisible ? 0 : -1}
-            title={t(usesNativeFullscreen
-                ? isExpanded ? 'ui.exitFullscreen' : 'ui.enterFullscreen'
-                : isExpanded ? 'ui.restoreWindow' : 'ui.maximizeWindow')}
-            aria-label={t(usesNativeFullscreen
-                ? isExpanded ? 'ui.exitFullscreen' : 'ui.enterFullscreen'
-                : isExpanded ? 'ui.restoreWindow' : 'ui.maximizeWindow')}
+            title={t(isExpanded ? 'ui.restoreWindow' : 'ui.maximizeWindow')}
+            aria-label={t(isExpanded ? 'ui.restoreWindow' : 'ui.maximizeWindow')}
             onClick={async () => {
-                if (usesNativeFullscreen) {
-                    await electron.toggleFullscreenWindow();
-                } else {
-                    await electron.toggleMaximizeWindow();
-                    setIsMaximized(await electron.isWindowMaximized());
-                }
+                await electron.toggleMaximizeWindow();
+                setIsMaximized(await electron.isWindowMaximized());
             }}
         >
-            {usesNativeFullscreen
-                ? isExpanded ? <Minimize size={13} /> : <Maximize size={13} />
-                : isExpanded ? <Copy size={13} /> : <Square size={13} />}
+            {isExpanded ? <Copy size={13} /> : <Square size={13} />}
         </button>
     );
     const closeControl = (
@@ -150,15 +131,15 @@ export default function WindowControls({
 
     return (
         <div
-            className={`flex h-full ${isMac ? '[&_svg]:translate-y-1' : ''} ${isDaylight ? 'text-zinc-800' : 'text-[var(--text-primary)]'}`}
+            className={`flex h-full ${isDaylight ? 'text-zinc-800' : 'text-[var(--text-primary)]'}`}
             style={{
                 WebkitAppRegion: 'no-drag',
                 pointerEvents: 'none',
             } as React.CSSProperties}
         >
             {side === 'left'
-                ? <>{!nativeTrafficLights && <>{closeControl}{minimizeControl}{maximizeControl}</>}{fullscreenControl}{remoteControl}</>
-                : <>{remoteControl}{fullscreenControl}{!nativeTrafficLights && <>{minimizeControl}{maximizeControl}{closeControl}</>}</>}
+                ? <>{closeControl}{minimizeControl}{maximizeControl}{fullscreenControl}{remoteControl}</>
+                : <>{remoteControl}{fullscreenControl}{minimizeControl}{maximizeControl}{closeControl}</>}
         </div>
     );
 }

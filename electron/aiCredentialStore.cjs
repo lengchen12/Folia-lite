@@ -3,16 +3,14 @@
 // electron/aiCredentialStore.cjs
 // AI provider API keys at rest. electron-store writes config.json as plain JSON, so keys saved with
 // a bare `store.set` end up readable by anything that can read the file (issue #586). Here they are
-// sealed with Electron safeStorage (DPAPI on Windows, Keychain on macOS, libsecret/kwallet on Linux)
-// and only the ciphertext reaches disk.
+// sealed with Electron safeStorage (DPAPI on Windows) and only the ciphertext reaches disk.
 //
 // The keys also stay inside the main process: the renderer only learns whether each one is saved
 // (AI_API_KEYS_CONFIGURED), the same way the web build only knows the provider while the server
 // holds the key. The settings form sends a key when the user types a new one, and '' to clear it.
 //
-// Linux without a real keyring selects `basic_text`, which "encrypts" with a hardcoded key. Unlike
-// the KuGou/QQ/Bodian sessions, an API key is something the user typed in by hand, so dropping it on
-// every restart would be a regression; in that case the key stays in plaintext, as before.
+// When Windows encryption is unavailable the key stays in plaintext, as before: an API key is
+// something the user typed in by hand, so dropping it on every restart would be a regression.
 //
 // The OpenAI-compatible key is also bound to the endpoint it was saved for (issue #643). The renderer
 // can rewrite OPENAI_API_URL, so without the binding one save-settings call would point every later
@@ -51,9 +49,9 @@ const openAIEndpointOf = (rawUrl) => {
 
 /**
  * Wraps an electron-store instance so AI API keys are read and written through safeStorage.
- * Decryption is lazy: Linux safeStorage is only usable after `app.whenReady()`.
+ * Decryption is lazy: safeStorage is only usable after `app.whenReady()`.
  */
-function createAiCredentialStore({ store, safeStorage, platform = process.platform, warn = console.warn }) {
+function createAiCredentialStore({ store, safeStorage, warn = console.warn }) {
   if (!store || typeof store.get !== 'function' || typeof store.set !== 'function') {
     throw new TypeError('A compatible electron-store instance is required');
   }
@@ -70,9 +68,6 @@ function createAiCredentialStore({ store, safeStorage, platform = process.platfo
     try {
       if (!safeStorage?.isEncryptionAvailable?.()) {
         return false;
-      }
-      if (platform === 'linux' && typeof safeStorage.getSelectedStorageBackend === 'function') {
-        return safeStorage.getSelectedStorageBackend() !== 'basic_text';
       }
       return true;
     } catch {
@@ -113,9 +108,9 @@ function createAiCredentialStore({ store, safeStorage, platform = process.platfo
         cache.set(key, value);
         return value;
       } catch {
-        // Ciphertext from another user/machine, or a keyring that is locked right now. Not cached,
-        // and the blob is left alone, so the key comes back once the keyring unlocks. A plaintext
-        // copy (older build, basic_text fallback) is still a usable key in the meantime.
+        // Ciphertext from another user/machine, or encryption temporarily unavailable. Not cached,
+        // and the blob is left alone, so the key comes back once encryption is available again. A
+        // plaintext copy (older build) is still a usable key in the meantime.
         warnOnce(`decrypt:${key}`, `[AiCredentials] ${key} could not be decrypted; re-enter it in settings`);
         return plainValue;
       }

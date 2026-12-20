@@ -77,9 +77,7 @@ const MIN_WINDOW_SAMPLES = 6;
 const SAMPLER_SETTLE_MS = SAMPLER_SETTLE_SECONDS * 1000;
 
 const parseArgs = (argv) => {
-    // laptop is the Windows default; macOS has only host (resolveProfile in rig.mjs refuses the
-    // others), so a plain `node dev/perf/run.mjs --only ...` there works without typing --profile.
-    const args = { profile: process.platform === 'darwin' ? 'host' : 'laptop', windows: PLAY.windowsPerLoad };
+    const args = { profile: 'laptop', windows: PLAY.windowsPerLoad };
     for (let index = 0; index < argv.length; index += 1) {
         const name = argv[index];
         if (!name.startsWith('--')) {
@@ -281,8 +279,7 @@ const openSession = async (profileName, viewport) => {
             }
             return tree;
         },
-        /** Whether the sampler reads GPU counters (win.ps1 does, darwinSampler.mjs does not); before one runs, the platform's answer. */
-        gpuCounters: () => (sampler ? sampler.gpuCounters() : process.platform !== 'darwin'),
+        gpuCounters: () => (sampler ? sampler.gpuCounters() : true),
         /** The sampler follows the app's processes; it is started again when one of them was replaced, and when it has ended. */
         ensureSampler: async () => {
             const processes = await engine.processes();
@@ -294,8 +291,6 @@ const openSession = async (profileName, viewport) => {
                 const started = startSampler({ pids, processors: profile.heldProcessors, selfMask: profile.samplerMask });
                 try {
                     await started.ready;
-                    // Windows lists the app's 3D engines from the first line on; macOS has no such
-                    // counters (darwinSampler.mjs says so in its ready line) and the run goes on without them.
                     if (started.gpuCounters() && !started.samples[0].ownEngines) {
                         throw new Error('Windows lists no 3D engine counter for the app\'s processes');
                     }
@@ -359,8 +354,6 @@ const readSamples = (session, sampler, processes, beganAt, endedAt) => {
     }
     return {
         lines: inside.length,
-        // macOS reads no graphics card (darwinSampler.mjs): the gpu and video-memory numbers are
-        // left out entirely rather than written as zeros, so no table can mistake n/a for none.
         ...(gpuCounters ? {
             gpuPercent: mean(inside.map(sample => sumOf(sample.gpu))),
             videoMemoryMb: megabytes(sumOf(last.videoMemory)),
@@ -476,8 +469,7 @@ const measureWindow = async (session, scenario, isFirst) => {
             heapMb: { start: megabytes(before.metrics.JSHeapUsedSize), end: megabytes(after.metrics.JSHeapUsedSize) },
             domNodes: { start: before.metrics.Nodes, end: after.metrics.Nodes },
             // The app's share of the graphics card's 3D engine, as Windows counts it; at 60 frames a
-            // second it is at least `percentAt60`, for the same reason as above. Absent on macOS,
-            // where nothing an unprivileged process may read counts the card (darwin.mjs).
+            // second it is at least `percentAt60`, for the same reason as above.
             ...(gpuPercent === undefined ? {} : {
                 gpu: {
                     percent: gpuPercent,
@@ -565,7 +557,7 @@ const measureScenario = async (session, scenario, { windows, busyMs = 0, allowDi
 
 const describe = (result) => {
     const value = name => result.summary[name]?.median ?? 0;
-    const gpu = result.summary['gpu.percent'] ? `, GPU ${value('gpu.percent').toFixed(1)}%` : ', GPU n/a (macOS reads none)';
+    const gpu = result.summary['gpu.percent'] ? `, GPU ${value('gpu.percent').toFixed(1)}%` : ', GPU n/a';
     return `${value('frames.perSecond').toFixed(0)} fps, main thread ${value('perFrame.totalMs').toFixed(2)} ms/frame (script ${value('perFrame.scriptMs').toFixed(2)}, style+layout ${value('perFrame.styleAndLayoutMs').toFixed(2)}), p95 gap ${value('frames.p95Ms').toFixed(1)} ms${gpu}${result.disturbed ? ` [disturbed: ${result.disturbedBy.join(', ')}]` : ''}`;
 };
 
@@ -645,7 +637,7 @@ const checkSession = async (session, folder) => {
         disturbedBy: brokenLimits,
     });
     writeJson(path.join(folder, '_check.json'), check);
-    const gpuText = session.gpuCounters() ? `, GPU ${check.emptyPage.gpuPercent}%` : ', GPU n/a (macOS reads none)';
+    const gpuText = session.gpuCounters() ? `, GPU ${check.emptyPage.gpuPercent}%` : ', GPU n/a';
     log(`${session.profile.name} check: empty page ${check.emptyPage.framesPerSecond} fps (p95 gap ${check.emptyPage.p95Ms} ms${gpuText}), benchmark best ${check.benchmark.bestMs} ms, ${glRenderer}`);
     return check;
 };
@@ -788,17 +780,6 @@ const notReadyNow = async () => {
 const runBaseline = async (out, options) => {
     const startedAt = Date.now();
     const { all, core } = baselinePlan(options.windows);
-    if (process.platform === 'darwin') {
-        // macOS has one profile (darwin.mjs): everything under host, and the large-viewport pass
-        // picks by main-thread time, the GPU share being a number Windows alone reads.
-        const host = await runPass(out, 'host', VIEWPORT, all, { ...options, check: true });
-        const heaviest = [...host].sort((left, right) => right.summary['perFrame.totalMs'].median - left.summary['perFrame.totalMs'].median).slice(0, 10).map(result => result.scenario);
-        await runPass(out, 'host', LARGE_VIEWPORT, heaviest, options);
-        await runNoise(out, { ...options, profile: 'host' });
-        await runTruth(out, { ...options, profile: 'host' });
-        log(`baseline measured in ${((Date.now() - startedAt) / 60000).toFixed(1)} min`);
-        return;
-    }
     const laptop = await runPass(out, 'laptop', VIEWPORT, all, { ...options, check: true });
     await runPass(out, 'old', VIEWPORT, all, { ...options, check: true });
     await runPass(out, 'host', VIEWPORT, core, { ...options, check: true });
@@ -838,19 +819,10 @@ const main = async () => {
 
     if (args.baseline || args.plan) {
         const plan = baselinePlan(options.windows);
-        if (process.platform === 'darwin') {
-            log(`baseline on macOS: all ${plan.all.length} scenarios under host (laptop and old are Windows' profiles), the ten heaviest again at the large viewport, noise and truth checks; every scenario in a launch of its own. The Windows figure of about ${plan.minutes} minutes is for two profiles and a core pass besides; a host-only run is shorter by roughly a pass and a half.`);
-        } else {
-            log(`baseline: ${plan.all.length} scenarios under laptop and old, ${plan.core.length} under host, 10 again at the large viewport, noise and truth checks; every scenario in a launch of its own`);
-            log(`this takes about ${plan.minutes} minutes; longer when windows have to be repeated`);
-        }
+        log(`baseline: ${plan.all.length} scenarios under laptop and old, ${plan.core.length} under host, 10 again at the large viewport, noise and truth checks; every scenario in a launch of its own`);
+        log(`this takes about ${plan.minutes} minutes; longer when windows have to be repeated`);
     }
     if (args.plan) {
-        if (process.platform === 'darwin') {
-            // The table is written for Windows' counters (report.mjs); the macOS results are the JSON.
-            log('on macOS there is no 画面底数 table to write: run the baseline and read the JSON under dev/perf/results/data/');
-            return;
-        }
         const table = path.join(resultsDir(), '画面底数.md');
         if (fs.existsSync(path.join(resultsDir(), 'data', 'baseline'))) {
             log(`a baseline exists already; ${table} left as it is`);
@@ -908,16 +880,10 @@ const main = async () => {
             await runBaseline(working, options);
             endRun({ finished: true });
             const placed = await placeBaseline(working, out);
-            if (process.platform === 'darwin') {
-                // report.mjs writes the Windows table (its GPU columns, the laptop/old passes); the
-                // macOS numbers stay in the JSON, where no column can read n/a as 0.
-                log(`results in ${placed} (no 画面底数 table on macOS: report.mjs is written for Windows' counters)`);
-            } else {
-                const table = path.join(resultsDir(), label === 'baseline' ? '画面底数.md' : `画面底数-${label}.md`);
-                writeReport(placed, table, label === 'baseline' ? {} : { heading: `这一轮的名字是 ${label}，不是底数（底数是不带 --label、电脑空着时跑的那一轮）` });
-                log(`table written to ${table}`);
-                log(`results in ${placed}`);
-            }
+            const table = path.join(resultsDir(), label === 'baseline' ? '画面底数.md' : `画面底数-${label}.md`);
+            writeReport(placed, table, label === 'baseline' ? {} : { heading: `这一轮的名字是 ${label}，不是底数（底数是不带 --label、电脑空着时跑的那一轮）` });
+            log(`table written to ${table}`);
+            log(`results in ${placed}`);
         } else {
             if (args.noise) {
                 await runNoise(working, options);

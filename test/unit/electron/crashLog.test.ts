@@ -71,8 +71,7 @@ describe('where crash reports are written', () => {
         const exeDir = path.join(workspace, 'readonly');
         fs.mkdirSync(exeDir, { recursive: true });
         const userData = path.join(workspace, 'userData');
-        // A `.deb` under root-owned /opt and a read-only AppImage mount both land here, so this is
-        // the ordinary case on Linux rather than an edge one.
+        // A shared or administrator-owned install lands here.
         vi.spyOn(fs, 'writeFileSync').mockImplementationOnce(() => { throw new Error('EACCES'); });
 
         const dir = resolveCrashLogDir(fakeApp({ exe: path.join(exeDir, 'Folia'), userData }));
@@ -80,21 +79,6 @@ describe('where crash reports are written', () => {
         expect(dir).toBe(path.join(userData, 'logs'));
     });
 
-    it('never writes into a macOS bundle, because that would break its signature', () => {
-        const platform = Object.getOwnPropertyDescriptor(process, 'platform')!;
-        Object.defineProperty(process, 'platform', { value: 'darwin' });
-        try {
-            const exeDir = path.join(workspace, 'Folia.app', 'Contents', 'MacOS');
-            fs.mkdirSync(exeDir, { recursive: true });
-            const userData = path.join(workspace, 'userData');
-
-            const dir = resolveCrashLogDir(fakeApp({ exe: path.join(exeDir, 'Folia'), userData }));
-
-            expect(dir).toBe(path.join(userData, 'logs'));
-        } finally {
-            Object.defineProperty(process, 'platform', platform);
-        }
-    });
 });
 
 describe('what a report contains and does', () => {
@@ -332,7 +316,7 @@ describe('which failures reach the user', () => {
     });
 
     it('records but does not announce a crash the app recovers from itself', () => {
-        // 壁纸模式下渲染进程崩溃会自动恢复（Linux 重启进程，Win/mac 就地 reload）。
+        // 壁纸模式下渲染进程崩溃会自动恢复（Windows 就地 reload，其余平台重启进程）。
         const contents = { getURL: () => 'x' };
         const isRendererCrashRecovered = vi.fn(() => true);
         withHandlers((_app, report) => {
@@ -355,7 +339,7 @@ describe('which failures reach the user', () => {
     const blocked = { reason: 'crashed', exitCode: -2147483645 };
 
     it('tells a start that security software blocked from every other renderer crash', () => {
-        const start = { platform: 'win32', ...blocked, url: '' };
+        const start = { ...blocked, url: '' };
         expect(isBlockedPageStart(start)).toBe(true);
         // 同一个退出码的无符号写法。
         expect(isBlockedPageStart({ ...start, exitCode: 0x80000003 })).toBe(true);
@@ -365,7 +349,6 @@ describe('which failures reach the user', () => {
         expect(isBlockedPageStart({ ...start, exitCode: -1073741819 })).toBe(false);
         expect(isBlockedPageStart({ ...start, exitCode: undefined })).toBe(false);
         expect(isBlockedPageStart({ ...start, reason: 'oom' })).toBe(false);
-        expect(isBlockedPageStart({ ...start, platform: 'linux' })).toBe(false);
     });
 
     it('writes the way out into the report of a blocked start and has the dialog say it', () => {
@@ -374,20 +357,15 @@ describe('which failures reach the user', () => {
             expect(report.mock.calls[0][1]).toContain('Hint       ');
             expect(report.mock.calls[0][1]).toContain('security software');
             expect(report.mock.calls[0][2]).toEqual({ announceToUser: true, advice: BLOCKED_PAGE_START_ADVICE });
-        }, { platform: 'win32' });
+        });
     });
 
-    it('adds nothing to a crash that only looks like one: another system, or a page that had loaded', () => {
-        withHandlers((app, report) => {
-            app.emit('render-process-gone', {}, { getURL: () => '' }, blocked);
-            expect(report.mock.calls[0][1]).not.toContain('Hint');
-            expect(report.mock.calls[0][2]).toEqual({ announceToUser: true });
-        }, { platform: 'linux' });
+    it('adds nothing to a crash whose page had already loaded', () => {
         withHandlers((app, report) => {
             app.emit('render-process-gone', {}, { getURL: () => 'file:///index.html' }, blocked);
             expect(report.mock.calls[0][1]).not.toContain('Hint');
             expect(report.mock.calls[0][2]).toEqual({ announceToUser: true });
-        }, { platform: 'win32' });
+        });
     });
 
     it('stays quiet once a shutdown has started', () => {

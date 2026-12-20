@@ -10,8 +10,7 @@ const { app, BrowserWindow, powerSaveBlocker, session } = require('electron');
 //   - webPreferences: nodeIntegration false, contextIsolation true, webSecurity true,
 //     backgroundThrottling false;
 //   - command-line switches: on Windows main.cjs adds only the feature
-//     ReleaseVideoSourceProviderIfNotInUse, nothing that changes drawing. The GL switches it has
-//     are for Linux and for Intel Macs and are not repeated here.
+//     ReleaseVideoSourceProviderIfNotInUse, nothing that changes drawing.
 // Not copied: the preload script (the page uses no IPC), the single-instance lock, the stored
 // window bounds, tray, wallpaper and transparent-window modes.
 //

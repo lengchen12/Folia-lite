@@ -8,7 +8,7 @@ import { COMPACT_CAPSULE_HEIGHT_PX } from './playerBottomBarLayout';
 // 这个文件只回答两个数：顶部让出多少、底部让出多少。它不画东西、不读 DOM，纯函数，好在单测里钉死。
 
 /**
- * 顶部安全区：标题栏（macOS 红绿灯 / Windows 窗口按钮都在这条带上）加一点呼吸。
+ * 顶部安全区：标题栏（Windows 窗口按钮在这条带上）加一点呼吸。
  * 96 与「胶囊底距 32 + 净空 80」那一组数同级，都是量出来的而非猜的。
  */
 export const PLAYER_SAFE_TOP_PX = 96;

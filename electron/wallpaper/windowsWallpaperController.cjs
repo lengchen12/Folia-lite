@@ -419,11 +419,16 @@ function createWindowsWallpaperController(options = {}) {
     } catch {
       // helper already gone
     }
+    let killTimer = null;
     if (typeof onDetached === 'function') {
       let notified = false;
       const notify = () => {
         if (!notified) {
           notified = true;
+          if (killTimer) {
+            clearTimeoutFn(killTimer);
+            killTimer = null;
+          }
           onDetached();
         }
       };
@@ -433,13 +438,19 @@ function createWindowsWallpaperController(options = {}) {
         }
       });
     }
-    setTimeoutFn(() => {
+    killTimer = setTimeoutFn(() => {
+      killTimer = null;
       try {
         child.kill();
       } catch {
         // already dead
       }
     }, detachGraceMs);
+    // Don't hold the Electron main loop open for the grace period during quit; the helper
+    // also self-detaches on stdin EOF, so this kill is only a fallback.
+    if (typeof killTimer?.unref === 'function') {
+      killTimer.unref();
+    }
     return true;
   }
 

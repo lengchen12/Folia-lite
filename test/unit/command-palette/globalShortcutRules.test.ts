@@ -10,7 +10,6 @@ import {
     isGlobalShortcutCommand,
     isGlobalShortcutKey,
     parseGlobalShortcutChord,
-    PORTAL_GLOBAL_SHORTCUTS,
     readGlobalShortcutChord,
     readGlobalShortcutKey,
     refuseGlobalShortcutChord,
@@ -18,7 +17,6 @@ import {
     toGlobalShortcutAccelerator,
 } from '../../../src/components/command-palette/globalShortcuts/globalShortcutRules';
 import {type GlobalShortcutBinding, type GlobalShortcutModifier, DEFAULT_GLOBAL_SHORTCUT_MODIFIERS} from '../../../src/stores/useInteractionSettingsStore';
-import { isMacPlatform } from '../../../src/utils/platform';
 
 // test/unit/command-palette/globalShortcutRules.test.ts
 // Which system-wide shortcuts the desktop app registers: playback commands only, modifiers of the
@@ -70,7 +68,7 @@ describe('refuseGlobalShortcutChord', () => {
         expect(refuseGlobalShortcutChord('p', ['control', 'shift'], 0, empty())).toBeNull();
         expect(refuseGlobalShortcutChord('space', TRIO, 0, empty())).toBeNull();
         expect(refuseGlobalShortcutChord('space', ['control', 'shift'], 0, empty())).toBeNull();
-        expect(refuseGlobalShortcutChord('up', ['control', 'alt', 'shift'], 0, empty(), 'windows')).toBeNull();
+        expect(refuseGlobalShortcutChord('up', ['control', 'alt', 'shift'], 0, empty())).toBeNull();
         expect(refuseGlobalShortcutChord('space', ['control', 'alt'], 0, empty())).toBeNull();
         expect(refuseGlobalShortcutChord('p', ['control', 'alt', 'meta'], 0, empty())).toBeNull();
         expect(refuseGlobalShortcutChord('f9', ['control'], 0, empty())).toBeNull();
@@ -100,7 +98,7 @@ describe('refuseGlobalShortcutChord', () => {
     });
 
     it('refuses the modifier sets that type characters with a letter or digit, and only with those', () => {
-        // Option and Option+Shift on macOS.
+        // Alt and Alt+Shift as displayed on Windows.
         expect(refuseGlobalShortcutChord('k', ['alt', 'shift'], 0, empty())).toBe('types-character');
         expect(refuseGlobalShortcutChord('2', ['alt', 'shift'], 0, empty())).toBe('types-character');
         // A named key types nothing with them.
@@ -111,28 +109,20 @@ describe('refuseGlobalShortcutChord', () => {
     });
 
     it('takes Ctrl+Alt with a letter or digit, the music players’ default (Ctrl+Alt+P)', () => {
-        for (const system of ['windows', 'mac', 'linux'] as const) {
-            expect(refuseGlobalShortcutChord('p', ['control', 'alt'], 0, empty(), system), system).toBeNull();
-            expect(refuseGlobalShortcutChord('2', ['control', 'alt'], 0, empty(), system), system).toBeNull();
-        }
-        // Except what a Linux desktop holds: Ubuntu's terminal and lock screen.
-        expect(refuseGlobalShortcutChord('t', ['control', 'alt'], 0, empty(), 'linux')).toBe('reserved');
-        expect(refuseGlobalShortcutChord('t', ['control', 'alt'], 0, empty(), 'windows')).toBeNull();
+        expect(refuseGlobalShortcutChord('p', ['control', 'alt'], 0, empty())).toBeNull();
+        expect(refuseGlobalShortcutChord('2', ['control', 'alt'], 0, empty())).toBeNull();
+        expect(refuseGlobalShortcutChord('t', ['control', 'alt'], 0, empty())).toBeNull();
     });
 
-    it('refuses Shift and Ctrl or Command with a caret key: selecting and deleting text', () => {
+    it('refuses Shift and Ctrl or Win with a caret key: selecting and deleting text', () => {
         expect(refuseGlobalShortcutChord('left', ['control', 'shift'], 0, empty())).toBe('edits-text');
         expect(refuseGlobalShortcutChord('end', ['control', 'shift'], 0, empty())).toBe('edits-text');
         expect(refuseGlobalShortcutChord('delete', ['control', 'shift'], 0, empty())).toBe('edits-text');
-        expect(refuseGlobalShortcutChord('left', ['meta', 'shift'], 0, empty(), 'mac')).toBe('edits-text');
+        expect(refuseGlobalShortcutChord('left', ['meta', 'shift'], 0, empty())).toBe('edits-text');
         // Alt+Shift+光标键不是多数程序里的编辑组合，留给想绑它的人。
-        expect(refuseGlobalShortcutChord('down', ['alt', 'shift'], 0, empty(), 'windows')).toBeNull();
-        expect(refuseGlobalShortcutChord('left', ['alt', 'shift'], 0, empty(), 'linux')).toBeNull();
-        // macOS: Option+Shift selects by word and paragraph in every text field.
-        expect(refuseGlobalShortcutChord('left', ['alt', 'shift'], 0, empty(), 'mac')).toBe('edits-text');
-        expect(refuseGlobalShortcutChord('down', ['alt', 'shift'], 0, empty(), 'mac')).toBe('edits-text');
-        expect(refuseGlobalShortcutChord('delete', ['alt', 'shift'], 0, empty(), 'mac')).toBe('edits-text');
-        expect(refuseGlobalShortcutChord('left', TRIO, 0, empty(), 'windows')).toBeNull();
+        expect(refuseGlobalShortcutChord('down', ['alt', 'shift'], 0, empty())).toBeNull();
+        expect(refuseGlobalShortcutChord('left', ['alt', 'shift'], 0, empty())).toBeNull();
+        expect(refuseGlobalShortcutChord('left', TRIO, 0, empty())).toBeNull();
     });
 
     it('refuses Tab with fewer than three modifiers: window, app and tab switching', () => {
@@ -142,8 +132,8 @@ describe('refuseGlobalShortcutChord', () => {
         expect(refuseGlobalShortcutChord('tab', TRIO, 0, empty())).toBeNull();
     });
 
-    it('asks for three modifiers with Win/Command', () => {
-        // Windows: snipping, virtual desktops, Game Bar, moving windows; macOS: screenshots, Dock, lock.
+    it('asks for three modifiers with Win', () => {
+        // Windows: snipping, virtual desktops, Game Bar, moving windows.
         expect(refuseGlobalShortcutChord('s', ['shift', 'meta'], 0, empty())).toBe('meta-needs-more');
         expect(refuseGlobalShortcutChord('right', ['control', 'meta'], 0, empty())).toBe('meta-needs-more');
         expect(refuseGlobalShortcutChord('r', ['alt', 'meta'], 0, empty())).toBe('meta-needs-more');
@@ -153,47 +143,21 @@ describe('refuseGlobalShortcutChord', () => {
         expect(refuseGlobalShortcutChord('p', ['control', 'alt', 'meta'], 0, empty())).toBeNull();
     });
 
-    it('refuses the combinations every system holds, and the editing keys programs share', () => {
-        for (const system of ['windows', 'mac', 'linux'] as const) {
-            expect(refuseGlobalShortcutChord('f4', ['alt'], 0, empty(), system), system).toBe('reserved');
-            expect(refuseGlobalShortcutChord('f4', ['control'], 0, empty(), system), system).toBe('reserved');
-            expect(refuseGlobalShortcutChord('delete', ['control', 'alt'], 0, empty(), system), system).toBe('reserved');
-            expect(refuseGlobalShortcutChord('c', ['control', 'shift'], 0, empty(), system), system).toBe('reserved');
-            expect(refuseGlobalShortcutChord('v', ['control', 'shift'], 0, empty(), system), system).toBe('reserved');
-            expect(refuseGlobalShortcutChord('z', ['control', 'shift'], 0, empty(), system), system).toBe('reserved');
-            expect(refuseGlobalShortcutChord('p', ['control', 'shift'], 0, empty(), system), system).toBeNull();
-            expect(refuseGlobalShortcutChord('p', TRIO, 0, empty(), system), system).toBeNull();
-        }
+    it('refuses the combinations Windows holds, and the editing keys programs share', () => {
+        expect(refuseGlobalShortcutChord('f4', ['alt'], 0, empty())).toBe('reserved');
+        expect(refuseGlobalShortcutChord('f4', ['control'], 0, empty())).toBe('reserved');
+        expect(refuseGlobalShortcutChord('delete', ['control', 'alt'], 0, empty())).toBe('reserved');
+        expect(refuseGlobalShortcutChord('c', ['control', 'shift'], 0, empty())).toBe('reserved');
+        expect(refuseGlobalShortcutChord('v', ['control', 'shift'], 0, empty())).toBe('reserved');
+        expect(refuseGlobalShortcutChord('z', ['control', 'shift'], 0, empty())).toBe('reserved');
+        expect(refuseGlobalShortcutChord('p', ['control', 'shift'], 0, empty())).toBeNull();
+        expect(refuseGlobalShortcutChord('p', TRIO, 0, empty())).toBeNull();
     });
 
-    it('refuses the Linux desktops’ combinations on Linux only', () => {
-        const linux = (key: string, modifiers: GlobalShortcutModifier[]) => refuseGlobalShortcutChord(key, modifiers, 0, empty(), 'linux');
-        const windows = (key: string, modifiers: GlobalShortcutModifier[]) => refuseGlobalShortcutChord(key, modifiers, 0, empty(), 'windows');
-        for (const [key, modifiers] of [
-            ['r', TRIO], // GNOME screencast
-            ['f2', ['alt']], // run dialog
-            ['right', ['control', 'alt']], // switch workspace
-            ['left', TRIO], // move the window to the next workspace
-            ['f1', ['control', 'alt']], // text console
-            ['f12', ['control', 'alt']],
-        ] as Array<[string, GlobalShortcutModifier[]]>) {
-            expect(linux(key, modifiers), `${modifiers.join('+')}+${key}`).toBe('reserved');
-            expect(windows(key, modifiers), `${modifiers.join('+')}+${key}`).toBeNull();
-        }
-        expect(linux('l', ['control', 'alt'])).toBe('reserved');
-        expect(windows('l', ['control', 'alt'])).toBeNull();
-        // The console keys end at F12.
-        expect(linux('f13', ['control', 'alt'])).toBeNull();
-        expect(linux('p', ['control', 'alt', 'meta'])).toBeNull();
-    });
-
-    it('refuses the macOS and Windows combinations on their own system only', () => {
-        expect(refuseGlobalShortcutChord('f2', ['control'], 0, empty(), 'mac')).toBe('reserved');
-        expect(refuseGlobalShortcutChord('f2', ['control'], 0, empty(), 'windows')).toBeNull();
-        expect(refuseGlobalShortcutChord('3', ['control', 'shift', 'meta'], 0, empty(), 'mac')).toBe('reserved');
-        expect(refuseGlobalShortcutChord('3', ['control', 'shift', 'meta'], 0, empty(), 'windows')).toBeNull();
-        expect(refuseGlobalShortcutChord('b', ['control', 'shift', 'meta'], 0, empty(), 'windows')).toBe('reserved');
-        expect(refuseGlobalShortcutChord('b', ['control', 'shift', 'meta'], 0, empty(), 'mac')).toBeNull();
+    it('refuses the Windows combinations on Windows', () => {
+        expect(refuseGlobalShortcutChord('f2', ['control'], 0, empty())).toBeNull();
+        expect(refuseGlobalShortcutChord('3', ['control', 'shift', 'meta'], 0, empty())).toBeNull();
+        expect(refuseGlobalShortcutChord('b', ['control', 'shift', 'meta'], 0, empty())).toBe('reserved');
     });
 
     it('tells the default trio with a letter or digit from anything else, whatever order it comes in', () => {
@@ -206,16 +170,14 @@ describe('refuseGlobalShortcutChord', () => {
         expect(isDefaultGlobalShortcutCombination('f5', TRIO)).toBe(false);
     });
 
-    it('warns about AltGr for Ctrl+Alt with a letter or digit on Windows, and about other programs otherwise', () => {
-        expect(globalShortcutWarning('p', ['control', 'alt'], 'windows')).toBe('altgr');
-        expect(globalShortcutWarning('7', ['alt', 'control'], 'windows')).toBe('altgr');
-        // AltGr is its own key on macOS and Linux; a named key types nothing.
-        expect(globalShortcutWarning('p', ['control', 'alt'], 'mac')).toBe('custom');
-        expect(globalShortcutWarning('p', ['control', 'alt'], 'linux')).toBe('custom');
-        expect(globalShortcutWarning('right', ['control', 'alt'], 'windows')).toBe('custom');
-        expect(globalShortcutWarning('p', ['control', 'shift'], 'windows')).toBe('custom');
+    it('warns about AltGr for Ctrl+Alt with a letter or digit, and about other programs otherwise', () => {
+        expect(globalShortcutWarning('p', ['control', 'alt'])).toBe('altgr');
+        expect(globalShortcutWarning('7', ['alt', 'control'])).toBe('altgr');
+        // A named key types nothing with AltGr.
+        expect(globalShortcutWarning('right', ['control', 'alt'])).toBe('custom');
+        expect(globalShortcutWarning('p', ['control', 'shift'])).toBe('custom');
         // The default trio with a letter or digit says nothing.
-        expect(globalShortcutWarning('p', TRIO, 'windows')).toBeNull();
+        expect(globalShortcutWarning('p', TRIO)).toBeNull();
     });
 
     it('refuses a combination another slot holds, and only that one', () => {
@@ -244,7 +206,7 @@ describe('readGlobalShortcutKey', () => {
     });
 
     it('falls back to the physical key when a modifier changes what the press says', () => {
-        // Option+Space arrives as a no-break space on macOS, Option+A as å.
+        // AltGr or another modifier can change what a key reports; the physical key still names it.
         expect(readGlobalShortcutKey({ key: '\u00a0', code: 'Space' })).toBe('space');
         expect(readGlobalShortcutKey({ key: 'å', code: 'KeyA' })).toBe('a');
         expect(readGlobalShortcutKey({ key: 'Enter', code: 'NumpadEnter' })).toBe('enter');
@@ -280,7 +242,7 @@ describe('parseGlobalShortcutChord', () => {
 describe('the caps the field shows', () => {
     it('writes every part the way the keyboard labels it', () => {
         expect(formatGlobalShortcutPart('shift')).toBe('Shift');
-        expect(formatGlobalShortcutPart('control')).toBe(isMacPlatform ? 'Control' : 'Ctrl');
+        expect(formatGlobalShortcutPart('control')).toBe('Ctrl');
         expect(formatGlobalShortcutPart('space')).toBe('Space');
         expect(formatGlobalShortcutPart('pageup')).toBe('PageUp');
         expect(formatGlobalShortcutPart('enter')).toBe('Enter');
@@ -289,7 +251,7 @@ describe('the caps the field shows', () => {
     });
 
     it('writes a whole accelerator as one cap per key', () => {
-        expect(globalShortcutKeyLabels('Control+Alt+Space')).toEqual([isMacPlatform ? 'Control' : 'Ctrl', 'Alt', 'Space']);
+        expect(globalShortcutKeyLabels('Control+Alt+Space')).toEqual(['Ctrl', 'Alt', 'Space']);
     });
 });
 
@@ -410,11 +372,12 @@ describe('mod commands', () => {
         const bindings = empty();
         bindings[1] = bind('k', MOD_PING);
         expect(refuseGlobalShortcutChord('k', TRIO, 0, bindings)).toBe('duplicate');
-        expect(refuseGlobalShortcutChord('r', TRIO, 0, bindings, 'linux')).toBe('reserved');
+        expect(refuseGlobalShortcutChord('r', TRIO, 0, bindings)).toBeNull();
         bindings[2] = bind('k', 'playback-next');
         bindings[3] = bind('r', MOD_EXPORT);
-        expect(resolveActiveGlobalShortcuts(bindings, new Set([MOD_PING, MOD_EXPORT]), 'linux')).toEqual([
+        expect(resolveActiveGlobalShortcuts(bindings, new Set([MOD_PING, MOD_EXPORT]))).toEqual([
             { slot: 1, accelerator: 'Control+Alt+Shift+K', commandId: MOD_PING },
+            { slot: 3, accelerator: 'Control+Alt+Shift+R', commandId: MOD_EXPORT },
         ]);
     });
 
@@ -434,17 +397,5 @@ describe('commandForGlobalShortcut', () => {
         const active = resolveActiveGlobalShortcuts(bindings);
         expect(commandForGlobalShortcut(active, 'Control+Shift+P')).toBe('playback-toggle');
         expect(commandForGlobalShortcut(active, 'Control+Shift+N')).toBeNull();
-    });
-});
-
-describe('PORTAL_GLOBAL_SHORTCUTS', () => {
-    it('offers every bindable command once, each on its own legal combination', () => {
-        expect(PORTAL_GLOBAL_SHORTCUTS.map(shortcut => shortcut.commandId).sort()).toEqual([...GLOBAL_SHORTCUT_COMMAND_IDS].sort());
-        const accelerators = PORTAL_GLOBAL_SHORTCUTS.map(shortcut => shortcut.accelerator);
-        expect(new Set(accelerators).size).toBe(accelerators.length);
-        accelerators.forEach((accelerator, slot) => {
-            const { key, modifiers } = parseGlobalShortcutChord(accelerator.toLowerCase());
-            expect(refuseGlobalShortcutChord(key, modifiers, slot, []), accelerator).toBeNull();
-        });
     });
 });

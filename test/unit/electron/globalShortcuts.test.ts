@@ -3,17 +3,15 @@ import { describe, expect, it, vi } from 'vitest';
 // test/unit/electron/globalShortcuts.test.ts
 // The main-process side of the global playback shortcuts: only accelerators with at least one
 // modifier and a key on the list are registered, each apply replaces the last set touching only what
-// changed, refusals are reported and retried, and Wayland goes through the desktop portal.
+// changed and refusals are reported and retried.
 
-type Answer = { backend: 'native' | 'portal'; results: Array<{ accelerator: string; registered: boolean }> };
+type Answer = { results: Array<{ accelerator: string; registered: boolean }> };
 
-const { createGlobalShortcutController, usesGlobalShortcutsPortal } = require('../../../electron/globalShortcuts.cjs') as {
+const { createGlobalShortcutController } = require('../../../electron/globalShortcuts.cjs') as {
     createGlobalShortcutController: (options: {
         globalShortcut: { register: (accelerator: string, callback: () => void) => boolean; unregister: (accelerator: string) => void };
         onTrigger: (accelerator: string) => void;
-        backend: 'native' | 'portal';
     }) => { apply: (accelerators: unknown) => Answer; dispose: () => void };
-    usesGlobalShortcutsPortal: (options?: { platform?: string; ozonePlatform?: string; env?: Record<string, string> }) => boolean;
 };
 
 const fakeGlobalShortcut = (taken: string[] = []) => {
@@ -36,7 +34,7 @@ const fakeGlobalShortcut = (taken: string[] = []) => {
 describe('createGlobalShortcutController', () => {
     it('registers the combinations the settings allow and drops anything else', () => {
         const globalShortcut = fakeGlobalShortcut();
-        const controller = createGlobalShortcutController({ globalShortcut, onTrigger: vi.fn(), backend: 'native' });
+        const controller = createGlobalShortcutController({ globalShortcut, onTrigger: vi.fn() });
 
         const answer = controller.apply([
             'Control+Alt+Shift+P',
@@ -55,7 +53,6 @@ describe('createGlobalShortcutController', () => {
         ]);
 
         expect(answer).toEqual({
-            backend: 'native',
             results: [
                 { accelerator: 'Control+Alt+Shift+P', registered: true },
                 { accelerator: 'Shift+Space', registered: true },
@@ -69,7 +66,7 @@ describe('createGlobalShortcutController', () => {
 
     it('reports a key the system refuses and keeps the others', () => {
         const globalShortcut = fakeGlobalShortcut(['Control+Alt+Shift+N']);
-        const controller = createGlobalShortcutController({ globalShortcut, onTrigger: vi.fn(), backend: 'native' });
+        const controller = createGlobalShortcutController({ globalShortcut, onTrigger: vi.fn() });
 
         const answer = controller.apply(['Control+Alt+Shift+P', 'Control+Alt+Shift+N']);
 
@@ -81,7 +78,7 @@ describe('createGlobalShortcutController', () => {
 
     it('replaces the previous set, so a key taken out is no longer held', () => {
         const globalShortcut = fakeGlobalShortcut();
-        const controller = createGlobalShortcutController({ globalShortcut, onTrigger: vi.fn(), backend: 'native' });
+        const controller = createGlobalShortcutController({ globalShortcut, onTrigger: vi.fn() });
 
         controller.apply(['Control+Alt+Shift+P', 'Control+Alt+Shift+N']);
         controller.apply(['Control+Alt+Shift+N']);
@@ -93,7 +90,7 @@ describe('createGlobalShortcutController', () => {
 
     it('leaves a key already held alone, and registers nothing for an unchanged set', () => {
         const globalShortcut = fakeGlobalShortcut();
-        const controller = createGlobalShortcutController({ globalShortcut, onTrigger: vi.fn(), backend: 'portal' });
+        const controller = createGlobalShortcutController({ globalShortcut, onTrigger: vi.fn() });
 
         controller.apply(['Control+Alt+Shift+P', 'Control+Alt+Shift+N']);
         globalShortcut.register.mockClear();
@@ -111,7 +108,7 @@ describe('createGlobalShortcutController', () => {
     it('tries a refused key again on the next apply', () => {
         const taken = ['Control+Alt+Shift+N'];
         const globalShortcut = fakeGlobalShortcut(taken);
-        const controller = createGlobalShortcutController({ globalShortcut, onTrigger: vi.fn(), backend: 'native' });
+        const controller = createGlobalShortcutController({ globalShortcut, onTrigger: vi.fn() });
 
         expect(controller.apply(['Control+Alt+Shift+N']).results[0].registered).toBe(false);
         taken.length = 0;
@@ -121,9 +118,9 @@ describe('createGlobalShortcutController', () => {
     it('passes the pressed accelerator to onTrigger', () => {
         const globalShortcut = fakeGlobalShortcut();
         const onTrigger = vi.fn();
-        const controller = createGlobalShortcutController({ globalShortcut, onTrigger, backend: 'portal' });
+        const controller = createGlobalShortcutController({ globalShortcut, onTrigger });
 
-        expect(controller.apply(['Control+Alt+Shift+1']).backend).toBe('portal');
+        controller.apply(['Control+Alt+Shift+1']);
         globalShortcut.callbacks.get('Control+Alt+Shift+1')?.();
 
         expect(onTrigger).toHaveBeenCalledWith('Control+Alt+Shift+1');
@@ -131,19 +128,10 @@ describe('createGlobalShortcutController', () => {
 
     it('treats a non-array request as an empty set', () => {
         const globalShortcut = fakeGlobalShortcut();
-        const controller = createGlobalShortcutController({ globalShortcut, onTrigger: vi.fn(), backend: 'native' });
+        const controller = createGlobalShortcutController({ globalShortcut, onTrigger: vi.fn() });
 
         controller.apply(['Control+Alt+Shift+P']);
         expect(controller.apply('Control+Alt+Shift+P').results).toEqual([]);
         expect(globalShortcut.callbacks.size).toBe(0);
-    });
-});
-
-describe('usesGlobalShortcutsPortal', () => {
-    it('is true only on the native Wayland backend', () => {
-        expect(usesGlobalShortcutsPortal({ platform: 'linux', ozonePlatform: 'wayland' })).toBe(true);
-        expect(usesGlobalShortcutsPortal({ platform: 'linux', ozonePlatform: 'x11' })).toBe(false);
-        expect(usesGlobalShortcutsPortal({ platform: 'win32', ozonePlatform: 'wayland' })).toBe(false);
-        expect(usesGlobalShortcutsPortal({ platform: 'darwin' })).toBe(false);
     });
 });

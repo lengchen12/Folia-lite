@@ -89,6 +89,43 @@ test('悬浮感应区预览相邻曲名，移开还原', async ({ page }) => {
         .toBeLessThan(0.05);
 });
 
+test('当前曲主标题右侧显示音质徽标，预览另一首时隐藏，移开还原', async ({ page }) => {
+    const titleArea = await expandBar(page);
+    const badge = page.locator(CURRENT_LAYER).locator('[data-quality-tier="cd-plus"]');
+    await expect(badge).toBeVisible();
+    await expect(badge).toHaveAttribute('data-quality-marker', '+');
+    await expect(badge).toHaveAttribute('title', /CD\+ · FLAC · 24bit · 96kHz · 4\.6Mbps/);
+
+    await hoverNextZone(titleArea);
+    await expect(page.locator(PREVIEW_LAYER)).toHaveText('Charlie Song');
+    await expect(page.locator(CURRENT_LAYER).locator('[data-quality-tier]')).toHaveCount(0);
+
+    const box = (await titleArea.boundingBox())!;
+    await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
+    await expect(page.locator(CURRENT_LAYER).locator('[data-quality-tier="cd-plus"]')).toBeVisible();
+});
+
+test('长标题截断时音质徽标仍可见且不挤走箭头', async ({ page }) => {
+    await expandBar(page);
+    const badge = page.locator(CURRENT_LAYER).locator('[data-quality-tier="cd-plus"]');
+    await expect(badge).toBeVisible();
+
+    const titleText = page.locator(CURRENT_LAYER).locator('span.truncate').first();
+    const overflow = await titleText.evaluate(el => ({ scrollWidth: el.scrollWidth, clientWidth: el.clientWidth }));
+    expect(overflow.scrollWidth).toBeGreaterThan(overflow.clientWidth);
+    await expect(page.getByRole('button', { name: 'Next track' })).toBeVisible();
+    await expect(page.locator(CURRENT_LAYER).locator('[data-quality-tier="cd-plus"]')).toBeVisible();
+});
+
+test('未知档位在胶囊里不显示徽标', async ({ page }) => {
+    const titleArea = await expandBar(page);
+    await expect(page.locator(CURRENT_LAYER).locator('[data-quality-tier="cd-plus"]')).toBeVisible();
+    await hoverNextZone(titleArea);
+    await page.getByRole('button', { name: 'Next track' }).click();
+    await expect(page.locator('[data-probe-index]')).toHaveAttribute('data-probe-index', '2');
+    await expect(page.locator(CURRENT_LAYER).locator('[data-quality-tier]')).toHaveCount(0);
+});
+
 test('仅展开播放条不播入场动画（StrictMode 下 effect 会跑两次）', async ({ page }) => {
     // 曾经的回归：用「我挂载过没」的布尔 ref 做守卫，而 ref 在 StrictMode 的双调用之间不会重置，
     // 于是每次 ExpandedView 挂载都被误判成换歌，标题一显示就滑一次。
@@ -120,7 +157,9 @@ test('点箭头切歌时不闪回旧曲名', async ({ page }) => {
             for (const selector of selectors) {
                 const el = document.querySelector(selector);
                 if (!el) continue;
-                const text = (el as HTMLElement).innerText.trim();
+                const titleEl = el.querySelector('[data-quality-tier]') ? el.cloneNode(true) as HTMLElement : el as HTMLElement;
+                titleEl.querySelectorAll('[data-quality-tier]').forEach(node => node.remove());
+                const text = titleEl.textContent!.trim();
                 if (text && Number(getComputedStyle(el).opacity) >= 0.15 && seen[seen.length - 1] !== text) {
                     seen.push(text);
                 }
@@ -194,17 +233,17 @@ test('站在队列最后一首时，下一首的预告说「到头了」而不�
 
     const area = await settleAfterSwitch(page);
     // 副标题此刻在（探针给了艺术家与专辑），下面要证明它被隐去但盒子还在
-    await expect(area.locator('span[title]')).toHaveCount(1);
-    const subtitleWidth = (await area.locator('span[title]').boundingBox())!.width;
+    await expect(area.locator('span[title]:not([data-quality-tier])')).toHaveCount(1);
+    const subtitleWidth = (await area.locator('span[title]:not([data-quality-tier])').boundingBox())!.width;
 
     await hoverNextZone(area);
     await expect(page.locator(PREVIEW_LAYER)).toHaveText('Already the last song in the queue');
     // 曾经的 bug：末尾念出队首的曲名，副标题还挂着当前歌的艺人，看起来像在介绍另一首歌
     await expect
-        .poll(() => area.locator('span[title]').evaluate(el => Number(getComputedStyle(el).opacity)))
+        .poll(() => area.locator('span[title]:not([data-quality-tier])').evaluate(el => Number(getComputedStyle(el).opacity)))
         .toBeLessThan(0.05);
     // 隐去而不是不渲染：盒子宽度不变，整行就不会重排（重排会把箭头从指针底下挪走，见下一条用例）
-    expect((await area.locator('span[title]').boundingBox())!.width).toBeCloseTo(subtitleWidth, 0);
+    expect((await area.locator('span[title]:not([data-quality-tier])').boundingBox())!.width).toBeCloseTo(subtitleWidth, 0);
 });
 
 test('站在队列第一首时，上一首的预告说「到头了」', async ({ page }) => {
@@ -214,13 +253,13 @@ test('站在队列第一首时，上一首的预告说「到头了」', async ({
     await expect(page.locator('[data-probe-index]')).toHaveAttribute('data-probe-index', '0');
 
     const area = await settleAfterSwitch(page);
-    await expect(area.locator('span[title]')).toHaveCount(1);
+    await expect(area.locator('span[title]:not([data-quality-tier])')).toHaveCount(1);
 
     // 队首的上一首箭头此时是占位（canPrev 为假），感应区仍在包装 div 上
     await area.locator(':scope > div').first().hover();
     await expect(page.locator(PREVIEW_LAYER)).toHaveText('Already the first song in the queue');
     await expect
-        .poll(() => area.locator('span[title]').evaluate(el => Number(getComputedStyle(el).opacity)))
+        .poll(() => area.locator('span[title]:not([data-quality-tier])').evaluate(el => Number(getComputedStyle(el).opacity)))
         .toBeLessThan(0.05);
 });
 
@@ -293,4 +332,49 @@ test('悬停在队尾那颗箭头上不会抖：标题行不重排，预览不�
     ));
 
     expect(states.length).toBeLessThanOrEqual(2);
+});
+
+test('没有切歌箭头时，展开态普通标题右侧也显示音质徽标', async ({ page, mount }) => {
+    await mount('trackTitleNavigator', { plain: true, initialIndex: 1 });
+    const capsule = page.locator('.rounded-full.cursor-pointer').first();
+    await capsule.hover();
+    const meta = page.locator('.capsule__meta-row');
+    const badge = meta.locator('[data-quality-tier="cd-plus"]');
+    await expect(badge).toBeVisible();
+    await expect(badge).toHaveAttribute('title', /CD\+ · FLAC · 24bit · 96kHz · 4\.6Mbps/);
+
+    // 徽标右上角的分档符号是绝对定位画出去的，会算进行盒的 scrollWidth；这里量的是
+    // 「标题 + 徽标」这整条内容是否仍被关在标题区宽度内，而不是让长标题把行盒撑开。
+    const fit = await meta.evaluate((el) => {
+        const row = el.getBoundingClientRect();
+        const content = el.firstElementChild?.getBoundingClientRect();
+        return content ? { rowWidth: row.width, contentWidth: content.width } : null;
+    });
+    expect(fit).not.toBeNull();
+    expect(fit!.contentWidth).toBeLessThanOrEqual(fit!.rowWidth + 0.5);
+});
+
+test('紧凑档没有切歌箭头时，展开态标题行也显示音质徽标', async ({ page, mount }) => {
+    await mount('trackTitleNavigator', { plain: true, compact: true, initialIndex: 1 });
+    const capsule = page.locator('.rounded-full.cursor-pointer').first();
+    await capsule.hover();
+    const badge = page.locator('[data-quality-tier="cd-plus"]');
+    await expect(badge).toBeVisible({ timeout: 3000 });
+    await expect(page.locator('[data-probe-index]')).toHaveAttribute('data-probe-index', '1');
+});
+
+test('没有切歌箭头时，接下来播放预告隐藏音质徽标', async ({ page, mount }) => {
+    await mount('trackTitleNavigator', { plain: true, initialIndex: 1, nextUp: true });
+    const capsule = page.locator('.rounded-full.cursor-pointer').first();
+    await capsule.hover();
+    await expect(page.locator('.capsule__title').first()).toHaveText('Next Up Song');
+    await expect(page.locator('[data-quality-tier]')).toHaveCount(0);
+});
+
+test('没有切歌箭头时，未知档音质不显示徽标', async ({ page, mount }) => {
+    await mount('trackTitleNavigator', { plain: true, initialIndex: 2 });
+    const capsule = page.locator('.rounded-full.cursor-pointer').first();
+    await capsule.hover();
+    await expect(page.locator('.capsule__meta-row')).toBeVisible();
+    await expect(page.locator('[data-quality-tier]')).toHaveCount(0);
 });

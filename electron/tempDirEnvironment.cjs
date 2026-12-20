@@ -20,10 +20,8 @@ const lookup = (env, name) => {
 /**
  * 展开 TEMP / TMP 里的 %NAME% 引用并写回 env，返回实际改动的项（{ key, from, to }）。
  * 只展开一层、只认已定义的变量，与系统展开 REG_EXPAND_SZ 的行为一致；引用不到的原样留着。
- * 非 Windows 平台不做任何事。
  */
-function repairTempDirEnvironment({ platform = process.platform, env = process.env } = {}) {
-  if (platform !== 'win32') return [];
+function repairTempDirEnvironment({ env = process.env } = {}) {
   const repairs = [];
   for (const key of TEMP_KEYS) {
     const from = env[key];

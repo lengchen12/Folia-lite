@@ -108,11 +108,8 @@ contextBridge.exposeInMainWorld('electron', {
     /**
      * What only this process can answer about itself.
      *
-     * `app.getAppMetrics()` reports `privateBytes` on Windows and nowhere else - it is guarded
-     * `#if IS_WIN` in Chromium. `ProcessMemoryInfo.private` has no such guard, and on macOS the
-     * docs say it is the MORE meaningful of the two figures, because in-memory page compression
-     * makes the resident set there smaller than the memory actually in use. The catch is that it
-     * only ever describes the calling process, which is why this is asked of the renderer rather
+     * `app.getAppMetrics()` reports `privateBytes` on Windows. `ProcessMemoryInfo.private` is
+     * the same figure for the calling process, which is why this is asked of the renderer rather
      * than read off the metrics table.
      */
     debugRendererMemory: async () => {
@@ -136,7 +133,6 @@ contextBridge.exposeInMainWorld('electron', {
         return () => ipcRenderer.removeListener('debug-memory-sample', listener);
     },
     platform: process.platform,
-    isLinuxX11: process.platform === 'linux' && !process.env.WAYLAND_DISPLAY,
     pickMusicFolder: () => ipcRenderer.invoke('pick-music-folder'),
     pickSongDocketFile: () => ipcRenderer.invoke('song-docket-pick-file'),
     getSettings: () => ipcRenderer.invoke('get-settings'),
@@ -147,13 +143,6 @@ contextBridge.exposeInMainWorld('electron', {
     setRememberWindowPosition: (rememberPosition) => ipcRenderer.invoke('window-remember-position-set', rememberPosition),
     getWindowLayout: () => ipcRenderer.invoke('window-layout-get'),
     setWindowLayout: (freeLayout) => ipcRenderer.invoke('window-layout-set', freeLayout),
-    getDesktopLyricModeState: () => ipcRenderer.invoke('desktop-lyric-get-state'),
-    setDesktopLyricMode: (enabled) => ipcRenderer.invoke('desktop-lyric-set', enabled),
-    onDesktopLyricModeChanged: (callback) => {
-        const listener = (_event, state) => callback(state);
-        ipcRenderer.on('desktop-lyric-changed', listener);
-        return () => ipcRenderer.removeListener('desktop-lyric-changed', listener);
-    },
     onWallpaperModeChanged: (callback) => {
         const listener = (_event, settings) => callback(settings);
         ipcRenderer.on('wallpaper-mode-changed', listener);
@@ -169,17 +158,23 @@ contextBridge.exposeInMainWorld('electron', {
         ipcRenderer.on('wallpaper-entry-requested', listener);
         return () => ipcRenderer.removeListener('wallpaper-entry-requested', listener);
     },
-    onWallpaperInputMonitorRequested: (callback) => {
-        const listener = () => callback();
-        ipcRenderer.on('wallpaper-input-monitor-requested', listener);
-        return () => ipcRenderer.removeListener('wallpaper-input-monitor-requested', listener);
-    },
-    onWallpaperAccessibilitySuggested: (callback) => {
-        const listener = () => callback();
-        ipcRenderer.on('wallpaper-accessibility-suggested', listener);
-        return () => ipcRenderer.removeListener('wallpaper-accessibility-suggested', listener);
-    },
     getGpuPreferenceState: () => ipcRenderer.invoke('gpu-preference-state'),
+    // Windows（#1506，可选）：主进程自己登记的 SMTC（electron/systemMediaControls/）。
+    systemMediaControls: {
+        getStatus: () => ipcRenderer.invoke('smtc:get-status'),
+        setState: (state) => ipcRenderer.invoke('smtc:state', state),
+        setArtwork: (trackKey, artwork) => ipcRenderer.invoke('smtc:artwork', trackKey, artwork),
+        onCommand: (callback) => {
+            const listener = (_event, command) => callback(command);
+            ipcRenderer.on('smtc:command', listener);
+            return () => ipcRenderer.removeListener('smtc:command', listener);
+        },
+        onStatus: (callback) => {
+            const listener = (_event, status) => callback(status);
+            ipcRenderer.on('smtc:status', listener);
+            return () => ipcRenderer.removeListener('smtc:status', listener);
+        },
+    },
     getActiveGpu: () => ipcRenderer.invoke('gpu-preference-active'),
     getWallpaperDisplays: () => ipcRenderer.invoke('wallpaper-displays-get'),
     setWallpaperDisplay: (displayId) => ipcRenderer.invoke('wallpaper-display-set', displayId),
@@ -188,7 +183,6 @@ contextBridge.exposeInMainWorld('electron', {
         ipcRenderer.on('wallpaper-displays-changed', listener);
         return () => ipcRenderer.removeListener('wallpaper-displays-changed', listener);
     },
-    setWallpaperHitRegions: (rects) => ipcRenderer.send('wallpaper-hit-regions', rects),
     setPlaybackDisplaySleepBlockingActive: (active) => ipcRenderer.invoke('playback-display-sleep-set-active', active),
     getBackgroundThrottlingState: () => ipcRenderer.invoke('background-throttling-get'),
     onBackgroundThrottlingChanged: (callback) => {
@@ -256,8 +250,6 @@ contextBridge.exposeInMainWorld('electron', {
     quitApp: () => ipcRenderer.invoke('app-quit'),
     isWindowMaximized: () => ipcRenderer.invoke('window-is-maximized'),
     isWindowFullscreen: () => ipcRenderer.invoke('window-is-fullscreen'),
-    hasNativeTrafficLights: () => ipcRenderer.invoke('window-has-native-traffic-lights'),
-    setTrafficLightsVisible: (visible) => ipcRenderer.invoke('window-set-traffic-lights-visible', visible),
     onWindowFullscreenChanged: (callback) => {
         const listener = (_event, fullscreen) => callback(fullscreen);
         ipcRenderer.on('window-fullscreen-changed', listener);
@@ -304,7 +296,6 @@ contextBridge.exposeInMainWorld('electron', {
         ipcRenderer.on('playback-sync-bridge-status-changed', listener);
         return () => ipcRenderer.removeListener('playback-sync-bridge-status-changed', listener);
     },
-    getGlobalShortcutBackend: () => ipcRenderer.invoke('global-shortcuts-backend'),
     setGlobalShortcuts: (accelerators) => ipcRenderer.invoke('global-shortcuts-set', accelerators),
     onGlobalShortcut: (callback) => {
         const listener = (_event, accelerator) => callback(accelerator);
@@ -450,7 +441,7 @@ contextBridge.exposeInMainWorld('electron', {
         // 整首字节搬进主进程内存：先登记，再分块送。之后 mpv 的 Range 请求由主进程内存回答。
         stageSource: (sourceKey, size) => ipcRenderer.invoke('hifi:stage-source', sourceKey, size),
         stageChunk: (sourceKey, offset, data) => ipcRenderer.invoke('hifi:stage-chunk', sourceKey, offset, data),
-        // Linux：HiFi 在放时主进程登记的 MPRIS（electron/hifi/mpris/）。
+        // 主进程登记的系统媒体控制（MPRIS）（electron/hifi/mpris/；Linux 冻结分支）。
         setMprisState: (state) => ipcRenderer.invoke('hifi:mpris-state', state),
         setMprisArtwork: (trackKey, artwork) => ipcRenderer.invoke('hifi:mpris-artwork', trackKey, artwork),
         onMprisCommand: (callback) => {

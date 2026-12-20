@@ -337,8 +337,8 @@ const Stage: React.FC<{ bridge: React.ReactNode }> = ({ bridge }) => {
             isTitlebarRevealed={false}
             alwaysShowMainWindowTitlebar={false}
             isMainWindowClickThroughEnabled={false}
-            showMainWindowClickThroughToggle={false}
-            onToggleMainWindowClickThrough={noop}
+            showTitlebarWallpaperEntry={false}
+            onEnterWallpaperMode={noop}
             onClickThroughTransportAction={noop}
             isDaylight={isDaylight}
             theme={DEFAULT_THEME}

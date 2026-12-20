@@ -27,20 +27,19 @@ const SPEED_OF_SOUND = 340;
  */
 const DEFAULTS = { rays: 32768, bounces: 128, order: 3, duration: 2, diffuse: 32, bassCutoffHz: 200 };
 
-/** The library's file name on each platform. */
-const LIBRARY_FILES = { win32: 'phonon.dll', darwin: 'libphonon.dylib', linux: 'libphonon.so' };
+/** The library's file name on Windows. */
+const LIBRARY_FILES = { win32: 'phonon.dll' };
 
 /**
- * Where the library is: resources/steam-audio in a packaged app, build/steam-audio/<os>-<arch> (filled by
+ * Where the library is: resources/steam-audio in a packaged app, build/steam-audio/win-<arch> (filled by
  * build/fetchSteamAudio.mjs) in a dev run. Null when this platform has no library or the file is not there.
  */
 const steamAudioLibraryPath = ({ packaged, resourcesPath, appRoot, platform = process.platform, arch = process.arch }) => {
     const file = LIBRARY_FILES[platform];
     if (!file) return null;
-    const osName = { darwin: 'mac', win32: 'win' }[platform] ?? platform;
     const full = packaged
         ? path.join(resourcesPath, 'steam-audio', file)
-        : path.join(appRoot, 'build', 'steam-audio', `${osName}-${arch}`, file);
+        : path.join(appRoot, 'build', 'steam-audio', `win-${arch}`, file);
     return fs.statSync(full, { throwIfNoEntry: false })?.isFile() ? full : null;
 };
 

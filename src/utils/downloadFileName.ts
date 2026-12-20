@@ -6,7 +6,7 @@ const ILLEGAL = /[<>:"/\\|?*\u0000-\u001F]/g;
 const WINDOWS_RESERVED = /^(con|prn|aux|nul|com[1-9]|lpt[1-9])(\..*)?$/i;
 
 /**
- * Strips the characters Windows, macOS and Linux all refuse in a filename. Also collapses the
+ * Strips the characters Windows refuses in a filename. Also collapses the
  * runs of whitespace left behind so `a - b` does not become `a___b`. Trailing dots and spaces go
  * too (Windows silently drops them, so the file would not keep the name it was given), and a
  * reserved device name such as `CON` gets a leading `_`.

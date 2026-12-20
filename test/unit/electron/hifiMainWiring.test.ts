@@ -4,8 +4,7 @@ import path from 'node:path';
 import { describe, expect, it, vi } from 'vitest';
 
 // 钉住 main.cjs 里 HiFi 跟着窗口走的几处：主页面一去不回（窗口关了、页面进程没了又不重载）时停下 mpv，
-// 窗口重建时不停（新页面接手）；启动后清一次下载残留，只在拿到单实例锁的那个实例里清；PipeWire 探测器拿到的
-// 自家进程号是主进程加 app.getAppMetrics() 列出的全部，并交给 HiFi 的 IPC。
+// 窗口重建时不停（新页面接手）；启动后清一次下载残留，只在拿到单实例锁的那个实例里清。
 //
 // main.cjs 不能 require（会把整个应用拉起来）。两个窗口事件的处理函数从源码里原样取出来，把它用到的名字
 // 当参数传进去执行，测的是产品代码本身的分支；处理函数新用了一个名字时这里会报 ReferenceError，照样补上。
@@ -34,19 +33,13 @@ const RENDER_GONE_NAMES = [
     'modSystem',
     'shouldReloadMainRenderer',
     'useWindowsWallpaper',
-    'process',
-    'isMacWallpaperMode',
     'hifiSession',
 ];
 
 const CLOSED_NAMES = [
     'win',
-    'macDockMenu',
     'mainWindow',
-    'process',
     'modSystem',
-    'isMacWallpaperActive',
-    'exitMacWallpaperMode',
     'displaySleepBlocker',
     'hifiSession',
     'mainWindowClickThroughUnlockHover',
@@ -54,6 +47,7 @@ const CLOSED_NAMES = [
     'remoteControlWindow',
     'ytmSandbox',
     'refreshTrayMenu',
+    'nativeSmtc',
 ];
 
 const createWin = () => ({
@@ -79,8 +73,6 @@ describe('main.cjs: mpv stops when the page driving it is gone for good', () => 
             modSystem: null,
             shouldReloadMainRenderer: () => false,
             useWindowsWallpaper: false,
-            process: { platform: 'linux' },
-            isMacWallpaperMode: () => false,
             hifiSession,
             ...overrides,
         };
@@ -116,13 +108,12 @@ describe('main.cjs: mpv stops when the page driving it is gone for good', () => 
     const closed = (overrides: Deps = {}) => {
         const win = createWin();
         const hifiSession = { stop: vi.fn(async () => {}) };
+        const nativeSmtc = { suspend: vi.fn() };
         const deps: Deps = {
             win,
             mainWindow: win,
-            process: { platform: 'darwin' },
+            nativeSmtc,
             modSystem: null,
-            isMacWallpaperActive: false,
-            exitMacWallpaperMode: () => {},
             displaySleepBlocker: { stop: () => {} },
             hifiSession,
             mainWindowClickThroughUnlockHover: false,
@@ -130,23 +121,24 @@ describe('main.cjs: mpv stops when the page driving it is gone for good', () => 
             remoteControlWindow: null,
             ytmSandbox: { destroy: () => {} },
             refreshTrayMenu: () => {},
-            macDockMenu: { reset: () => {} },
             ...overrides,
         };
         const handler = compileHandler(closedBody, CLOSED_NAMES, '');
-        return { run: () => handler(deps)(), hifiSession };
+        return { run: () => handler(deps)(), hifiSession, nativeSmtc };
     };
 
-    it('closed: the main window closing for good stops mpv (macOS keeps the app running)', () => {
-        const { run, hifiSession } = closed();
+    it('closed: the main window closing for good stops mpv and takes Folia\'s own SMTC session down', () => {
+        const { run, hifiSession, nativeSmtc } = closed();
         run();
         expect(hifiSession.stop).toHaveBeenCalledTimes(1);
+        expect(nativeSmtc.suspend).toHaveBeenCalledTimes(1);
     });
 
     it('closed: the old window of a rebuild does not stop mpv, since mainWindow already points at the new one', () => {
-        const { run, hifiSession } = closed({ mainWindow: createWin() });
+        const { run, hifiSession, nativeSmtc } = closed({ mainWindow: createWin() });
         run();
         expect(hifiSession.stop).not.toHaveBeenCalled();
+        expect(nativeSmtc.suspend).not.toHaveBeenCalled();
 
         // That holds because every rebuild replaces mainWindow before the old window is destroyed.
         const rebuild = mainCjs.match(/function recreateMainWindowWithTransparencyMode\([\s\S]*?\n\}\n/)?.[0] ?? '';
@@ -156,41 +148,5 @@ describe('main.cjs: mpv stops when the page driving it is gone for good', () => 
         expect(cleared).toBeGreaterThan(-1);
         expect(destroys.length).toBeGreaterThan(0);
         for (const at of destroys) expect(at).toBeGreaterThan(cleared);
-    });
-});
-
-describe('main.cjs: the PipeWire output probe', () => {
-    const require = createRequire(import.meta.url);
-    const { collectOwnPids } = require(path.join(rootDir, 'electron/hifi/pipewireProbe.cjs')) as {
-        collectOwnPids: (mainPid: unknown, appMetrics: unknown) => number[];
-    };
-    const site = mainCjs.match(/const hifiOutputProbe = (createPipewireProbe\(\{\n[\s\S]*?\n\}\));\n/)?.[1] ?? '';
-
-    it('marks streams of main and every Electron child process as Folia\'s own', () => {
-        expect(site, 'no createPipewireProbe call').not.toBe('');
-        expect(mainCjs).toContain("const { createPipewireProbe, collectOwnPids } = require('./hifi/pipewireProbe.cjs');");
-        let options: { getOwnPids?: () => number[] } = {};
-        const createPipewireProbe = (received: typeof options) => {
-            options = received;
-            return { probe: async () => null };
-        };
-        const appMetrics = [{ pid: 4000, type: 'Browser' }, { pid: 4001, type: 'GPU' }, { pid: 4002, type: 'Utility', serviceName: 'audio.mojom.AudioService' }];
-        const app = { getAppMetrics: vi.fn(() => appMetrics) };
-        new Function('createPipewireProbe', 'collectOwnPids', 'process', 'app', `return ${site};`)(
-            createPipewireProbe,
-            collectOwnPids,
-            { pid: 4000 },
-            app,
-        );
-        // 进程会来会走：每次探测时再列，不在启动时拍一张。
-        expect(app.getAppMetrics).not.toHaveBeenCalled();
-        expect(options.getOwnPids?.()).toEqual([4000, 4001, 4002]);
-        expect(app.getAppMetrics).toHaveBeenCalledTimes(1);
-    });
-
-    it('hands the probe to the HiFi IPC', () => {
-        const register = mainCjs.match(/registerHifiIpc\(\{[\s\S]*?\n\}\);/)?.[0] ?? '';
-        expect(register).toContain('outputProbe: hifiOutputProbe,');
-        expect(mainCjs.indexOf('const hifiOutputProbe = createPipewireProbe(')).toBeLessThan(mainCjs.indexOf('hifiIpc = registerHifiIpc({'));
     });
 });

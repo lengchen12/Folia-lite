@@ -3,13 +3,6 @@
 // (src/components/command-palette/globalShortcuts); this side only registers the accelerators it is
 // handed, reports which ones the system refused, and tells the main window which one was pressed.
 //
-// On the native Wayland backend there is no way to grab a key: Chromium hands the shortcuts to the
-// desktop's GlobalShortcuts portal instead, and the desktop decides which keys trigger them. The
-// listener binds them in their desktop's own settings, so the keys picked in Folia are only a
-// suggestion there and a refusal cannot be seen.
-
-const { resolveLinuxOzonePlatform } = require('./windowAlwaysOnTopSupport.cjs');
-
 /** The modifiers an accelerator may hold, each at most once, and at least one of them. */
 const ACCELERATOR_MODIFIERS = new Set(['Control', 'Alt', 'Shift', 'Super']);
 /** The named keys Electron knows besides the letters and digits: what the settings may bind. */
@@ -17,7 +10,7 @@ const NAMED_KEYS = new Set([
   'Space', 'Tab', 'Return', 'Backspace', 'Delete', 'Insert',
   'Up', 'Down', 'Left', 'Right', 'Home', 'End', 'PageUp', 'PageDown',
 ]);
-/** Five chosen keys natively; on the Wayland portal every playback command, eight today. */
+/** Most keys a settings page may register. */
 const MAX_SHORTCUTS = 10;
 
 /** Whether a value is an accelerator this app registers: at least one modifier and one key on the list. */
@@ -44,20 +37,15 @@ function isAcceleratorKey(key) {
   return /^[A-Z0-9]$/.test(key) || /^F(?:[1-9]|1[0-9]|2[0-4])$/.test(key) || NAMED_KEYS.has(key);
 }
 
-/** Whether shortcuts go through the desktop portal: true only on the native Wayland backend. */
-function usesGlobalShortcutsPortal(options) {
-  return resolveLinuxOzonePlatform(options) === 'wayland';
-}
-
 /**
  * Registers and unregisters on `globalShortcut`. `apply` is handed the whole set each time, so a
  * renderer that reloads, or a window that is rebuilt, can send the full list again without leaving
  * old keys behind. Only the difference is touched: a key already held stays registered, and a set
- * sent again unchanged registers nothing. On the portal each registration may make the desktop ask
- * the listener again, and on Windows a key let go for a moment can be taken by another program.
+ * sent again unchanged registers nothing. On Windows a key let go for a moment can be taken by
+ * another program.
  * A key the system refused is tried again on every apply, in case its holder has gone.
  */
-function createGlobalShortcutController({ globalShortcut, onTrigger, backend }) {
+function createGlobalShortcutController({ globalShortcut, onTrigger }) {
   const registered = new Set();
 
   const unregister = (accelerator) => {
@@ -113,9 +101,9 @@ function createGlobalShortcutController({ globalShortcut, onTrigger, backend }) 
       if (added.length) parts.push(`added ${added.join(' ')}`);
       if (removed.length) parts.push(`removed ${removed.join(' ')}`);
       if (refused.length) parts.push(`refused ${refused.join(' ')}`);
-      console.info(`[GlobalShortcut] ${backend}: ${parts.join(', ')}`);
+      console.info(`[GlobalShortcut] ${parts.join(', ')}`);
     }
-    return { backend, results };
+    return { results };
   };
 
   const dispose = () => {
@@ -129,5 +117,4 @@ function createGlobalShortcutController({ globalShortcut, onTrigger, backend }) 
 
 module.exports = {
   createGlobalShortcutController,
-  usesGlobalShortcutsPortal,
 };

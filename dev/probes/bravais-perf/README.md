@@ -138,7 +138,6 @@ npm run manual:bravais-perf -- --query "&items=500&looks=solid,solid-keep&scenar
   `--type=gpu-process` 那个进程的占用。
 - **DevTools → Performance** 录 10 秒拖动：Frames 轨道里的 dropped / partially presented frames、GPU 轨道的忙碌占比。
 - **DevTools → Rendering → Frame Rendering Stats**：屏幕上的帧率、GPU 光栅化与 GPU 内存。
-- macOS：活动监视器 → 窗口 → GPU 历史记录。
 
 rAF 间隔看不到 GPU 过载的全部：GPU 满载时帧会被合成器丢掉或延迟呈现，任务管理器的 3D 利用率与 Performance 面板的
 dropped frames 才是判断「GPU 过载」的依据。

@@ -1,8 +1,8 @@
 import { describe, expect, it } from 'vitest';
 
 // test/unit/electron/gpuPreference.test.ts
-// The render GPU choice becomes Chromium's own switch on Windows only, and a switch passed on the
-// command line wins over the stored choice.
+// The render GPU choice becomes Chromium's own switch on Windows, and a switch passed on the command
+// line wins over the stored choice.
 
 type FakeApp = {
     commandLine: { hasSwitch: (name: string) => boolean; appendSwitch: (name: string) => void };
@@ -17,9 +17,9 @@ const {
     normalizeGpuPreference,
 } = require('../../../electron/gpuPreference.cjs') as {
     activeGpuName: (info: unknown) => string | null;
-    applyGpuPreference: (input: { app: FakeApp; store: { get: (key: string) => unknown }; platform: string }) => { preference: string; source: string };
+    applyGpuPreference: (input: { app: FakeApp; store: { get: (key: string) => unknown } }) => { preference: string; source: string };
     createActiveGpuReader: (app: FakeApp) => () => Promise<string | null>;
-    gpuPreferenceSwitch: (preference: unknown, platform: string) => string | null;
+    gpuPreferenceSwitch: (preference: unknown) => string | null;
     normalizeGpuPreference: (value: unknown) => string;
 };
 
@@ -45,47 +45,36 @@ describe('gpuPreference', () => {
         expect(normalizeGpuPreference('dgpu')).toBe('auto');
     });
 
-    it('maps a choice to a switch on Windows and to nothing elsewhere', () => {
-        expect(gpuPreferenceSwitch('high-performance', 'win32')).toBe('force_high_performance_gpu');
-        expect(gpuPreferenceSwitch('low-power', 'win32')).toBe('force_low_power_gpu');
-        expect(gpuPreferenceSwitch('auto', 'win32')).toBeNull();
-        expect(gpuPreferenceSwitch('high-performance', 'darwin')).toBeNull();
-        expect(gpuPreferenceSwitch('high-performance', 'linux')).toBeNull();
+    it('maps a choice to a switch', () => {
+        expect(gpuPreferenceSwitch('high-performance')).toBe('force_high_performance_gpu');
+        expect(gpuPreferenceSwitch('low-power')).toBe('force_low_power_gpu');
+        expect(gpuPreferenceSwitch('auto')).toBeNull();
     });
 
     it('adds the stored choice\'s switch on Windows', () => {
         const { app, appended } = fakeApp();
-        expect(applyGpuPreference({ app, store: storeWith('high-performance'), platform: 'win32' }))
+        expect(applyGpuPreference({ app, store: storeWith('high-performance') }))
             .toEqual({ preference: 'high-performance', source: 'setting' });
         expect(appended).toEqual(['force_high_performance_gpu']);
     });
 
     it('puts the discrete adapter first until the setting is written', () => {
         const { app, appended } = fakeApp();
-        expect(applyGpuPreference({ app, store: storeWith(undefined), platform: 'win32' }))
+        expect(applyGpuPreference({ app, store: storeWith(undefined) }))
             .toEqual({ preference: 'high-performance', source: 'setting' });
         expect(appended).toEqual(['force_high_performance_gpu']);
     });
 
     it('adds nothing for auto or an unknown stored value', () => {
         const { app, appended } = fakeApp();
-        expect(applyGpuPreference({ app, store: storeWith('turbo'), platform: 'win32' }))
+        expect(applyGpuPreference({ app, store: storeWith('turbo') }))
             .toEqual({ preference: 'auto', source: 'setting' });
         expect(appended).toEqual([]);
     });
 
-    it('leaves macOS and Linux alone whatever is stored', () => {
-        for (const platform of ['darwin', 'linux']) {
-            const { app, appended } = fakeApp();
-            expect(applyGpuPreference({ app, store: storeWith('low-power'), platform }))
-                .toEqual({ preference: 'auto', source: 'platform' });
-            expect(appended).toEqual([]);
-        }
-    });
-
     it('lets a switch passed on the command line win over the stored choice', () => {
         const { app, appended } = fakeApp(['force_low_power_gpu']);
-        expect(applyGpuPreference({ app, store: storeWith('high-performance'), platform: 'win32' }))
+        expect(applyGpuPreference({ app, store: storeWith('high-performance') }))
             .toEqual({ preference: 'low-power', source: 'command-line' });
         expect(appended).toEqual([]);
     });

@@ -126,7 +126,7 @@ const installFileModel = async (model, outputDir) => {
  *
  * Upstream ships a `.tar.bz2` per language and no per-file route, so the archive is the unit of
  * download and the files are the unit of verification. `tar` with bzip2 support comes with Windows
- * 10+, macOS and Linux; a machine without it is told so rather than left with half a model.
+ * 10+; a machine without it is told so rather than left with half a model.
  */
 const installDirectoryModel = async (model, outputDir) => {
     const target = join(outputDir, model.dir);

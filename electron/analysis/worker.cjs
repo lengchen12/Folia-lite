@@ -312,15 +312,13 @@ const HANDLERS = {
 };
 
 // Once per process, before the first model: a minimised app's process tree is put on the efficiency
-// cores by Windows, which made separation 2.2x slower when it ran in its own Python process. A no-op
-// elsewhere; a library that cannot be loaded is reported by the first request, not here.
-if (process.platform === 'win32') {
-    try {
-        const fast = mnn.preferFastCores();
-        if (fast) console.log(`[analysis] preferring ${fast} fast cores`);
-    } catch {
-        // Reported when a model is asked for.
-    }
+// cores by Windows, which made separation 2.2x slower when it ran in its own Python process. A
+// library that cannot be loaded is reported by the first request, not here.
+try {
+    const fast = mnn.preferFastCores();
+    if (fast) console.log(`[analysis] preferring ${fast} fast cores`);
+} catch {
+    // Reported when a model is asked for.
 }
 
 /**

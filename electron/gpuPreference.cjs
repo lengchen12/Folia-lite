@@ -5,8 +5,6 @@
 // switches make the GPU process ask DXGI for the adapter by preference instead
 // (gpu/ipc/service/gpu_init.cc, SetupGLDisplayManagerEGL). A per-app choice in Windows' graphics
 // settings still wins over them: DXGI then answers with that adapter whatever is asked for.
-// macOS and Linux get nothing: on Linux the switches reach no code, Apple Silicon has one GPU, and
-// on an Intel Mac Chromium only picks the adapter with ANGLE on Metal while Folia uses ANGLE on GL.
 
 const GPU_PREFERENCE_SETTING_KEY = 'GPU_PREFERENCE';
 const GPU_PREFERENCES = ['auto', 'high-performance', 'low-power'];
@@ -31,9 +29,8 @@ function readGpuPreference(store) {
   return stored === undefined || stored === null ? DEFAULT_GPU_PREFERENCE : normalizeGpuPreference(stored);
 }
 
-/** The Chromium switch a choice adds on this platform, or null for none. */
-function gpuPreferenceSwitch(preference, platform) {
-  if (platform !== 'win32') return null;
+/** The Chromium switch a choice adds, or null for none. */
+function gpuPreferenceSwitch(preference) {
   return SWITCHES[normalizeGpuPreference(preference)] ?? null;
 }
 
@@ -42,16 +39,13 @@ function gpuPreferenceSwitch(preference, platform) {
  * not started yet. Either switch passed on the command line wins, and then the stored choice is
  * left alone. Answers the choice in effect for this run of the app.
  */
-function applyGpuPreference({ app, store, platform = process.platform }) {
+function applyGpuPreference({ app, store }) {
   const preference = readGpuPreference(store);
-  if (platform !== 'win32') {
-    return { preference: 'auto', source: 'platform' };
-  }
   const passed = Object.entries(SWITCHES).find(([, name]) => app.commandLine.hasSwitch(name));
   if (passed) {
     return { preference: passed[0], source: 'command-line' };
   }
-  const switchName = gpuPreferenceSwitch(preference, platform);
+  const switchName = gpuPreferenceSwitch(preference);
   if (switchName) {
     app.commandLine.appendSwitch(switchName);
   }
@@ -90,7 +84,6 @@ function createActiveGpuReader(app) {
 
 /** Logs the choice this run started with and where it came from. */
 function logGpuPreference(applied) {
-  if (applied.source === 'platform') return;
   const how = applied.source === 'command-line' ? 'a command-line switch' : 'the setting';
   console.info(`[Gpu] Preference ${applied.preference}, from ${how}`);
 }

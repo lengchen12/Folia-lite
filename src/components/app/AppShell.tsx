@@ -1,7 +1,7 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { motion } from 'framer-motion';
-import { Lock, LockOpen } from 'lucide-react';
+import { Wallpaper } from 'lucide-react';
 import type { Theme } from '../../types';
 import { SettingsKitThemeContext } from '../modal/settings/kit/kitTheme';
 import { SheetLayerContext } from '../shared/Sheet';
@@ -11,12 +11,11 @@ import ClickThroughMediaControls from './ClickThroughMediaControls';
 import type { TransportButtonAction } from './playback/bridges/useTransportCommandRefs';
 import { usePlayerOverlayRoot, usePlayerOverlayReservation } from '../../hooks/usePlayerOverlayLayout';
 import { usePlayerChromeSettingsStore } from '../../stores/usePlayerChromeSettingsStore';
-import { useNativeTrafficLights } from '../../hooks/useNativeTrafficLights';
 import {
     CLICK_THROUGH_MEDIA_CONTROLS_GAP,
     CLICK_THROUGH_UNLOCK_BUTTON_GAP,
     CLICK_THROUGH_UNLOCK_BUTTON_WIDTH,
-    NATIVE_TRAFFIC_LIGHTS_RESERVED_WIDTH,
+    resolveWindowControlsAnchorStyle,
     resolveWindowControlsExtent,
 } from '../../utils/clickThroughUnlockHotspot';
 import type { FoliumLayoutRect } from '../../types/playerLayout';
@@ -33,8 +32,8 @@ type AppShellProps = {
     isTitlebarRevealed: boolean;
     alwaysShowMainWindowTitlebar: boolean;
     isMainWindowClickThroughEnabled: boolean;
-    showMainWindowClickThroughToggle: boolean;
-    onToggleMainWindowClickThrough: () => void;
+    showTitlebarWallpaperEntry: boolean;
+    onEnterWallpaperMode: () => void;
     onClickThroughTransportAction: (action: TransportButtonAction) => void;
     isDaylight: boolean;
     theme: Theme;
@@ -47,11 +46,8 @@ const titlebarRevealArea = (bounds: FoliumLayoutRect): FoliumLayoutRect => ({
     left: bounds.left, top: bounds.top, width: bounds.width, height: TITLEBAR_REVEAL_HEIGHT,
 });
 
-// 透明播放窗口的圆角应该跟宿主系统的窗口圆角一致。Windows 11 原生窗口圆角是 8px，
-// 之前写死的 18px 让 Folia 窗口和桌面其他窗口看着不像同一套；其余平台沿用原来的半径。
-export const resolveWindowCornerRadius = (platform: string): string => (
-    platform === 'win32' ? '8px' : '18px'
-);
+// 透明播放窗口的圆角跟 Windows 11 原生窗口一致（8px）。
+export const resolveWindowCornerRadius = (): string => '8px';
 
 const AppShell: React.FC<AppShellProps> = ({
     appStyle,
@@ -64,8 +60,8 @@ const AppShell: React.FC<AppShellProps> = ({
     isTitlebarRevealed,
     alwaysShowMainWindowTitlebar,
     isMainWindowClickThroughEnabled,
-    showMainWindowClickThroughToggle,
-    onToggleMainWindowClickThrough,
+    showTitlebarWallpaperEntry,
+    onEnterWallpaperMode,
     onClickThroughTransportAction,
     isDaylight,
     theme,
@@ -83,20 +79,15 @@ const AppShell: React.FC<AppShellProps> = ({
     const [isWindowFullscreen, setIsWindowFullscreen] = useState(false);
     const hasFullscreenTitlebarButton = isElectronWindow && !hideFullscreenButton;
     const playerHeaderBlur = usePlayerChromeSettingsStore(state => state.playerHeaderBlur);
-    // 窗口按钮靠左时，锁和切歌按钮照镜像排在它们右边，离窗口左缘的距离与靠右时离右缘的一样。
+    // 窗口按钮靠左时，壁纸入口和切歌按钮照镜像排在它们右边，离窗口左缘的距离与靠右时离右缘的一样。
     const titlebarSide = usePlayerChromeSettingsStore(state => state.titlebarSide);
     const leftControls = titlebarSide === 'left';
-    // 窗口带 mac 系统红绿灯时自绘按钮只剩遥控/全屏，锁和切歌按钮跟着靠过去；靠左时整组让开红绿灯。
-    const nativeTrafficLights = useNativeTrafficLights();
     const windowControlsExtent = resolveWindowControlsExtent({
         hasFullscreenButton: hasFullscreenTitlebarButton,
-        nativeTrafficLights,
-        side: titlebarSide,
     });
     const titlebarEdge = leftControls ? 'left' : 'right';
-    const clickThroughLockOffset = windowControlsExtent + CLICK_THROUGH_UNLOCK_BUTTON_GAP;
-    const clickThroughMediaOffset = clickThroughLockOffset + CLICK_THROUGH_UNLOCK_BUTTON_WIDTH + CLICK_THROUGH_MEDIA_CONTROLS_GAP;
-    const windowControlsOffset = nativeTrafficLights && leftControls ? NATIVE_TRAFFIC_LIGHTS_RESERVED_WIDTH : 0;
+    const titlebarButtonOffset = windowControlsExtent + CLICK_THROUGH_UNLOCK_BUTTON_GAP;
+    const clickThroughMediaOffset = titlebarButtonOffset + CLICK_THROUGH_UNLOCK_BUTTON_WIDTH + CLICK_THROUGH_MEDIA_CONTROLS_GAP;
 
     useEffect(() => {
         if (!useCustomWindowRadius || !window.electron?.isWindowMaximized) {
@@ -192,22 +183,15 @@ const AppShell: React.FC<AppShellProps> = ({
                     : ''
         }`;
 
-    // mac 系统红绿灯跟标题栏按钮同节奏：平时和点击穿透时藏掉，悬停顶部或常驻设置时放出。
-    // 全屏由系统自动隐藏/唤出，这里照常联动不会打架。不画自绘标题栏时（壁纸模式）一律藏着。
-    useEffect(() => {
-        if (!nativeTrafficLights) return;
-        void window.electron?.setTrafficLightsVisible(usesCustomWindowChrome && areTitlebarControlsVisible && !isMainWindowClickThroughEnabled);
-    }, [nativeTrafficLights, usesCustomWindowChrome, areTitlebarControlsVisible, isMainWindowClickThroughEnabled]);
-
     return (
         <div
             ref={layoutRootRef}
             className="fixed inset-0 w-full h-full flex flex-col overflow-hidden font-sans transition-colors duration-500"
             style={{
                 ...appStyle,
-                // 左上角有窗口按钮时（自绘的靠左，或带系统红绿灯），墙面左上角那一排（返回、刷新、分区）下移 28px 让开，见 WallBackButton.css。
-                ...(usesCustomWindowChrome && (leftControls || nativeTrafficLights) ? { '--window-buttons-drop': '28px' } : null),
-                borderRadius: shouldApplyWindowRadius ? resolveWindowCornerRadius(window.electron?.platform ?? '') : undefined,
+                // 左上角有窗口按钮时（自绘的靠左），墙面左上角那一排（返回、刷新、分区）下移 28px 让开，见 WallBackButton.css。
+                ...(usesCustomWindowChrome && leftControls ? { '--window-buttons-drop': '28px' } : null),
+                borderRadius: shouldApplyWindowRadius ? resolveWindowCornerRadius() : undefined,
                 boxShadow: showTransparentWindowBorder ? 'inset 0 0 0 1px rgba(255,255,255,0.24)' : undefined,
             }}
         >
@@ -226,36 +210,32 @@ const AppShell: React.FC<AppShellProps> = ({
                     <div className="relative h-full">
                         <TitlebarDragZone active={usesCustomWindowChrome} />
                         <div
-                            className={`pointer-events-auto absolute ${window.electron?.platform === 'darwin' ? 'top-1' : 'top-0'} z-20 h-full flex items-center`}
-                            style={{ WebkitAppRegion: 'no-drag', [titlebarEdge]: clickThroughLockOffset } as React.CSSProperties}
+                            className="pointer-events-auto absolute top-0 z-20 h-full flex items-center"
+                            style={{ WebkitAppRegion: 'no-drag', [titlebarEdge]: titlebarButtonOffset } as React.CSSProperties}
                         >
                             <button
                                 type="button"
-                                aria-label={isMainWindowClickThroughEnabled ? 'Disable click-through' : 'Enable click-through'}
-                                title={isMainWindowClickThroughEnabled ? t('remote.disableClickThrough') : t('remote.enableClickThrough')}
-                                onClick={onToggleMainWindowClickThrough}
+                                aria-label={t('remote.enterWallpaperMode')}
+                                title={t('remote.enterWallpaperMode')}
+                                onClick={onEnterWallpaperMode}
                                 className={`flex h-7 w-7 items-center justify-center rounded-full border shadow-[0_8px_24px_rgba(0,0,0,0.28)] backdrop-blur-md transition-all duration-200 ${
-                                    showMainWindowClickThroughToggle
+                                    showTitlebarWallpaperEntry
                                         ? 'click-through-interactive pointer-events-auto opacity-100 translate-y-0'
                                         : 'pointer-events-none opacity-0 -translate-y-1'
                                 } ${
-                                    isMainWindowClickThroughEnabled
-                                        ? isDaylight
-                                            ? 'border-amber-500/30 bg-amber-50/80 text-amber-700 hover:bg-amber-100/90'
-                                            : 'border-amber-300/35 bg-black/55 text-amber-100 hover:bg-black/70'
-                                        : isDaylight
-                                            ? 'border-black/[0.06] bg-white/40 text-zinc-700 hover:bg-white/80 hover:text-zinc-900 shadow-[0_4px_12px_rgba(0,0,0,0.04)]'
-                                            : 'border-white/15 bg-transparent text-white/75 hover:bg-black/20 hover:text-white'
+                                    isDaylight
+                                        ? 'border-black/[0.06] bg-white/40 text-zinc-700 hover:bg-white/80 hover:text-zinc-900 shadow-[0_4px_12px_rgba(0,0,0,0.04)]'
+                                        : 'border-white/15 bg-transparent text-white/75 hover:bg-black/20 hover:text-white'
                                 }`}
                             >
-                                {isMainWindowClickThroughEnabled ? <Lock size={14} /> : <LockOpen size={14} />}
+                                <Wallpaper size={14} />
                             </button>
                         </div>
-                        {/* 点击穿透时窗口按钮都藏了，切歌按钮放在锁的左边，跟锁一起出现（#471）。
-                            右缘离锁 6px：锁离右边 180px/224px、宽 28px，这组宽 86px（位置由 resolveWindowControlsExtent 算）。
-                            不放锁右边：那样热区要伸到离右边 84px，压住下面窗口的最小化/最大化按钮。 */}
+                        {/* 点击穿透时窗口按钮都藏了，切歌按钮放在壁纸入口的左边，跟它一起出现（#471）。
+                            右缘离入口 6px：入口离右边 180px/224px、宽 28px，这组宽 86px（位置由 resolveWindowControlsExtent 算）。
+                            不放入口右边：那样热区要伸到离右边 84px，压住下面窗口的最小化/最大化按钮。 */}
                         <div
-                            className={`pointer-events-none absolute ${window.electron?.platform === 'darwin' ? 'top-1' : 'top-0'} z-20 h-full flex items-center`}
+                            className="pointer-events-none absolute top-0 z-20 h-full flex items-center"
                             // 只在点击穿透时扣出不可拖的区域：平时这组按钮不出现，标题栏这一段照常能拖窗口。
                             style={{
                                 [titlebarEdge]: clickThroughMediaOffset,
@@ -263,12 +243,15 @@ const AppShell: React.FC<AppShellProps> = ({
                             } as React.CSSProperties}
                         >
                             <ClickThroughMediaControls
-                                visible={isMainWindowClickThroughEnabled && showMainWindowClickThroughToggle}
+                                visible={isMainWindowClickThroughEnabled && showTitlebarWallpaperEntry}
                                 isDaylight={isDaylight}
                                 onAction={onClickThroughTransportAction}
                             />
                         </div>
-                        <div className="pointer-events-auto absolute top-0 z-10 h-full" style={{ [titlebarEdge]: windowControlsOffset }}>
+                        <div
+                            className="pointer-events-auto absolute top-0 z-10 h-full"
+                            style={resolveWindowControlsAnchorStyle(titlebarSide)}
+                        >
                             <WindowControls
                                 side={titlebarSide}
                                 revealed={areTitlebarControlsVisible}

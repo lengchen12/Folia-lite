@@ -50,7 +50,7 @@ export const RESTRICTED_APIS = [
     },
     {
         code: 'D608',
-        message: '系统加密能不能用，一律在本仓库自己判断一次（含 Linux basic_text），不要各处各写一套。',
+        message: '系统加密能不能用，一律在本仓库自己判断一次，不要各处各写一套。',
         selectors: [
             "MemberExpression[computed=false][object.name='safeStorage'][property.name=/^(isEncryptionAvailable|getSelectedStorageBackend)$/]",
         ],

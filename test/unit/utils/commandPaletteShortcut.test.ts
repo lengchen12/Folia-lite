@@ -1,18 +1,17 @@
 import { describe, expect, it } from 'vitest';
 import { isCommandPaletteShortcut } from '../../../src/utils/keyboardTargets';
-import { isMacPlatform } from '../../../src/utils/platform';
 
 // test/unit/utils/commandPaletteShortcut.test.ts
-// 命令面板的 Ctrl/Cmd+K 判定：面板自己的监听器与模组首页页面的放行共用它，两边对同一次按键的结论必须一致。
-// 主修饰键随平台（macOS 是 Cmd，其他是 Ctrl），这里按当前平台造事件，两边都能跑。
+// 命令面板的 Ctrl+K 判定：面板自己的监听器与模组首页页面的放行共用它，两边对同一次按键的结论必须一致。
+// 主修饰键在 Windows 上是 Ctrl。
 
 type KeyInit = { key: string; code?: string; primary?: boolean; secondary?: boolean; altKey?: boolean; shiftKey?: boolean };
 
 const press = ({ key, code = '', primary = false, secondary = false, altKey = false, shiftKey = false }: KeyInit) => ({
     key,
     code,
-    ctrlKey: isMacPlatform ? secondary : primary,
-    metaKey: isMacPlatform ? primary : secondary,
+    ctrlKey: primary,
+    metaKey: secondary,
     altKey,
     shiftKey,
 }) as KeyboardEvent;

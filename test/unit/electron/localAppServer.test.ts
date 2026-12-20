@@ -95,6 +95,24 @@ describe('localAppServer', () => {
         await first.stop();
     });
 
+    it('stop() resolves even with an idle keep-alive connection open', async () => {
+        const http = await import('node:http');
+        const server = await start(fixture());
+        const agent = new http.Agent({ keepAlive: true, maxSockets: 1 });
+        await new Promise<void>((resolve, reject) => {
+            const request = http.get({ host: '127.0.0.1', port: server.port, path: '/', agent }, (response) => {
+                response.resume();
+                response.on('end', () => resolve());
+            });
+            request.on('error', reject);
+        });
+        await Promise.race([
+            server.stop(),
+            new Promise((_, reject) => setTimeout(() => reject(new Error('stop() hung on a keep-alive socket')), 1000)),
+        ]);
+        agent.destroy();
+    });
+
     it('resolves paths inside dist and rejects the rest', () => {
         const dist = path.resolve('D:/app/dist');
         expect(resolveRequestPath(dist, '/a/b.js?v=1')).toBe(path.join(dist, 'a', 'b.js'));

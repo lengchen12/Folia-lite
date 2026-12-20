@@ -76,7 +76,6 @@ const WallpaperDisplayRowProbe: React.FC = () => {
         };
         (window as unknown as { electron: unknown }).electron = {
             platform: 'win32',
-            isLinuxX11: false,
             getWallpaperDisplays: async () => state(),
             setWallpaperDisplay: async (displayId: number | null) => {
                 const picked = displays.find(candidate => candidate.id === displayId);

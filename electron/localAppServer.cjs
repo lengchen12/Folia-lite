@@ -229,7 +229,11 @@ function createLocalAppServer({
             if (!server) return;
             const closing = server;
             server = null;
-            await new Promise((resolve) => closing.close(() => resolve()));
+            await new Promise((resolve) => {
+                closing.close(() => resolve());
+                // keep-alive 连接会把 close 一直吊着；退出时不等它们，直接关掉。
+                closing.closeAllConnections?.();
+            });
         },
     };
 }

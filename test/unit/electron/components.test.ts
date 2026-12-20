@@ -369,4 +369,25 @@ describe('download.cjs', () => {
         });
         expect(result).toMatchObject({ ok: false, status: 'failed', reason: 'no-url' });
     });
+
+    it('stops at the first mirror after an abort and cleans its temp directory', async () => {
+        const target = path.join(root, 'download-abort-models');
+        fs.mkdirSync(target, { recursive: true });
+        const before = new Set(fs.readdirSync(os.tmpdir()).filter(name => name.startsWith('folia-component-')));
+        const controller = new AbortController();
+        const seen: string[] = [];
+        const fetchImpl = async (url: string) => {
+            seen.push(url);
+            controller.abort();
+            return fakeResponse([], { ok: false, status: 503 });
+        };
+        await expect(download.downloadComponent({
+            spec, mirrors, modelsRoot: target, fetchImpl, signal: controller.signal,
+        })).rejects.toThrow();
+        expect(seen).toEqual(['https://mirror.one/beat_this-wgsl.bin']);
+        expect(fs.readdirSync(target)).toEqual([]);
+        const left = fs.readdirSync(os.tmpdir())
+            .filter(name => name.startsWith('folia-component-') && !before.has(name));
+        expect(left).toEqual([]);
+    });
 });

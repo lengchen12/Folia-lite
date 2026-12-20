@@ -8,7 +8,7 @@
 // 那 6 颗按钮看起来一样，实际上只有两颗能换位置，用户要求「6 个 icon 都可替换」，于是改成
 // 固定槽位、顺序由用户决定；频次挑选那一套随之退役。2026-11-21 用户要求「6 格变 8 格」，
 // 队列与「歌曲信息」各自占一格。2026-11-24 「打乱队列」整条功能退场（播放模式里的随机循环取代它），
-// 槽位里的 `shuffle` 动作随之删除，默认八格把那一格换成「播放特效」。
+// 槽位里的 `shuffle` 动作随之删除，默认八格把那一格换成「歌词可视化」。
 // 2026-11-26 喜爱度引擎的「点赞 / 点踩」摆进可选项（`taste-like` / `taste-dislike`），
 // 同时标题旁那一排从 2 颗扩到 4 颗——这两件事是同一个要求：把表态做成胶囊上的一等按钮。
 
@@ -75,7 +75,7 @@ export type PlayerControlSlots = readonly [
 /** 旧合同：两个可换的槽位，只在迁移里读一次。 */
 export const DEFAULT_PLAYER_CONTROL_SLOT_PRIMARY: PlayerControlSlotActionId = 'like';
 
-/** 新用户与迁移的起点：左边音量、模式，中间队列、特效，右边字幕、可视化、歌曲信息、添加到歌单。 */
+/** 新用户与迁移的起点：左边音量、模式，中间队列、歌词可视化，右边字幕、可视化、歌曲信息、添加到歌单。 */
 export const DEFAULT_PLAYER_CONTROL_SLOTS: PlayerControlSlots = [
     'volume',
     'loop',
