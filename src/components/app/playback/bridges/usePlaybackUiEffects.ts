@@ -10,6 +10,7 @@ type UsePlaybackUiEffectsOptions = {
     loadLocalSongs: () => void | Promise<void>;
     loadLocalPlaylists: () => Promise<void>;
     localMusicUpdatedEvent: string;
+    localPlaylistsUpdatedEvent?: string;
     blobUrlRef: React.RefObject<string | null>;
     volumePreviewFrameRef: React.RefObject<number | null>;
     onClearPendingUnavailableSkip?: () => void;
@@ -20,6 +21,7 @@ export const usePlaybackUiEffects = ({
     loadLocalSongs,
     loadLocalPlaylists,
     localMusicUpdatedEvent,
+    localPlaylistsUpdatedEvent,
     blobUrlRef,
     volumePreviewFrameRef,
     onClearPendingUnavailableSkip,
@@ -33,6 +35,16 @@ export const usePlaybackUiEffects = ({
         window.addEventListener(localMusicUpdatedEvent, handleLocalMusicUpdated);
         return () => window.removeEventListener(localMusicUpdatedEvent, handleLocalMusicUpdated);
     }, [loadLocalPlaylists, loadLocalSongs, localMusicUpdatedEvent]);
+
+    // 歌单自身的改动（隐藏、改名、删除）只重读歌单（含卡片墙的歌单架），不像曲库变更那样触发重扫。
+    useEffect(() => {
+        if (!localPlaylistsUpdatedEvent) return;
+        const handleLocalPlaylistsUpdated = () => {
+            void loadLocalPlaylists();
+        };
+        window.addEventListener(localPlaylistsUpdatedEvent, handleLocalPlaylistsUpdated);
+        return () => window.removeEventListener(localPlaylistsUpdatedEvent, handleLocalPlaylistsUpdated);
+    }, [loadLocalPlaylists, localPlaylistsUpdatedEvent]);
 
     useEffect(() => {
         return () => {

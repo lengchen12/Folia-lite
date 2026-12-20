@@ -1,8 +1,6 @@
-import { parseBlob } from 'music-metadata';
+import { lyricsToLrc, parseBlob, type ILyricsTag } from 'music-metadata';
 import { repairFlacMetadata } from '../utils/flacMetadataRepair';
 import { hasLegacyId3Tags, repairLatin1DecodedGbkText } from '../utils/legacyTagTextRepair';
-import { formatLrcTimestamp } from '../utils/lyrics/lrcTimestamp';
-import { withMetadataParserTypeHint } from '../utils/metadataParserTypeHint';
 import { readVorbisTags } from '../utils/vorbisTags';
 
 interface ParsedLyricLine {
@@ -69,23 +67,15 @@ async function hashCoverBytes(bytes: BufferSource): Promise<string | undefined> 
     return `sha256:${toHex(new Uint8Array(digest))}`;
 }
 
-function syncTextToLrc(syncText: ParsedLyricLine[] | undefined, timeStampFormat?: number): string | undefined {
-    if (!syncText || syncText.length === 0) {
+/**
+ * LRC of a lyrics entry with synchronized lines. music-metadata joins word- or syllable-timed ID3 SYLT
+ * entries to whole lines; entries timed in MPEG frames give no LRC.
+ */
+function syncedLyricsToLrc(tag: ParsedLyricTag): string | undefined {
+    if (!Array.isArray(tag.syncText) || tag.syncText.length === 0) {
         return undefined;
     }
-
-    if (timeStampFormat && timeStampFormat !== 2) {
-        return undefined;
-    }
-
-    const lines = syncText.flatMap(line => {
-        const { timestamp, text } = line;
-        if (typeof timestamp !== 'number' || typeof text !== 'string') return [];
-        const trimmed = text.trim();
-        return trimmed ? [`${formatLrcTimestamp(timestamp)}${trimmed}`] : [];
-    });
-
-    return lines.length > 0 ? `${lines.join('\n')}\n` : undefined;
+    return lyricsToLrc(tag as ILyricsTag);
 }
 
 function hasTimelineMarkers(text: string): boolean {
@@ -127,7 +117,7 @@ function isTranslationLyricTag(tag: ParsedLyricTag): boolean {
 }
 
 function extractLyricText(tag: ParsedLyricTag): { text?: string; hasTimeline: boolean } {
-    const directSyncText = syncTextToLrc(tag.syncText, tag.timeStampFormat);
+    const directSyncText = syncedLyricsToLrc(tag);
     if (directSyncText) {
         return { text: directSyncText, hasTimeline: true };
     }
@@ -138,7 +128,7 @@ function extractLyricText(tag: ParsedLyricTag): { text?: string; hasTimeline: bo
     }
 
     if (value && typeof value === 'object') {
-        const nestedSyncText = syncTextToLrc(value.syncText, value.timeStampFormat);
+        const nestedSyncText = syncedLyricsToLrc(value);
         if (nestedSyncText) {
             return { text: nestedSyncText, hasTimeline: true };
         }
@@ -168,18 +158,18 @@ function getDurationFromParsedMetadata(durationSeconds?: number): number {
  * music-metadata hands them over as { language, description, text }; the first non-empty
  * text wins, because the extra ones are usually the encoder's own bookkeeping.
  */
-function readCommentText(parsed: { common: { comment?: Array<{ text?: string } | string> } }): string | undefined {
-    const entries = parsed.common.comment;
+function readCommentText(parsed: { common: { comments?: Array<{ text?: string }> } }): string | undefined {
+    const entries = parsed.common.comments;
     if (!Array.isArray(entries)) return undefined;
     for (const entry of entries) {
-        const text = typeof entry === 'string' ? entry : entry.text;
+        const text = entry.text;
         if (typeof text === 'string' && text.trim()) return text.trim();
     }
     return undefined;
 }
 
 async function extractEmbeddedMetadata(file: File, includeCover = false): Promise<EmbeddedMetadataResult> {
-    const parsingInput = withMetadataParserTypeHint(await repairFlacMetadata(file, includeCover), file.name);
+    const parsingInput = await repairFlacMetadata(file, includeCover);
     const parsed = await parseBlob(parsingInput, includeCover ? undefined : { skipCovers: true });
 
     let originalLyric: string | undefined;
@@ -236,10 +226,10 @@ async function extractEmbeddedMetadata(file: File, includeCover = false): Promis
         translationLyric = bestTranslation?.text;
     }
 
-    const replayGainTrackTag = parsed.common.replaygain_track_gain;
-    const replayGainTrackPeakTag = parsed.common.replaygain_track_peak;
-    const replayGainAlbumTag = parsed.common.replaygain_album_gain;
-    const replayGainAlbumPeakTag = parsed.common.replaygain_album_peak;
+    const replayGainTrackTag = parsed.common.replayGainTrackGain;
+    const replayGainTrackPeakTag = parsed.common.replayGainTrackPeak;
+    const replayGainAlbumTag = parsed.common.replayGainAlbumGain;
+    const replayGainAlbumPeakTag = parsed.common.replayGainAlbumPeak;
 
     const replayGainTrackDb = typeof replayGainTrackTag?.dB === 'number'
         ? replayGainTrackTag.dB
@@ -271,13 +261,13 @@ async function extractEmbeddedMetadata(file: File, includeCover = false): Promis
         artist: repairTagText(vorbis?.artist ?? parsed.common.artist),
         artists: vorbis?.artists ?? parsed.common.artists?.map(artist => repairTagText(artist) ?? artist),
         album: repairTagText(vorbis?.album ?? parsed.common.album),
-        genres: parsed.common.genre
+        genres: parsed.common.genres
             ?.map(genre => repairTagText(genre)?.trim())
             .filter((genre): genre is string => Boolean(genre)),
         comment: repairTagText(vorbis?.comment ?? readCommentText(parsed)),
         year: vorbis?.year ?? parsed.common.year ?? undefined,
-        trackNumber: vorbis?.trackNumber ?? parsed.common.track.no ?? undefined,
-        discNumber: vorbis?.discNumber ?? parsed.common.disk.no ?? undefined,
+        trackNumber: vorbis?.trackNumber ?? parsed.common.trackNumber,
+        discNumber: vorbis?.discNumber ?? parsed.common.discNumber,
         cover,
         coverAssetId,
         bitrate: parsed.format.bitrate,

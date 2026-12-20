@@ -29,6 +29,9 @@ export class PlaylistStorageError extends Error {
 
 export const createPlaylistId = () => `local_playlist_${Date.now()}_${Math.random().toString(36).slice(2, 10)}`;
 
+/** 歌单（隐藏、改名、删除、成员）变化后广播：只让歌单视图重读，不触发曲库重扫。 */
+export const LOCAL_PLAYLISTS_UPDATED_EVENT = 'folia-local-playlists-updated';
+
 type LegacyPlaylistSongRef = string | Pick<LocalSong, 'id'> | null | undefined;
 type LegacyLocalPlaylist = Partial<LocalPlaylist> & {
     songs?: LegacyPlaylistSongRef[];

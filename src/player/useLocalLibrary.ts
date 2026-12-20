@@ -11,7 +11,11 @@ import { splitLocalLibraryRows } from '../services/localSongAvailability';
 import { addSongsToLocalPlaylist, buildCanonicalLocalSongIdIndex, createLocalPlaylist, getLocalPlaylists, removeSongsFromLocalPlaylist } from '../services/localPlaylistService';
 import { collectSongRatings, getLastSongRating, nextSongRating, rateSong } from '../services/songRating';
 import type { SongRating } from '../services/ratingNames';
-import { buildLocalQueue } from '../services/playbackAdapters';
+import { buildLocalPlaybackSong } from '../services/playbackAdapters';
+import { getLocalLibraryCatalogSnapshot } from '../services/localLibraryEntityRepository';
+import { withLocalAlbumCovers } from '../library/core/collection/cover/localAlbumCovers.service';
+import { localCollectionCovers } from '../library/core/collection/cover/localCollectionCovers.service';
+import { getLocalLibraryIndex } from '../utils/localLibraryIndex';
 import { makeSongCurrent } from '../components/app/playback/currentSong';
 import { usePlaybackStore } from '../stores/usePlaybackStore';
 import { setStatusMessage } from '../stores/useStatusMessageStore';
@@ -86,6 +90,12 @@ export const useLocalLibrary = (): LocalLibraryController => {
     const onRefreshLocalSongs = useCallback(async () => {
         const [library] = await Promise.all([readLocalLibrary(), loadLocalPlaylists()]);
         const { songs } = applyLibraryRows(library.songs);
+        // The custom album covers are read first: the songs without a cover of their own are built with
+        // the one their album lends them (#1507) at once, not with the automatic one and then again.
+        const [snapshot] = await Promise.all([getLocalLibraryCatalogSnapshot(), localCollectionCovers.hydrate()]);
+        const catalog = withLocalAlbumCovers(snapshot, songs);
+        // Indexed once for the whole queue, not once per song.
+        const catalogIndex = getLocalLibraryIndex(catalog.entities, catalog.assignments);
 
         // Everything the player holds is built from a library record, so a record that is gone (its
         // file deleted, its folder removed) takes its song out of the queue rather than leaving a
@@ -94,7 +104,7 @@ export const useLocalLibrary = (): LocalLibraryController => {
         const rebuild = (song: SongResult): SongResult | null => {
             if (!isLocalPlaybackSong(song)) return null;
             const localSong = songsById.get(song.localRef.songId);
-            return localSong ? buildLocalQueue([localSong])[0] ?? null : null;
+            return localSong ? buildLocalPlaybackSong(localSong, catalog, catalogIndex) : null;
         };
         const store = usePlaybackStore.getState();
         if (store.currentSong) {

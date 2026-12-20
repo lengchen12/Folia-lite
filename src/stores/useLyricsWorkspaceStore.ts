@@ -9,7 +9,7 @@ import { create } from 'zustand';
 // 分区按意图切，不按后端链路切：
 // source（这首歌的歌词从哪来、谁生成）、content（逐字稿里是草稿与注音，翻译里是译文）、
 // timing（时间轴与逐字，只在逐字稿里出现）、test（跟着音乐验一遍，并把草稿写进曲库）、
-// batch（逐字稿这条线上的整张歌单批处理）、style（样式在播放特效里管，这里只做跳转）。
+// batch（逐字稿这条线上的整张歌单批处理）、style（样式在歌词可视化里管，这里只做跳转）。
 // 批量翻译整条链已移除（2026-12-11），batch 只服务逐字稿。
 export type LyricsWorkspaceSection = 'select' | 'source' | 'content' | 'timing' | 'test' | 'batch' | 'style';
 

@@ -2,6 +2,7 @@ import type { SongResult } from '../../../types';
 import { getSongAlbumLabel, getSongArtistLabel, getSongCoverUrl, getSongDurationMs } from '../../../services/songFacts';
 import { isSongUnavailable } from '../../../services/songFacts';
 import { getPlaybackSongKey } from '../../../utils/appPlaybackGuards';
+import { isLocalAlbumCoverFallback } from '../../../services/playbackAdapters';
 import type { TrackDescription } from './bravaisProjection';
 
 // src/library/suites/bravais/describeBravaisTrack.ts
@@ -15,6 +16,7 @@ export const describeBravaisTrack = (track: SongResult): TrackDescription => {
         artists: names.some(Boolean) ? names : (label ? [label] : []),
         album: getSongAlbumLabel(track) || track.album?.name || '',
         coverUrl: getSongCoverUrl(track) || track.album?.coverUrl,
+        ...(isLocalAlbumCoverFallback(track) ? { albumCoverLent: true } : {}),
         durationMs: getSongDurationMs(track) || track.durationMs || 0,
         year: track.releaseYear ?? null,
         playbackKey: getPlaybackSongKey(track),

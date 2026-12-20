@@ -3,7 +3,6 @@ import type React from 'react';
 import { playbackFade } from '../../../../services/playbackFade';
 import type { ReplayGainMode } from '../../../../types';
 import { getReplayGainModeLabel, getReplayGainModeSubtitle } from '../../../../utils/appPlaybackHelpers';
-import { isMacPlatform as isMac } from '../../../../utils/platform';
 import { effectiveKeyCode, hasBlockingWindow, hasOpenSheet, isSliderKey, isTextEntryTarget } from '../../../../utils/keyboardTargets';
 import { setStatusMessage as setStatusMsg } from '../../../../stores/useStatusMessageStore';
 import { setReplayGainMode } from '../../../../stores/usePlaybackStore';
@@ -213,11 +212,7 @@ export function usePlaybackInteractionBridge({
                     }
                     break;
                 case 'ArrowLeft': {
-                    const isPrevTrackKey = isMac
-                        ? (event.metaKey && !event.ctrlKey && !event.altKey && !event.shiftKey)
-                        : (event.ctrlKey && !event.metaKey && !event.altKey && !event.shiftKey);
-
-                    if (isPrevTrackKey) {
+                    if (event.ctrlKey && !event.metaKey && !event.altKey && !event.shiftKey) {
                         if (currentSong) {
                             event.preventDefault();
                             handlePrevTrack();
@@ -236,11 +231,7 @@ export function usePlaybackInteractionBridge({
                     break;
                 }
                 case 'ArrowRight': {
-                    const isNextTrackKey = isMac
-                        ? (event.metaKey && !event.ctrlKey && !event.altKey && !event.shiftKey)
-                        : (event.ctrlKey && !event.metaKey && !event.altKey && !event.shiftKey);
-
-                    if (isNextTrackKey) {
+                    if (event.ctrlKey && !event.metaKey && !event.altKey && !event.shiftKey) {
                         if (currentSong) {
                             event.preventDefault();
                             void handleNextTrack();

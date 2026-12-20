@@ -8,6 +8,14 @@ import { normalizeSearchText, tokenizeSearchQuery } from '../../library/search/s
 import { matchedInstrumentalGenre } from '../instrumentalGenres';
 import { useLyricSettingsStore } from '../../stores/useLyricSettingsStore';
 import { getStoredJson, setStoredJson } from '../../stores/storagePrimitives';
+import {
+    audioQualityInfoOf,
+    bitrateBpsOf,
+    DSD_SAMPLE_RATE_FLOOR,
+    formatOf,
+    losslessOf,
+    type AudioQualityTier,
+} from '../../utils/audioQuality';
 
 // src/services/metadata/metadataWorkspace.ts
 // 元数据工作台的数据模型：一次读库，之后全是纯函数。
@@ -152,6 +160,10 @@ export type MetadataRow = {
     bitrateKbps: number | null;
     /** 是否无损；null = 既没有标签也没有可认的后缀，不猜。 */
     lossless: boolean | null;
+    /** 音质档位（`audioQuality.ts` 的统一口径；工作台「音质」列原样显示，含 unknown）。 */
+    qualityTier: AudioQualityTier;
+    /** tooltip 规格串（`FLAC · 24bit · 192kHz · 4.8Mbps`）；判不出来时是空串。 */
+    qualitySpec: string;
     durationMs: number;
     addedAt: number;
     coverUrl: string | null;
@@ -249,13 +261,6 @@ export const instrumentalGenreOf = (
     markers: readonly string[] = useLyricSettingsStore.getState().instrumentalGenres,
 ): string | null => matchedInstrumentalGenre(genreListOf(song), markers);
 
-/** 无损的后缀与编码名：只在老记录没有 `audioFormat` 时用来认，认不出来就当未知。 */
-const LOSSLESS_EXTENSIONS = new Set(['FLAC', 'WAV', 'WV', 'APE', 'AIFF', 'AIF', 'ALAC', 'TAK', 'TTA', 'DSF', 'DFF']);
-const LOSSLESS_CODECS = new Set(['FLAC', 'ALAC', 'APE', 'WAV', 'PCM', 'AIFF', 'WAVPACK', 'TAK', 'TTA', 'DSD', 'DSF', 'DFF']);
-
-/** DSD 以 2.8 MHz/1 bit 记，位深与 CD 采样率的常识都不该套在它身上。 */
-const DSD_SAMPLE_RATE_FLOOR = 1_000_000;
-
 /**
  * 「假无损」的三条判据：无损的皮，装的是有损的肉。每一条都要有实测值才成立——
  * 少给一条就只按已知的那条判，什么都不给就什么都不报。
@@ -269,29 +274,6 @@ export const FAKE_LOSSLESS_MIN_SAMPLE_RATE = 44_100;
 export const FAKE_LOSSLESS_MIN_BITS = 16;
 /** 短于这个长度按「试听片段 / 残track」处理。 */
 export const SHORT_TRACK_MS = 30_000;
-
-/** 这份音频是不是无损；null = 标签没写、后缀也认不出来。 */
-export const losslessOf = (song: LocalSong): boolean | null => {
-    const declared = song.audioFormat?.lossless;
-    if (typeof declared === 'boolean') return declared;
-    const format = formatOf(song);
-    if (format && LOSSLESS_EXTENSIONS.has(format)) return true;
-    const codec = trimmed(song.audioFormat?.codec).toUpperCase();
-    if (codec && LOSSLESS_CODECS.has(codec)) return true;
-    // 认得出是有损的常见后缀，就明确说「有损」；其余一律未知。
-    if (format && ['MP3', 'M4A', 'AAC', 'OGG', 'OPUS', 'WMA', 'MPC', 'AC3'].includes(format)) return false;
-    return null;
-};
-
-/** 实际码率（bps）：标签给的优先；没有就按体积/时长折算，折算值比标签更接近「真码率」。 */
-export const bitrateBpsOf = (song: LocalSong): number | null => {
-    const declared = song.bitrate;
-    if (typeof declared === 'number' && Number.isFinite(declared) && declared > 0) return declared;
-    const duration = Number.isFinite(song.duration) ? song.duration : 0;
-    const size = Number.isFinite(song.fileSize) ? song.fileSize : 0;
-    if (duration <= 0 || size <= 0) return null;
-    return Math.round((size * 8) / (duration / 1000));
-};
 
 /** 无损但码率/采样率/位深露怯：判定为「假无损」。没有实测值就不猜。 */
 export const looksFakeLossless = (song: LocalSong): boolean => {
@@ -388,46 +370,41 @@ export const issuesOf = (
     return issues;
 };
 
-const rowOf = (song: LocalSong, coverSizes: CoverSizeMap): MetadataRow => ({
-    songId: song.id,
-    title: trimmed(song.title) || song.fileName,
-    artists: artistsOf(song),
-    artistDisplay: artistDisplayOf(song),
-    format: formatOf(song),
-    fileSizeBytes: Number.isFinite(song.fileSize) && song.fileSize > 0 ? song.fileSize : null,
-    duplicateCount: 0,
-    artistVariants: [],
-    album: nonEmpty(song.importedMetadata.albumName),
-    year: typeof song.releaseYear === 'number' && song.releaseYear > 0 ? song.releaseYear : null,
-    comment: nonEmpty(song.importedMetadata.comment),
-    genres: genreListOf(song),
-    instrumentalGenre: instrumentalGenreOf(song),
-    bitrateKbps: (() => {
-        const bps = bitrateBpsOf(song);
-        return bps === null ? null : Math.round(bps / 1000);
-    })(),
-    lossless: losslessOf(song),
-    durationMs: Number.isFinite(song.duration) ? song.duration : 0,
-    addedAt: Number.isFinite(song.addedAt) ? song.addedAt : 0,
-    coverUrl: getLocalCoverAssetUrl(song.localCoverAssetId, 96),
-    coverAssetId: song.localCoverAssetId ?? null,
-    lyrics: lyricsStateOf(song),
-    lyricsOutdated: lyricsOutdated(song),
-    artifacts: artifactsOf(song),
-    issues: issuesOf(song, coverSizes),
-});
-
-/** 文件格式：优先文件名后缀（`x.FLAC` → `FLAC`），没有后缀才退到标签里的 codec。 */
-export const formatOf = (song: LocalSong): string | null => {
-    const name = trimmed(song.fileName);
-    const dot = name.lastIndexOf('.');
-    if (dot > 0 && dot < name.length - 1) {
-        const ext = name.slice(dot + 1).trim().toUpperCase();
-        if (/^[A-Z0-9]{2,5}$/.test(ext)) return ext;
-    }
-    const codec = trimmed(song.audioFormat?.codec);
-    return codec ? codec.toUpperCase() : null;
+export const rowOf = (song: LocalSong, coverSizes: CoverSizeMap = {}): MetadataRow => {
+    const quality = audioQualityInfoOf(song);
+    return {
+        songId: song.id,
+        title: trimmed(song.title) || song.fileName,
+        artists: artistsOf(song),
+        artistDisplay: artistDisplayOf(song),
+        format: formatOf(song),
+        fileSizeBytes: Number.isFinite(song.fileSize) && song.fileSize > 0 ? song.fileSize : null,
+        duplicateCount: 0,
+        artistVariants: [],
+        album: nonEmpty(song.importedMetadata.albumName),
+        year: typeof song.releaseYear === 'number' && song.releaseYear > 0 ? song.releaseYear : null,
+        comment: nonEmpty(song.importedMetadata.comment),
+        genres: genreListOf(song),
+        instrumentalGenre: instrumentalGenreOf(song),
+        bitrateKbps: (() => {
+            const bps = bitrateBpsOf(song);
+            return bps === null ? null : Math.round(bps / 1000);
+        })(),
+        lossless: losslessOf(song),
+        qualityTier: quality.tier,
+        qualitySpec: quality.spec,
+        durationMs: Number.isFinite(song.duration) ? song.duration : 0,
+        addedAt: Number.isFinite(song.addedAt) ? song.addedAt : 0,
+        coverUrl: getLocalCoverAssetUrl(song.localCoverAssetId, 96),
+        coverAssetId: song.localCoverAssetId ?? null,
+        lyrics: lyricsStateOf(song),
+        lyricsOutdated: lyricsOutdated(song),
+        artifacts: artifactsOf(song),
+        issues: issuesOf(song, coverSizes),
+    };
 };
+
+export { bitrateBpsOf, formatOf, losslessOf };
 
 /** 文件大小：按 MB 给一位小数，不到 1 MB 的给 KB。 */
 export const fileSizeLabel = (bytes: number | null): string | null => {

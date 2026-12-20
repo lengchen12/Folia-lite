@@ -15,7 +15,7 @@ export type CollectionActions = {
         scope: LibraryCapability;
         reload: LibraryCapability;
     };
-    /** 以当前范围（筛选后）为队列播放这首。 */
+    /** 播放这首，队列是视图的 trackClickQueue：默认整个集合，设置「点歌只播放筛选结果」开着时是当前范围。 */
     playTrack: (track: SongResult) => void;
     /** 以整个集合的可播放曲目为队列播放这首（曲目侧栏的语义，忽略筛选）。 */
     playTrackInFullList: (track: SongResult) => void;
@@ -57,7 +57,7 @@ export const useCollectionActions = ({
     );
 
     const callbacks = useMemo(() => ({
-        playTrack: (track: SongResult) => latest.current.port.playTrack(track, latest.current.view.contextTracks),
+        playTrack: (track: SongResult) => latest.current.port.playTrack(track, latest.current.view.trackClickQueue),
         playTrackInFullList: (track: SongResult) => latest.current.port.playTrack(track, latest.current.view.playableTracks),
         enqueueTrack: (track: SongResult) => latest.current.port.enqueueTrack(track),
         playScope: () => {

@@ -52,13 +52,11 @@ const frames = createFrameClock(
     typeof self.requestAnimationFrame === 'function' ? callback => self.requestAnimationFrame(callback) : undefined,
 );
 /**
- * Slices queued on the GPU at once. On macOS (Metal) a slice's completion comes back as soon as the
- * GPU is done, so one at a time, each waited for, costs next to nothing and keeps the picture's
- * share largest (the M4 numbers in beatThisGpu.ts). Elsewhere - Dawn on D3D12 measured, Vulkan
- * assumed alike - the completion can come back frames late while the visualizer presents, so up to
- * four are kept queued and the next goes at the next frame instead of waiting for it.
+ * Slices queued on the GPU at once. Dawn on D3D12 can bring a slice's completion back frames late
+ * while the visualizer presents, so up to four are kept queued and the next goes at the next frame
+ * instead of waiting for it.
  */
-const IN_FLIGHT = /Mac/.test(navigator.platform) ? 1 : 4;
+const IN_FLIGHT = 4;
 /** The pacing for the next run, sized by the display frame seen so far. */
 const pacing = (): SlicePacing => ({ sliceMs: sliceMsForFrame(frames.frameMs), inFlight: IN_FLIGHT, frame: frames.next });
 

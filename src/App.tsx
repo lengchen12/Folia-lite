@@ -90,7 +90,6 @@ import { seekHifiRoute } from './components/hifi/hifiRouteTransport';
 import { useHifiAutomixGate } from './components/hifi/useHifiAutomixGate';
 import { useWebEngineYield } from './components/hifi/useWebEngineYield';
 import { useHifiMediaSessionKeepAlive } from './components/hifi/useHifiMediaSessionKeepAlive';
-import { useHifiMpris } from './components/hifi/useHifiMpris';
 import { isHifiRoute, useHifiTrackStore } from './services/hifi/hifiPlayback';
 import { useStemMixer } from './services/stemMixer/useStemMixer';
 import { hifiEngine } from './services/hifi/hifiEngine';
@@ -103,8 +102,8 @@ import { useLocalLibraryAutoScan } from './hooks/useLocalLibraryAutoScan';
 import { useElectronVideoExportController } from './hooks/useElectronVideoExportController';
 import { useElectronWindowPlaybackHandoff } from './components/app/playback/restore/useElectronWindowPlaybackHandoff';
 import { useMediaSessionBridge } from './hooks/useMediaSessionBridge';
+import { useNativeSmtc } from './components/systemMediaControls/useNativeSmtc';
 import { usePlayerChromeAutoHide } from './hooks/usePlayerChromeAutoHide';
-import { useMacWallpaperHitRegions } from './hooks/useMacWallpaperHitRegions';
 import { useIdleCursorHide } from './hooks/useIdleCursorHide';
 import { usePlaybackAudioBridge } from './components/app/playback/bridges/usePlaybackAudioBridge';
 import { useAutomixDecks, type AutomixDeckId } from './services/automix/useAutomixDecks';
@@ -132,7 +131,7 @@ import { FALLBACK_AI_DUAL_THEME } from './services/themeSanitizer';
 import { BASE_DUAL_THEME, DAYLIGHT_THEME, DEFAULT_THEME } from './services/baseThemes';
 import { applyLocalLibraryEntityDisplay } from './services/playbackAdapters';
 import { transitionCapabilities } from './services/automix/stems';
-import { buildLocalLibraryIndex } from './utils/localLibraryIndex';
+import { getLocalLibraryIndex } from './utils/localLibraryIndex';
 import type { PlayerChromeVisibilityMode } from './types/remoteControl';
 import { setStatusMessage as setStatusMsg, useStatusMessage } from './stores/useStatusMessageStore';
 import { selectVisualizerSettingsSnapshot, useVisualizerSettingsStore } from './stores/useVisualizerSettingsStore';
@@ -169,6 +168,7 @@ import { PlayerBottomBarLayoutContext } from './components/floating-player/Playe
 import { PlayerPageLayout } from './components/app/player-page/PlayerPageLayout';
 
 const LOCAL_MUSIC_UPDATED_EVENT = 'folia-local-music-updated';
+const LOCAL_PLAYLISTS_UPDATED_EVENT = 'folia-local-playlists-updated';
 // Nothing is pending on this side of the removal: a failed download used to queue a replacement song,
 // and there is no download any more.
 const noop = () => undefined;
@@ -223,7 +223,7 @@ export default function App() {
         isTitlebarRevealed,
         showTransparentWindowBorder,
         isMainWindowClickThroughEnabled,
-        isClickThroughToggleHotspotActive, setIsClickThroughToggleHotspotActive,
+        isClickThroughToggleHotspotActive,
         setIsPlayerPanelGuideHotspotActive,
         isPlayerChromeHidden, setIsPlayerChromeHidden,
         isDevDebugOverlayVisible,
@@ -232,7 +232,6 @@ export default function App() {
         showTransparentWindowBorder: state.showTransparentWindowBorder,
         isMainWindowClickThroughEnabled: state.isMainWindowClickThroughEnabled,
         isClickThroughToggleHotspotActive: state.isClickThroughToggleHotspotActive,
-        setIsClickThroughToggleHotspotActive: state.setIsClickThroughToggleHotspotActive,
         setIsPlayerPanelGuideHotspotActive: state.setIsPlayerPanelGuideHotspotActive,
         isPlayerChromeHidden: state.isPlayerChromeHidden,
         setIsPlayerChromeHidden: state.setIsPlayerChromeHidden,
@@ -377,8 +376,6 @@ export default function App() {
         preventDisplaySleepDuringPlayback,
         wallpaperMode,
     } = useDesktopSettingsStore(useShallow(selectDesktopSettingsSnapshot));
-    // macOS wallpaper mode: click catchers over the controls, so Stage Manager ignores those clicks.
-    useMacWallpaperHitRegions(wallpaperMode);
     const {
         sleepTimerEnabled,
         sleepTimerHours,
@@ -588,6 +585,7 @@ export default function App() {
         themeSourceModel,
         songThemeAutoSwitchEnabled,
         songThemeAutoGenerateEnabled,
+        themeColorScheme,
         themeGenerationSource,
         bgMode,
         isGeneratingTheme,
@@ -806,6 +804,7 @@ export default function App() {
         loadLocalSongs,
         loadLocalPlaylists,
         localMusicUpdatedEvent: LOCAL_MUSIC_UPDATED_EVENT,
+        localPlaylistsUpdatedEvent: LOCAL_PLAYLISTS_UPDATED_EVENT,
         blobUrlRef,
         volumePreviewFrameRef,
         onClearPendingUnavailableSkip: noop,
@@ -1099,8 +1098,8 @@ export default function App() {
         isNowPlayingControlDisabledRef,
     };
     useMediaSessionBridge(mediaSessionOptions);
-    // Linux: on the HiFi route the system media controls come from main's MPRIS, fed the same.
-    useHifiMpris(mediaSessionOptions);
+    // Windows, opt-in (#1506): main's own SMTC, on both routes, fed the same.
+    useNativeSmtc(mediaSessionOptions);
     useHifiMediaSessionKeepAlive();
 
     const {
@@ -1457,6 +1456,7 @@ export default function App() {
         enabled: songThemeAutoSwitchEnabled && songThemeAutoGenerateEnabled,
         isLyricsLoading,
         themeGenerationSource,
+        themeColorScheme,
         generateAITheme,
     });
     // Loads the playing song's saved word segmentation into the store the lyric setter reads.
@@ -1702,7 +1702,7 @@ export default function App() {
         onPopCollectionTo: popCollectionTo,
         onBackCollection: backCollection,
     });
-    const playerDisplayCatalogIndex = useMemo(() => buildLocalLibraryIndex(
+    const playerDisplayCatalogIndex = useMemo(() => getLocalLibraryIndex(
         localLibraryCatalog.entities,
         localLibraryCatalog.assignments,
     ), [localLibraryCatalog.assignments, localLibraryCatalog.entities]);
@@ -1766,6 +1766,7 @@ export default function App() {
         displaySongRating: localSongRating(displaySong),
         invokeCommandById: commandPalette.invokeCommandById,
         canInvokeCommandById: commandPalette.canInvokeCommandById,
+        localSongs,
         stageNextUp,
         stageIsNextUp,
         // 胶囊音量条：和播放页面板里那条滑杆同一份音量、同一组回调。
@@ -2188,18 +2189,11 @@ export default function App() {
             isTitlebarRevealed={isTitlebarRevealed}
             alwaysShowMainWindowTitlebar={alwaysShowMainWindowTitlebar}
             isMainWindowClickThroughEnabled={isMainWindowClickThroughEnabled}
-            showMainWindowClickThroughToggle={isMainWindowClickThroughEnabled ? isClickThroughToggleHotspotActive : isTitlebarRevealed}
+            showTitlebarWallpaperEntry={isMainWindowClickThroughEnabled ? isClickThroughToggleHotspotActive : isTitlebarRevealed}
             isDaylight={isDaylight}
             theme={theme}
-            onToggleMainWindowClickThrough={() => {
-                const nextEnabled = !isMainWindowClickThroughEnabled;
-                if (!nextEnabled) {
-                    setIsClickThroughToggleHotspotActive(false);
-                }
-                void window.electron?.setMainWindowClickThroughEnabled(nextEnabled);
-                if (!nextEnabled) {
-                    void window.electron?.setMainWindowClickThroughUnlockHover(false);
-                }
+            onEnterWallpaperMode={() => {
+                useDesktopSettingsStore.getState().handleToggleWallpaperMode(true);
             }}
             onClickThroughTransportAction={(action) => runTransportButtonAction({ ...transportCommandRefs, isNowPlayingControlDisabledRef, audioRef }, action)}
             audioElement={<>

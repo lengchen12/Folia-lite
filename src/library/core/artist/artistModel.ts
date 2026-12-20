@@ -210,7 +210,7 @@ export const deriveLocalArtist = (
     const topSongs = deps.toTracks(topLocalSongs, catalog).map((track, position) => {
         const localSong = topLocalSongs[position];
         const albumKey = albumKeyOf(localSong)?.id || UNKNOWN_LOCAL_ALBUM_KEY;
-        const coverUrl = deps.resolveCoverUrl(localSong) || albumMap.get(albumKey)?.coverUrl;
+        const coverUrl = deps.resolveCoverUrl(localSong) || track.album.coverUrl || albumMap.get(albumKey)?.coverUrl;
         return coverUrl ? deps.applyCover(track, coverUrl) : track;
     });
 

@@ -54,6 +54,8 @@ const row = (overrides: Partial<MetadataRow> & { songId: string }): MetadataRow 
     instrumentalGenre: null,
     bitrateKbps: null,
     lossless: null,
+    qualityTier: 'unknown',
+    qualitySpec: '',
     ...overrides,
 });
 

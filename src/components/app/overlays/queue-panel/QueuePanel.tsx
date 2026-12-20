@@ -90,7 +90,7 @@ const QueuePanel: React.FC<QueuePanelProps> = ({
     const maxHeightPx = useTransform(bottomPx, value => `min(760px, calc(100dvh - ${value}px - 20px))`);
     const reducedMotion = useKitReducedMotion();
     const closeQueuePanel = useQueuePanelStore(state => state.closeQueuePanel);
-    // 临时浮层最多开一个：打开队列会顶掉特效/那一天，反之亦然。
+    // 临时浮层最多开一个：打开队列会顶掉歌词可视化/那一天，反之亦然。
     useFloatingPanelHost({ id: 'queue', open, onClose: closeQueuePanel });
     const songRatings = useLocalRatings();
     const panelRef = React.useRef<HTMLDivElement | null>(null);

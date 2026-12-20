@@ -2,7 +2,10 @@ import { useEffect, useRef } from 'react';
 import type { Dispatch, MutableRefObject, SetStateAction } from 'react';
 import { getFromCache, getLocalSongs } from '../../../../services/db';
 import { getLocalLibraryCatalogSnapshot } from '../../../../services/localLibraryEntityRepository';
-import { buildLocalQueue } from '../../../../services/playbackAdapters';
+import { buildLocalPlaybackSong } from '../../../../services/playbackAdapters';
+import { withLocalAlbumCovers } from '../../../../library/core/collection/cover/localAlbumCovers.service';
+import { localCollectionCovers } from '../../../../library/core/collection/cover/localCollectionCovers.service';
+import { getLocalLibraryIndex } from '../../../../utils/localLibraryIndex';
 import { reportYieldedQueue, wholeQueueWritesSoFar } from '../../../../services/wholeQueueWrites';
 import type { ThemeCacheSongKey } from '../../../../services/themeCache';
 import { restorePlaybackSourceForSong, type RestorePlaybackSourceOutcome } from './restorePlaybackSource';
@@ -164,21 +167,27 @@ export function useSessionRestoreController({
                     || Boolean((song as any).localData?.id)
                 ));
                 if (containsLocalSnapshot) {
-                    const [localSongs, catalog] = await Promise.all([
+                    // The custom album covers are read first: the songs without a cover of their own are built with
+                    // the one their album lends them (#1507) at once, not with the automatic one and then again.
+                    const [localSongs, snapshot] = await Promise.all([
                         getLocalSongs(),
                         getLocalLibraryCatalogSnapshot(),
+                        localCollectionCovers.hydrate(),
                     ]);
                     if (!stillWanted()) {
                         restoreOutcome = 'stale';
                         return;
                     }
+                    const catalog = withLocalAlbumCovers(snapshot, localSongs);
                     const songsById = new Map(localSongs.map(song => [song.id, song]));
+                    // Indexed once for the whole queue, not once per song.
+                    const catalogIndex = getLocalLibraryIndex(catalog.entities, catalog.assignments);
                     const rebuild = (cached: SongResult): SongResult | null => {
                         const songId = (cached as any).localRef?.songId || (cached as any).localData?.id;
                         if (!songId) return cached;
                         const localSong = songsById.get(songId);
                         if (!localSong) return null;
-                        return buildLocalQueue([localSong], undefined, catalog)[0] || null;
+                        return buildLocalPlaybackSong(localSong, catalog, catalogIndex);
                     };
                     const rebuiltSong = rebuild(lastSong);
                     const rebuiltQueue = (lastQueue || []).map(rebuild).filter((song): song is SongResult => Boolean(song));

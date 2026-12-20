@@ -1,6 +1,6 @@
 import type { LocalSong } from '../../../types';
 import type { LocalLibraryEntity } from '../../../types/localLibrary';
-import { buildLocalLibraryIndex, followEntityRedirect, type LocalLibraryIndex } from '../../../utils/localLibraryIndex';
+import { followEntityRedirect, getLocalLibraryIndex, type LocalLibraryIndex } from '../../../utils/localLibraryIndex';
 import type { LibraryLocalCatalog } from '../artist/artist.contract';
 
 // src/library/core/shared/localCatalogLinks.ts
@@ -28,7 +28,7 @@ export type LocalCatalogLink = {
 };
 
 export const buildLocalCatalogIndex = (catalog: CatalogLike): LocalLibraryIndex => (
-    buildLocalLibraryIndex(catalog.entities, catalog.assignments)
+    getLocalLibraryIndex(catalog.entities, catalog.assignments)
 );
 
 /** 按 id（跟随重定向）或名字找到当前的实体；类型不符时为 null（按 id 找到了但类型不对，不再按名字兜底）。 */

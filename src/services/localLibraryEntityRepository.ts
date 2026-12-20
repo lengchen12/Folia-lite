@@ -35,6 +35,16 @@ export const invalidateLocalLibraryCatalogSnapshot = (): void => {
   cachedCatalogSnapshot = null;
 };
 
+const catalogChangeListeners = new Set<() => void>();
+
+/** 目录两张表有写提交（含清库重建、bfcache 恢复）时通知：派生状态借此重读目录并跟上。 */
+export const subscribeLocalLibraryCatalogChanges = (listener: () => void): (() => void) => {
+  catalogChangeListeners.add(listener);
+  return () => {
+    catalogChangeListeners.delete(listener);
+  };
+};
+
 // storagemutated 在写事务提交后触发，覆盖 put / bulkPut / delete / clear，也覆盖 clearAllData 删库重建
 // （重建时 Dexie 以全部表为范围触发一次）和其它标签页经 BroadcastChannel 传来的写入。
 // 在提交后而不是写入时失效：写入时失效的话，提交前开始的读还会把旧数据重新放回缓存。
@@ -42,6 +52,13 @@ export const invalidateLocalLibraryCatalogSnapshot = (): void => {
 Dexie.on('storagemutated', parts => {
   if ('all' in parts || Object.keys(parts).some(part => catalogPartPrefixes.some(prefix => part.startsWith(prefix)))) {
     invalidateLocalLibraryCatalogSnapshot();
+    [...catalogChangeListeners].forEach(listener => {
+      try {
+        listener();
+      } catch (error) {
+        console.warn('[LocalLibrary] catalog change listener failed', error);
+      }
+    });
   }
 });
 
@@ -83,4 +100,3 @@ export const resolveEntityRedirect = async (entityId: string): Promise<LocalLibr
   }
   return entity;
 };
-

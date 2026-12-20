@@ -11,6 +11,9 @@ import { makeSongCurrent } from '../components/app/playback/currentSong';
 import { getLocalSongs } from '../services/db';
 import { familiarityOf, DISCOVER_STRANGER_STALE_MS } from '../services/discover/familiarity';
 import { buildLocalQueue } from '../services/playbackAdapters';
+import { getLocalLibraryCatalogSnapshot } from '../services/localLibraryEntityRepository';
+import { withLocalAlbumCovers } from '../library/core/collection/cover/localAlbumCovers.service';
+import { localCollectionCovers } from '../library/core/collection/cover/localCollectionCovers.service';
 import { drawQueue } from '../services/queueDraw/draw';
 import { recordMachineDraw } from '../services/queueDraw/drawTrace';
 import { drawAffinityQueue } from '../services/taste/affinityQueue';
@@ -115,8 +118,14 @@ export const startMachineQueue = async (mode: MachineQueueMode): Promise<ModePla
     await yieldToPaint();
     await yieldToPaint();
 
-    const localSongs = await getLocalSongs();
+    const [localSongs, snapshot] = await Promise.all([
+        getLocalSongs(),
+        getLocalLibraryCatalogSnapshot(),
+        localCollectionCovers.hydrate(),
+    ]);
     if (localSongs.length === 0) return { started: false, mode, reason: 'empty-library' };
+    // Songs without a cover of their own show the one their album lends them (#1507), as any other local queue.
+    const catalog = withLocalAlbumCovers(snapshot, localSongs);
 
     const tier = QUEUE_DRAW_TIERS[size];
 
@@ -132,7 +141,7 @@ export const startMachineQueue = async (mode: MachineQueueMode): Promise<ModePla
         size: tier.songs,
     });
     if (affinitySongs) {
-        const songs = buildLocalQueue(affinitySongs);
+        const songs = buildLocalQueue(affinitySongs, undefined, catalog);
         if (songs.length > 0) {
             recordMachineDraw({
                 mode,
@@ -174,7 +183,7 @@ export const startMachineQueue = async (mode: MachineQueueMode): Promise<ModePla
     });
 
     // Only now does the library get converted, and only the songs that were actually drawn.
-    const songs = buildLocalQueue(picked.songs);
+    const songs = buildLocalQueue(picked.songs, undefined, catalog);
     if (songs.length === 0) return { started: false, mode, reason: 'nothing-drawn' };
 
     // Same two writes the queue controller does for a hand-picked queue; the controller repairs its

@@ -129,7 +129,8 @@ const BravaisCollection: React.FC<LibraryCollectionSurfaceProps> = ({
     const { playbackKey, queuedPlaybackKeys } = useBravaisPlaybackMarks();
     const unknownArtist = t('player.unknownArtist');
     // 专辑页：曲目封面的画法（整面墙拼成封面，或带单曲封面时切成碎片，bravaisAlbumWall）；只在专辑海报在场时画出来。
-    // 墙画的是曲目，用自动封面（由歌推出来的那张）：本地专辑设了自定义集合封面时，海报换成那张，墙上的曲目不变。
+    // 墙上没封面的歌用集合描述的 automaticCoverUrl：本地专辑是专辑借给它们的那张（设了自定义专辑封面就是它，
+    // 与播放器、列表行一致，#1507）；自带封面的歌照旧画自己的。
     const wallCoverUrl = collection.source === 'local' && collection.automaticCoverUrl !== undefined
         ? collection.automaticCoverUrl
         : collection.coverUrl;
@@ -146,11 +147,14 @@ const BravaisCollection: React.FC<LibraryCollectionSurfaceProps> = ({
         ? (isVirtualAlbum ? wallCoverUrl || undefined : albumCoverUrl)
         : wallCoverUrl || pickFallbackCover(fallbackCovers, `collection:${collection.id}`);
     const isAlbum = collection.type === 'album';
+    const isLocalAlbum = isAlbum && collection.source === 'local';
     const allItems = useMemo(() => {
         const listenCountLabel = (count: number) => t('listeningRank.listenCount', { count });
         const projected = projectCollectionTracks(view.displayTracks, view.entryKeyAt, describeBravaisTrack, unknownArtist, listenCountLabel);
-        return isAlbum && !isVirtualAlbum ? assignAlbumCoverArt(projected, albumCoverUrl) : projected;
-    }, [albumCoverUrl, isAlbum, isVirtualAlbum, t, unknownArtist, view.displayTracks, view.entryKeyAt]);
+        return isAlbum && !isVirtualAlbum
+            ? assignAlbumCoverArt(projected, albumCoverUrl, { lendsToCoverless: isLocalAlbum })
+            : projected;
+    }, [albumCoverUrl, isAlbum, isLocalAlbum, isVirtualAlbum, t, unknownArtist, view.displayTracks, view.entryKeyAt]);
     // 过滤时只放匹配项（序号徽标保留它在整张列表里的位置）。
     const items = useMemo<readonly BravaisItem[]>(() => {
         if (!view.matchIndexes) return allItems;
@@ -391,6 +395,12 @@ const BravaisCollection: React.FC<LibraryCollectionSurfaceProps> = ({
             ? { name: collection.artists?.[0]?.name || displayTitle, coverUrl: collection.coverUrl, trackCount: totalTracks }
             : undefined
     ), [collection.artists, collection.coverUrl, collection.type, displayTitle, totalTracks]);
+    // 过滤中「播放全部」「加入队列」只处理筛出的那些，按钮照网格写出条数。
+    const scopeCount = view.contextTracks.length;
+    const scopeLabels = useMemo(() => (view.isFilterActive ? {
+        play: t('playlist.playFilteredTracks', { count: scopeCount }),
+        enqueue: t('libraryBravais.enqueueFiltered', { count: scopeCount }),
+    } : undefined), [scopeCount, t, view.isFilterActive]);
     const seam = useMemo<BravaisSeamModel>(() => {
         const countMeta = resolveCollectionCountMeta({
             isFilterActive: view.isFilterActive,
@@ -416,12 +426,13 @@ const BravaisCollection: React.FC<LibraryCollectionSurfaceProps> = ({
                         : t('libraryBravais.trackCount', { count: countMeta.count }))),
             onPlayScope: declaresScope && scopeEnabled ? callbacks.onPlayScope : undefined,
             onEnqueueScope: declaresEnqueueScope && scopeEnabled ? callbacks.onEnqueueScope : undefined,
+            scopeLabels,
             filter: seamFilter,
             collection: seamCollection,
             album: seamAlbum,
             artistSongs: seamArtistSongs,
         };
-    }, [seamAlbum, seamArtistSongs, allItems.length, callbacks, declaresEnqueueScope, declaresScope, displayTitle, matchLabel, scopeEnabled, seamCollection, seamFilter, t, unresolvedRows.length, view.isFilterActive, hiddenTrackCount]);
+    }, [seamAlbum, seamArtistSongs, allItems.length, callbacks, declaresEnqueueScope, declaresScope, displayTitle, matchLabel, scopeEnabled, scopeLabels, seamCollection, seamFilter, t, unresolvedRows.length, view.isFilterActive, hiddenTrackCount]);
 
     const layer = useMemo<BravaisLayer>(() => ({
         key: sessionKey,

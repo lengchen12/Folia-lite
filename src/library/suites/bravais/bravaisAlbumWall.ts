@@ -29,21 +29,33 @@ const SHARD_ZOOM = [2, 3.5] as const;
 const SPOT_COUNT = 6;
 const SAMPLE_COVER_PX = 128;
 
-/** 给专辑墙上的曲目定封面画法（纯投影，不改顺序）。albumCoverUrl 是专辑本身的封面。 */
-export const assignAlbumCoverArt = (items: readonly BravaisItem[], albumCoverUrl: string | undefined): readonly BravaisItem[] => {
-    const album = getCoverIdentity(albumCoverUrl);
-    const covers = new Set(items.map(item => getCoverIdentity(item.coverUrl)).filter(Boolean));
-    const single = covers.size === 0 || (covers.size === 1 && (!album || covers.has(album)));
+/**
+ * 给专辑墙上的曲目定封面画法（纯投影，不改顺序）。albumCoverUrl 是专辑封面；本地专辑（lendsToCoverless）是专辑借给
+ * 没封面的歌的那张（集合描述的 automaticCoverUrl），没给时用曲目上借到的那张。
+ */
+export const assignAlbumCoverArt = (
+    items: readonly BravaisItem[],
+    albumCoverUrl: string | undefined,
+    { lendsToCoverless = false }: { lendsToCoverless?: boolean } = {},
+): readonly BravaisItem[] => {
+    const albumUrl = albumCoverUrl || items.find(item => item.albumCoverLent && item.coverUrl)?.coverUrl;
+    const ownCover = (item: BravaisItem) => (item.albumCoverLent ? '' : getCoverIdentity(item.coverUrl));
+    const album = getCoverIdentity(albumUrl);
+    const covers = new Set(items.map(ownCover).filter(Boolean));
+    // 本地专辑的封面只借给没封面的歌：歌全都自带同一张封面时，专辑设了别的封面（自定义的）也还是拼它们自己那张。
+    const albumIgnored = lendsToCoverless && items.every(item => ownCover(item));
+    const single = covers.size === 0 || (covers.size === 1 && (albumIgnored || !album || covers.has(album)));
     if (single) {
-        const url = albumCoverUrl || items.find(item => item.coverUrl)?.coverUrl;
+        const url = (album && (covers.size === 0 || covers.has(album)) ? albumUrl : undefined)
+            || items.find(item => ownCover(item))?.coverUrl;
         if (!url) return items;
         const art: BravaisCoverArt = { mode: 'mosaic', url };
         return items.map(item => ({ ...item, coverArt: art }));
     }
     const seen = new Set<string>();
     return items.map((item) => {
-        const cover = getCoverIdentity(item.coverUrl);
-        if (!cover) return albumCoverUrl ? { ...item, coverUrl: albumCoverUrl, coverArt: { mode: 'shard', url: albumCoverUrl } } : item;
+        const cover = ownCover(item);
+        if (!cover) return albumUrl ? { ...item, coverUrl: albumUrl, coverArt: { mode: 'shard', url: albumUrl } } : item;
         if (!seen.has(cover)) {
             seen.add(cover);
             return item;

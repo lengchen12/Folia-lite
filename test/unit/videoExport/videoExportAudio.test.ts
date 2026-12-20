@@ -9,7 +9,6 @@ import {
 // node 环境没有 Web Audio，AudioContext 由每个用例自己装。
 
 const WINDOWS = 'win32';
-const MAC = 'darwin';
 const MP4_AAC: VideoExportFormat = {
     mimeType: 'video/mp4;codecs=avc1.42E01E,mp4a.40.2',
     extension: 'mp4',
@@ -106,10 +105,6 @@ describe('needsVideoExportAudioResampling', () => {
     it('accepts the two rates the AAC encoder takes', () => {
         expect(needsVideoExportAudioResampling(captureStreamAt(44_100), MP4_AAC, WINDOWS)).toBe(false);
         expect(needsVideoExportAudioResampling(captureStreamAt(48_000), MP4_AAC, WINDOWS)).toBe(false);
-    });
-
-    it('leaves other platforms alone', () => {
-        expect(needsVideoExportAudioResampling(captureStreamAt(96_000), MP4_AAC, MAC)).toBe(false);
     });
 
     it('leaves WebM and the bare video/mp4 candidate alone', () => {

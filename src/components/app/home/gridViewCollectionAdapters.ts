@@ -4,7 +4,7 @@ import { LIST_ROW_COVER_SIZE, buildLocalQueue } from '../../../services/playback
 import { sortLocalAlbumSongs, sortLocalFolderSongs } from '../../../utils/localSongSorting';
 import type { LocalLibraryAssignment, LocalLibraryEntity } from '../../../types/localLibrary';
 import type { GridViewCollectionDescriptor, LocalGridViewCollectionDescriptor, NavidromeGridViewCollectionDescriptor, NavidromeGridViewCollectionType } from '../../../library/core/collection/collection.contract';
-import { buildLocalLibraryIndex, followEntityRedirect } from '../../../utils/localLibraryIndex';
+import { followEntityRedirect, getLocalLibraryIndex } from '../../../utils/localLibraryIndex';
 import { getLocalCoverAssetUrl } from '../../../services/localCoverAssetUrl';
 
 // src/components/app/home/gridViewCollectionAdapters.ts
@@ -76,7 +76,7 @@ export const resolveLocalAlbumArtists = (
     songIds: string[],
     catalog: { entities: LocalLibraryEntity[]; assignments: LocalLibraryAssignment[]; },
 ): { id: string; entityId: string; name: string }[] => {
-    const index = buildLocalLibraryIndex(catalog.entities, catalog.assignments);
+    const index = getLocalLibraryIndex(catalog.entities, catalog.assignments);
     const songIdSet = new Set(songIds);
     const seenArtistIds = new Set<string>();
     const artists: { id: string; entityId: string; name: string }[] = [];
@@ -107,7 +107,7 @@ export const refreshLocalGridViewCollection = (
     catalog?: { entities: LocalLibraryEntity[]; assignments: LocalLibraryAssignment[]; },
 ): LocalGridViewCollectionDescriptor => {
     if (descriptor.entityId && catalog) {
-        const index = buildLocalLibraryIndex(catalog.entities, catalog.assignments);
+        const index = getLocalLibraryIndex(catalog.entities, catalog.assignments);
         const entityId = followEntityRedirect(descriptor.entityId, index.entitiesById);
         const entity = entityId ? index.entitiesById.get(entityId) : undefined;
         if (!entity || entity.mergedInto) {

@@ -326,7 +326,9 @@ export default function Lattice({
                 onSectionAction={isDiscover ? handleSectionAction : undefined}
             />
             <WallTripLog isReturn={isReturn} />
-            <LatticeFocusButton isDaylight={isDaylight} tiles={tiles} onGoHome={onGoHome} />
+            {!isDiscover && (
+                <LatticeFocusButton isDaylight={isDaylight} tiles={tiles} onGoHome={onGoHome} />
+            )}
             {/* The wall's chrome, left to right: back, another batch, the five sections of the
                 library — one bar, one plate of glass. The page's two menus (which playlist, which
                 section) are the second bar. They used to be seven separate glass surfaces; the

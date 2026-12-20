@@ -46,6 +46,10 @@ import { useQueue } from './useQueue';
 import { loopOfPlayMode, nextPlayMode, type PlayMode } from './sequencing';
 import { useLocalAudio } from './useLocalAudio';
 import { useLocalLibrary } from './useLocalLibrary';
+import { useLocalAlbumCoverSync } from '../hooks/useLocalAlbumCoverSync';
+import { getLocalLibraryCatalogSnapshot } from '../services/localLibraryEntityRepository';
+import { withLocalAlbumCovers } from '../library/core/collection/cover/localAlbumCovers.service';
+import { localCollectionCovers } from '../library/core/collection/cover/localCollectionCovers.service';
 import { cancelPrefetchedSongSource, prefetchSongSource, prefetchedSongSourceId } from './songSourcePrefetch';
 import type { LoopMode } from './sequencing';
 import { usePlayerChromeSettingsStore } from '../stores/usePlayerChromeSettingsStore';
@@ -79,6 +83,8 @@ export const usePlayerCore = (params: PlayerCoreParams) => {
     } = params;
 
     const library = useLocalLibrary();
+    // Keeps the album cover lent to local songs without one of their own up to date in the shown song and queue.
+    useLocalAlbumCoverSync(library.localSongs);
     const queue = useQueue();
     const setCachedCoverUrl = usePlaybackStore(state => state.setCachedCoverUrl);
     const setDuration = usePlaybackStore(state => state.setDuration);
@@ -469,8 +475,13 @@ export const usePlayerCore = (params: PlayerCoreParams) => {
     }, [audio, queue, setLyrics]);
 
     const handleLocalQueueAdd = useCallback(async (localSong: LocalSong) => {
-        const prepared = await ensureLocalSongCoverAsset(localSong);
-        const [song] = buildLocalQueue([prepared]);
+        const [prepared, snapshot] = await Promise.all([
+            ensureLocalSongCoverAsset(localSong),
+            getLocalLibraryCatalogSnapshot(),
+            localCollectionCovers.hydrate(),
+        ]);
+        const catalog = withLocalAlbumCovers(snapshot, library.localSongs);
+        const [song] = buildLocalQueue([prepared], undefined, catalog);
 
         const live = usePlaybackStore.getState();
         const baseQueue = live.playQueue.length > 0 ? live.playQueue : (live.currentSong ? [live.currentSong] : []);
@@ -491,7 +502,7 @@ export const usePlayerCore = (params: PlayerCoreParams) => {
             nonce: Date.now(),
             durationMs: 1200,
         });
-    }, [persistLastPlaybackCache, t]);
+    }, [library.localSongs, persistLastPlaybackCache, t]);
 
     /** The lyrics as the record holds them, without changing what is shown. */
     const loadCurrentSongLyricPreview = useCallback(async (): Promise<LyricData | null> => {

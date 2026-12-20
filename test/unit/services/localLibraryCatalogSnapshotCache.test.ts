@@ -2,7 +2,10 @@ import 'fake-indexeddb/auto';
 import Dexie, { RangeSet } from 'dexie';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { appDatabase } from '../../../src/services/appDatabase';
-import { getLocalLibraryCatalogSnapshot } from '../../../src/services/localLibraryEntityRepository';
+import {
+    getLocalLibraryCatalogSnapshot,
+    subscribeLocalLibraryCatalogChanges,
+} from '../../../src/services/localLibraryEntityRepository';
 import type { LocalLibraryAssignment, LocalLibraryEntity } from '../../../src/types/localLibrary';
 
 // test/unit/services/localLibraryCatalogSnapshotCache.test.ts
@@ -109,5 +112,24 @@ describe('local library catalog snapshot cache', () => {
         );
 
         expect(insideTransaction.entities.map(entity => entity.id)).toEqual(['artist-d']);
+    });
+
+    it('notifies catalog listeners when a catalog write commits, and ignores unrelated tables', async () => {
+        const listener = vi.fn();
+        const unsubscribe = subscribeLocalLibraryCatalogChanges(listener);
+        try {
+            await appDatabase.session.put('value', 'unrelated-key');
+            await flush();
+            expect(listener).not.toHaveBeenCalled();
+            await appDatabase.local_library_entities.put(buildArtist('artist-e'));
+            await flush();
+            expect(listener).toHaveBeenCalledTimes(1);
+            unsubscribe();
+            await appDatabase.local_library_entities.put(buildArtist('artist-f'));
+            await flush();
+            expect(listener).toHaveBeenCalledTimes(1);
+        } finally {
+            unsubscribe();
+        }
     });
 });

@@ -17,6 +17,7 @@ import {
     metadataIssueCounts,
     metadataPageCount,
     metadataPageRows,
+    rowOf,
     selectIssueRows,
     selectMetadataRows,
     orderedIssues,
@@ -80,6 +81,8 @@ const row = (overrides: Partial<MetadataRow> & { issues?: MetadataRow['issues'] 
     issues: [],
     bitrateKbps: null,
     lossless: null,
+    qualityTier: 'unknown',
+    qualitySpec: '',
     ...overrides,
 } as MetadataRow);
 
@@ -152,6 +155,24 @@ describe('audio quality issues', () => {
         // 10 MB over 180 s ≈ 466 kbps
         expect(bitrateBpsOf(song({ fileSize: 10_000_000, duration: 180_000 }))).toBe(444_444);
         expect(bitrateBpsOf(song({ fileSize: 0 }))).toBeNull();
+    });
+});
+
+describe('rowOf audio quality', () => {
+    it('computes the tier and spec string on the workspace row', () => {
+        const row = rowOf(song({
+            fileName: 'a.flac',
+            bitrate: 4_800_000,
+            audioFormat: { lossless: true, bitsPerSample: 24, sampleRate: 192_000 },
+        }));
+        expect(row.qualityTier).toBe('cd-plus-plus');
+        expect(row.qualitySpec).toBe('FLAC · 24bit · 192kHz · 4.8Mbps');
+    });
+
+    it('marks old records without audio format as unknown', () => {
+        const row = rowOf(song({ fileName: 'track01' }));
+        expect(row.qualityTier).toBe('unknown');
+        expect(row.qualitySpec).toBe('');
     });
 });
 

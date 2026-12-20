@@ -16,10 +16,12 @@ import {
 } from '../../services/metadata/metadataWorkspace';
 import { analyzeMissingKeyBpm, readKeyBpmCache, type KeyBpmCache } from '../../services/analysis/keyBpmAnalysis';
 import { Bar, Btn, Hint, SearchInput, Select } from './ui';
+import QualityBadge from '../shared/QualityBadge';
+import { useSettingsKitTheme } from '../modal/settings/kit/kitTheme';
 
 // src/components/metadata-workspace/OverviewSection.tsx
 // 总览：曲库里每一行「标签里有什么」。列表是按行读的，所以一列一列摆清楚：
-// 封面 / 标题 / 歌手 / 专辑 / 年份 / 备注 / 歌词三态 / 已固化的产物 / 问题数。
+// 封面 / 标题 / 音质 / 歌手 / 专辑 / 年份 / 备注 / 歌词三态 / 已固化的产物 / 问题数。
 //
 // 一行一列都用同一份 CSS grid 模板（见 ROW_GRID）：表头和数据行各自渲染，但列宽必须完全一致，
 // 所以两边都套这一个字符串，别再手工用 flex 比例对齐——1500 行的曲库一次全画会卡，这里按
@@ -34,9 +36,9 @@ type OverviewSectionProps = {
     loading: boolean;
 };
 
-// 列宽顺序：封面 32 / 标题 / 专辑 / 备注 / BPM+调性 76 / 歌词三态 90（3×30）/ 产物 64（40+24）/ 问题 86。
+// 列宽顺序：封面 32 / 标题 / 音质 56 / 专辑 / 备注 / BPM+调性 76 / 歌词三态 90（3×30）/ 产物 64（40+24）/ 问题 86。
 // 用 minmax(0, Nfr) 而不是固定宽度：窗口变窄时文字列一起缩，不会把面板撑出横向滚动条。
-const ROW_GRID = 'grid grid-cols-[32px_minmax(0,2.2fr)_minmax(0,1.6fr)_minmax(0,1.6fr)_76px_90px_64px_86px] items-center gap-3 px-2';
+export const ROW_GRID = 'grid grid-cols-[32px_minmax(0,1.9fr)_56px_minmax(0,1.6fr)_minmax(0,1.6fr)_76px_90px_64px_86px] items-center gap-3 px-2';
 
 const LyricsIcon: React.FC<{ on: boolean; tone: string; title: string; source: string; children: React.ReactNode }> = ({
     on,
@@ -75,6 +77,7 @@ const ArtifactIcon: React.FC<{ on: boolean; title: string; kind: string; width: 
 
 const OverviewSection: React.FC<OverviewSectionProps> = ({ rows, playlists, loading }) => {
     const { t } = useTranslation();
+    const { isDaylight } = useSettingsKitTheme();
     const [playlistId, setPlaylistId] = useState('');
     const [artist, setArtist] = useState('');
     const [year, setYear] = useState('');
@@ -220,6 +223,7 @@ const OverviewSection: React.FC<OverviewSectionProps> = ({ rows, playlists, load
             >
                 <span />
                 <span className="truncate">{t('metadataWorkspace.headerTitle')}</span>
+                <span className="truncate text-center">{t('metadataWorkspace.columnQuality')}</span>
                 <span className="truncate">{t('metadataWorkspace.headerAlbum')}</span>
                 <span className="truncate">{t('metadataWorkspace.headerComment')}</span>
                 <span className="truncate" title={t('metadataWorkspace.keyBpmHint')}>{t('metadataWorkspace.headerKeyBpm')}</span>
@@ -285,6 +289,9 @@ const OverviewSection: React.FC<OverviewSectionProps> = ({ rows, playlists, load
                                     <span className="truncate text-[10.5px] leading-4 text-[color:var(--st-t3)]" title={row.artistDisplay}>
                                         {row.artistDisplay || t('metadataWorkspace.noArtist')}
                                     </span>
+                                </span>
+                                <span className="flex min-w-0 items-center justify-center" data-metadata-quality={row.qualityTier}>
+                                    <QualityBadge tier={row.qualityTier} spec={row.qualitySpec} isDaylight={isDaylight} />
                                 </span>
                                 <span className="flex min-w-0 flex-col">
                                     <span className="truncate text-[11px] leading-4 text-[color:var(--st-t2)]" title={row.album ?? ''}>
