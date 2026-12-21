@@ -47,11 +47,10 @@ const unpacked = path.join(REPO, 'release', 'win-unpacked');
 const pkg = JSON.parse(fs.readFileSync(path.join(REPO, 'package.json'), 'utf8'));
 const zipName = `folia-v${pkg.version}-win-x64.zip`;
 
-// Chromium 的 19.4 MB 许可文本不随包：维护者 2026-12-09 决定按常见开源项目的做法改成链接。
-// 分发时仍保留 Electron 自己的 MIT 许可（resources/ 旁的 LICENSE.electron 不动）。
+// Chromium 的 19.4 MB 许可文本不随包：维护者 2026-12-09 决定按常见开源项目的做法改成链接
+// （链接写在 docs/packaging.md 与发布说明里）。分发时仍保留 Electron 自己的 MIT 许可
+// （resources/ 旁的 LICENSE.electron 不动）。
 const CHROMIUM_LICENSES_FILE = 'LICENSES.chromium.html';
-const CHROMIUM_LICENSES_URL = 'https://chromium.googlesource.com/chromium/src/+/main/LICENSE';
-const ELECTRON_LICENSE_URL = 'https://github.com/electron/electron/blob/main/LICENSE';
 
 const DATA_README = [
     '这个文件夹是 Folia 的「数据根」：曲库索引、评级、歌词草稿、设置、缓存都写在这里。',
@@ -73,47 +72,6 @@ const MODELS_README = [
     '',
 ].join('\n');
 
-const UPGRADE_README = [
-    '升级说明 / Upgrading',
-    '====================',
-    '',
-    '1. 先退出 Folia（托盘图标 → 退出，或用任务管理器确认没有 Folia.exe）。',
-    '2. 把你现有的应用目录整体复制一份做备份（或至少备份 data 文件夹）。',
-    '3. 清空原目录里除 data/ 以外的所有文件和文件夹。data/ 里是你的曲库、设置与缓存，',
-    '   不能删；它决定升级后曲库、评分和听歌记录都还在。',
-    '4. 把新包（zip 或 7z）直接解压进这个目录：包根就是应用根，里面没有再套一层。',
-    '   也可以不清空、直接把新包覆盖到旧目录上——能启动，但旧版本残留的文件会留下。',
-    '5. 启动。第一次启动会自动迁移数据版本，失败会弹框告诉你停在哪一步，',
-    '   不会删你的文件。',
-    '',
-    '这个包里没有 data 文件夹里的真实数据，只有两个说明文件；',
-    '你原来的 data 会原样保留。',
-    '',
-    `包里不再带 ${CHROMIUM_LICENSES_FILE}（19 MB 的 Chromium 与第三方许可汇编）。`,
-    'Chromium 的许可见：',
-    `  ${CHROMIUM_LICENSES_URL}`,
-    'Electron（MIT）的许可见：',
-    `  ${ELECTRON_LICENSE_URL}`,
-    '',
-    '1. Quit Folia first (tray icon -> Quit, or confirm in Task Manager that Folia.exe is gone).',
-    '2. Back up the current application folder (at minimum, the data folder).',
-    '3. Delete everything in the old application folder except data/. data/ holds your library,',
-    '   settings and caches; it must survive the upgrade.',
-    '4. Extract the new package (zip or 7z) straight into that folder: the archive root is the',
-    '   application root, there is no extra nesting. Overlaying it on the old folder also works,',
-    '   but files from the previous version stay behind.',
-    '5. Start Folia. The first start migrates the data version; a failure stops with a dialog and',
-    '   never deletes your files.',
-    '',
-    'The package carries no real data, only the two readmes under data/.',
-    '',
-    `The bundle no longer ships ${CHROMIUM_LICENSES_FILE}; Chromium's licenses live at`,
-    `  ${CHROMIUM_LICENSES_URL}`,
-    'and Electron\'s MIT license at',
-    `  ${ELECTRON_LICENSE_URL}`,
-    '',
-].join('\n');
-
 function fail(message) {
     console.error(`[pack] ${message}`);
     process.exit(1);
@@ -131,7 +89,7 @@ function assertUnpacked() {
 }
 
 /**
- * Drop Chromium's generated license bundle (19.4 MB). The upgrade readme carries the URLs instead;
+ * Drop Chromium's generated license bundle (19.4 MB); docs/packaging.md carries the URLs instead.
  * `verifyRelease` fails if a future build smuggles it back in.
  */
 function stripBundledLicenses() {
@@ -159,7 +117,6 @@ function writePlaceholders() {
     const files = [
         ['data/README.txt', DATA_README],
         ['data/components/models/README.txt', MODELS_README],
-        ['README-upgrade.txt', UPGRADE_README],
     ];
     for (const [relative, content] of files) {
         const target = path.join(unpacked, relative);

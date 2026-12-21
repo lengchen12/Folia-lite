@@ -32,10 +32,10 @@ vite 而重新跑 electron-builder，用 `node dev/packaging/buildPortable.mjs -
 1. `win-unpacked/data/` 在开发机上是**真实用户数据**（音乐标签缓存、session、AI 台账）。`Compress-Archive`
    会把它一起打进 zip，用户解压后你的曲库覆盖他的曲库。
 2. Windows 资源管理器解压带子目录的 zip 时，常见的「解压到 xxx\folia-v0.1.0\」会多套一层；直接把
-   zip 的根做成应用根、并且**要求用户解压到已存在的目录**（见 `README-upgrade.txt`），才不会套。
+   zip 的根做成应用根、并且**要求用户解压到已存在的目录**，才不会套。
 
 `dev/packaging/buildPortable.mjs` 会先把 `data/` 换成两个占位 README（`data/README.txt`、
-`data/components/models/README.txt`），并在 `win-unpacked/` 写一份 `README-upgrade.txt` 一起进 zip；
+`data/components/models/README.txt`）；2026-12-21 起包根不再随包 `README.txt` 与 `README-upgrade.txt`。
 打完之后它不还原 `data/`，因为它只改 `release/win-unpacked/`，不碰开发数据根。
 
 `packaging/portable/electron-builder.json` 的 `files` 还排除了 `node_modules` 里的
@@ -71,15 +71,16 @@ Folia\                      ← 用户解压到这里
 
 ## 发布说明（0.1.0）
 
-面向用户的文案在 [`plans/release-notes-0.1.0.md`](plans/release-notes-0.1.0.md)，装进包里的
-是 `packaging/portable/README-portable.txt`（打包成根目录 `README.txt`）。两个文件都写清楚了：
+面向用户的文案在 [`plans/release-notes-0.1.0.md`](plans/release-notes-0.1.0.md)；2026-12-21 起
+包根不再随包 `README.txt` 与 `README-upgrade.txt`（源码 `packaging/portable/README-portable.txt` 已删除）。
+发布说明写清楚了：
 
 - 当前是 **0.1.0**，`DATA_VERSION = 1`；
 - exe **未签名**：首次运行会被 SmartScreen 拦一次，先 `certutil -hashfile <zip> SHA256`
   与发布页的 `.sha256` 比对，再「更多信息 → 仍要运行」；
 - 没有自动更新，升级就是覆盖解压（见上一节）。
 
-发版时把 `README.txt` 与 `release/folia-v<版本>-win-x64.7z.sha256` 一起贴到发布页，
+发版时把 `release/folia-v<版本>-win-x64.7z.sha256` 贴到发布页，
 `release-notes-0.1.0.md` 作为发布页正文的草稿。
 
 ## 数据版本闸门（`electron/dataVersion.cjs`）
@@ -123,8 +124,9 @@ Folia\                      ← 用户解压到这里
   `npm run models` 把权重下载到 `data/components/models`，`extraResources` 不拷任何 `.bin`。
 - **Windows 壁纸 helper** `folia-wallpaper-helper.exe` 随包（`build:wallpaper-helper` 真编译后放 `resources/`）；
 - **不带** `build/mnn` 等上游额外资源。
-- **不带** `LICENSES.chromium.html`（19.4 MB 的 Chromium 与第三方许可汇编）：2026-12-09 起改为在
-  `README-upgrade.txt` 里给链接（Chromium 的 `LICENSE`、Electron 的 MIT `LICENSE`）；Electron 自己的
+- **不带** `LICENSES.chromium.html`（19.4 MB 的 Chromium 与第三方许可汇编）：2026-12-09 起改为给链接
+  （Chromium 的 `LICENSE`：`https://chromium.googlesource.com/chromium/src/+/main/LICENSE`；
+  Electron 的 MIT `LICENSE`：`https://github.com/electron/electron/blob/main/LICENSE`）；Electron 自己的
   `LICENSE.electron` 仍随包。`buildPortable.mjs` 在打包后删掉该文件，`verify:release` 会拦回潮。
 - **产物格式**（2026-12-09 起有 7z，2026-12-14 起 7z 成为唯一默认）：`npm run pack:portable` 直接出
   `folia-v<版本>-win-x64.7z`（LZMA2 `-mx=9`，zip 的 158.6 MB → 99.8 MB）并附 `.sha256`；需要 zip 时加 `--zip`。

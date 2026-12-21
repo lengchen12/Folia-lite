@@ -133,8 +133,8 @@ for (const entry of dataEntries) {
 if (!dataEntries.includes('data/README.txt')) problem('包里没有 data/README.txt（占位目录没打进去）');
 if (!dataEntries.includes('data/components/models/README.txt')) problem('包里没有 data/components/models/README.txt');
 
-// 3. 覆盖升级风险文件
-for (const forbidden of ['data/config.json', 'data/session', 'data/ai-usage.jsonl', 'data/cache', 'data/logs', 'logs']) {
+// 3. 覆盖升级风险文件；根目录不再随包 README 说明（2026-12-21 起）
+for (const forbidden of ['data/config.json', 'data/session', 'data/ai-usage.jsonl', 'data/cache', 'data/logs', 'logs', 'README.txt', 'README-upgrade.txt']) {
     if (names.includes(forbidden) || names.some(name => name.startsWith(`${forbidden}/`))) {
         problem(`包里打包了真实数据：${forbidden}`);
     }
@@ -148,9 +148,9 @@ if (bundledModelEntries.length > 0) {
     problem(`安装包带了 resources/models/ 下的文件：${bundledModelEntries.slice(0, 3).join(', ')}（权重应只放 data/components/models）`);
 }
 
-// 3c. Chromium 的 19.4 MB 许可汇编不随包（2026-12-09：改为在 README-upgrade 里给链接）。
+// 3c. Chromium 的 19.4 MB 许可汇编不随包（2026-12-09 起改为链接，链接写在 docs/packaging.md）。
 if (names.includes('LICENSES.chromium.html')) {
-    problem('包里不应再带 LICENSES.chromium.html（已改为链接，见 README-upgrade.txt）');
+    problem('包里不应再带 LICENSES.chromium.html（已改为链接，见 docs/packaging.md）');
 }
 
 // 4. 可选：真的跑一次（工作目录里已经是解出来的包）

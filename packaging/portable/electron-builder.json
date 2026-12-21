@@ -30,12 +30,6 @@
         "!**/node_modules/**/*.md",
         "!**/node_modules/sherpa-onnx-win-x64/**"
     ],
-    "extraFiles": [
-        {
-            "from": "packaging/portable/README-portable.txt",
-            "to": "README.txt"
-        }
-    ],
     "extraResources": [
         {
             "from": "build/icon.png",

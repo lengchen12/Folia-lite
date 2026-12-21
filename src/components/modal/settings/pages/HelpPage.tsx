@@ -69,7 +69,7 @@ const HelpPage: React.FC<HelpPageProps> = ({ onProjectLabelClick }) => {
 
     return (
         <>
-            <Group def={TUTORIAL} foot={t('help.tutorialFoot')}>
+            <Group def={TUTORIAL}>
                 {TUTORIAL_CHAPTERS.map(entry => (
                     <Row
                         key={entry.id}
@@ -96,7 +96,7 @@ const HelpPage: React.FC<HelpPageProps> = ({ onProjectLabelClick }) => {
                 ))}
             </div>
 
-            <Group def={PROBLEMS} foot={t('help.problemsFoot')}>
+            <Group def={PROBLEMS}>
                 {HELP_PROBLEMS.map(problem => {
                     const isOpen = openProblem === problem.id;
                     return (
