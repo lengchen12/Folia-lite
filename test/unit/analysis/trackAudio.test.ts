@@ -8,7 +8,7 @@ import type { SongResult } from '@/types';
 const { getCachedSongAudioBlob } = vi.hoisted(() => ({ getCachedSongAudioBlob: vi.fn() }));
 vi.mock('@/services/onlineMusic/resourceCache', () => ({ getCachedSongAudioBlob }));
 
-const { readLocalTrackBytes, registerLocalTrackFileReader } = await import('@/services/analysis/trackAudio');
+const { readLocalTrackBytes, registerLocalTrackFileReader, decodeAtRate, decodeStereoAtRate } = await import('@/services/analysis/trackAudio');
 
 const online = { id: 'o', sourceRef: { kind: 'local', mediaId: 'o' } } as unknown as SongResult;
 const local = { id: 'l', isLocal: true, localRef: { songId: 'l' }, sourceRef: { kind: 'local', songId: 'l' } } as unknown as SongResult;
@@ -67,5 +67,59 @@ describe('readLocalTrackBytes', () => {
         const own = vi.fn(async () => bytes(3));
         const found = await readLocalTrackBytes(online, { representation: null, readLocalFile: own });
         expect(found && 'bytes' in found ? found.bytes.byteLength : -1).toBe(3);
+    });
+});
+
+describe('decoding at an analysis rate', () => {
+    const makeContextClass = (decoded: unknown) => {
+        const calls: Array<[number, number, number]> = [];
+        class FakeContext {
+            constructor(channels: number, length: number, sampleRate: number) {
+                calls.push([channels, length, sampleRate]);
+            }
+            decodeAudioData = vi.fn(async () => decoded);
+        }
+        return { FakeContext, calls };
+    };
+
+    beforeEach(() => {
+        vi.unstubAllGlobals();
+    });
+
+    it('decodeAtRate decodes into a one-channel context at the requested rate', async () => {
+        const decoded = { numberOfChannels: 1 };
+        const { FakeContext, calls } = makeContextClass(decoded);
+        vi.stubGlobal('window', { OfflineAudioContext: FakeContext });
+        const result = await decodeAtRate(bytes(4), 22050);
+        expect(result).toBe(decoded);
+        expect(calls).toEqual([[1, 1, 22050]]);
+    });
+
+    it('decodeStereoAtRate asks for a two-channel context so stereo survives', async () => {
+        const decoded = { numberOfChannels: 2 };
+        const { FakeContext, calls } = makeContextClass(decoded);
+        vi.stubGlobal('window', { OfflineAudioContext: FakeContext });
+        const result = await decodeStereoAtRate(bytes(4), 22050);
+        expect(result).toBe(decoded);
+        expect(calls).toEqual([[2, 1, 22050]]);
+    });
+
+    it('returns null and warns when the decoder rejects', async () => {
+        const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+        class RejectingContext {
+            decodeAudioData = vi.fn(async () => {
+                throw new Error('unsupported codec');
+            });
+        }
+        vi.stubGlobal('window', { OfflineAudioContext: RejectingContext });
+        expect(await decodeStereoAtRate(bytes(4), 22050)).toBeNull();
+        expect(warn).toHaveBeenCalledWith('[Analysis] could not decode a track', expect.any(Error));
+        warn.mockRestore();
+    });
+
+    it('returns null without a browser window', async () => {
+        vi.stubGlobal('window', undefined);
+        expect(await decodeAtRate(bytes(4), 22050)).toBeNull();
+        expect(await decodeStereoAtRate(bytes(4), 22050)).toBeNull();
     });
 });

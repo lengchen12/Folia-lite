@@ -21,6 +21,7 @@ import { setPlayerState, setReplayGainAppliedDb, setReplayGainEstimated } from '
 import { useTranslation } from 'react-i18next';
 import { usePlaybackStore } from '../../../../stores/usePlaybackStore';
 import { resolveHeardAudioEqualizerSettings } from '../../../../utils/audioEqualizerModCurve';
+import { SPECTRUM_FFT_SIZE } from '../../../../utils/spectrumBands';
 
 // src/components/app/playback/bridges/usePlaybackAudioBridge.ts
 
@@ -177,7 +178,7 @@ export function usePlaybackAudioBridge({
             void applySavedAudioOutputToContext(ctx, useAudioSettingsStore.getState().audioOutputDeviceId);
 
             const analyser = ctx.createAnalyser();
-            analyser.fftSize = 2048;
+            analyser.fftSize = SPECTRUM_FFT_SIZE;
             // Chromium's defaults stop at -30 dBFS, which clips every loud band to 255. Open the
             // range to 0 dBFS so the chart and the shadow spectrum share one scale.
             analyser.minDecibels = -100;

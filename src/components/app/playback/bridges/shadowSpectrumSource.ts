@@ -1,4 +1,5 @@
 import type { SpectrumFramesHeader } from '../../../../services/spectrum/spectrumClient';
+import { SPECTRUM_BIN_COUNT, chartBandEdges } from '../../../../utils/spectrumBands';
 
 // src/components/app/playback/bridges/shadowSpectrumSource.ts
 //
@@ -18,12 +19,21 @@ export const SHADOW_AGGREGATE_COUNT = 5;
 export const SHADOW_BAR_COUNT = 72;
 export const SHADOW_FRAME_BYTES = SHADOW_BAND_COUNT + SHADOW_AGGREGATE_COUNT + SHADOW_BAR_COUNT;
 
-/** The Web route's analyser: 2048-point FFT at 44.1 kHz => 21.5 Hz per bin. */
-const WEB_BIN_HZ = 44100 / 2048;
-const WEB_BIN_COUNT = 1024;
-const BAND_MIN_HZ = 20;
-const BAND_MAX_HZ = 16000;
-const LOG_BAND_SPAN = Math.log(BAND_MAX_HZ / BAND_MIN_HZ);
+/**
+ * Which of the 64 chart bands each of the Web analyser's linear bins falls in. Built from the same
+ * edges src/utils/spectrumBands.ts gives the live chart and the main process, so a bin sampled here
+ * reads the band the chart would draw it in.
+ */
+const LINEAR_BIN_TO_BAND: Uint8Array = (() => {
+    const map = new Uint8Array(SPECTRUM_BIN_COUNT);
+    const edges = chartBandEdges();
+    let band = 0;
+    for (let bin = 0; bin < SPECTRUM_BIN_COUNT; bin += 1) {
+        while (band < edges.length - 1 && bin > edges[band].toBin) band += 1;
+        map[bin] = band;
+    }
+    return map;
+})();
 
 export type ShadowSpectrumSample = {
     bands: Uint8Array<ArrayBuffer>;
@@ -35,21 +45,62 @@ type ShadowSpectrumState = {
     key: string | null;
     header: SpectrumFramesHeader | null;
     frames: Uint8Array | null;
+    songId: string | null;
 };
 
-let state: ShadowSpectrumState = { key: null, header: null, frames: null };
+let state: ShadowSpectrumState = { key: null, header: null, frames: null, songId: null };
+
+/** What the inspector draws: the same strip the render loop samples, passed by reference. */
+export type ShadowSpectrumSnapshot = {
+    key: string;
+    header: SpectrumFramesHeader;
+    frames: Uint8Array;
+    songId: string | null;
+};
+
+let snapshot: ShadowSpectrumSnapshot | null = null;
+const listeners = new Set<() => void>();
+
+const notify = (): void => {
+    for (const listener of listeners) listener();
+};
+
+/** Subscribe for `useSyncExternalStore` — the inspector redraws once per new strip, not per frame. */
+export function subscribeShadowSpectrum(listener: () => void): () => void {
+    listeners.add(listener);
+    return () => {
+        listeners.delete(listener);
+    };
+}
+
+/** Read-only view of the installed strip, or null while there is none. Never copies the frames. */
+export function shadowSpectrumSnapshot(): ShadowSpectrumSnapshot | null {
+    return snapshot;
+}
 
 /** Install a strip. `frames` is the payload without the 26-byte header (as spectrum-load returns it). */
-export function setShadowSpectrum(key: string, header: SpectrumFramesHeader, frames: Uint8Array): void {
+export function setShadowSpectrum(
+    key: string,
+    header: SpectrumFramesHeader,
+    frames: Uint8Array,
+    songId: string | null = null,
+): void {
     if (frames.length < header.frameCount * SHADOW_FRAME_BYTES) {
-        state = { key: null, header: null, frames: null };
+        state = { key: null, header: null, frames: null, songId: null };
+        snapshot = null;
+        notify();
         return;
     }
-    state = { key, header, frames };
+    state = { key, header, frames, songId };
+    snapshot = { key, header, frames, songId };
+    notify();
 }
 
 export function clearShadowSpectrum(): void {
-    state = { key: null, header: null, frames: null };
+    if (state.key === null && state.frames === null && snapshot === null) return;
+    state = { key: null, header: null, frames: null, songId: null };
+    snapshot = null;
+    notify();
 }
 
 export function shadowSpectrumKey(): string | null {
@@ -96,22 +147,16 @@ export function sampleShadowSpectrum(seconds: number): ShadowSpectrumSample | nu
 }
 
 /**
- * A 1024-bin array that looks like the Web route's analyser output, for the consumers that sample
+ * A 2048-bin array that looks like the Web route's analyser output, for the consumers that sample
  * bins linearly (the audio workspace's inspect view). The cached 64 bands are log-spaced, so each
  * linear bin takes the band whose range contains it; that keeps the picture continuous.
  */
 export function shadowSpectrumLinear(seconds: number): Uint8Array<ArrayBuffer> {
     const sample = sampleShadowSpectrum(seconds);
-    const linear = new Uint8Array(WEB_BIN_COUNT);
+    const linear = new Uint8Array(SPECTRUM_BIN_COUNT);
     if (!sample) return linear;
-    for (let bin = 0; bin < WEB_BIN_COUNT; bin += 1) {
-        const hz = bin * WEB_BIN_HZ;
-        if (hz < BAND_MIN_HZ) {
-            linear[bin] = sample.bands[0];
-            continue;
-        }
-        const position = Math.log(hz / BAND_MIN_HZ) / LOG_BAND_SPAN;
-        const band = Math.min(sample.bands.length - 1, Math.max(0, Math.floor(position * sample.bands.length)));
+    for (let bin = 0; bin < SPECTRUM_BIN_COUNT; bin += 1) {
+        const band = Math.min(sample.bands.length - 1, LINEAR_BIN_TO_BAND[bin] ?? 0);
         linear[bin] = sample.bands[band];
     }
     return linear;

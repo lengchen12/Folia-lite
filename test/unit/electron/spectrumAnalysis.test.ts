@@ -40,10 +40,10 @@ describe('spectrum band edges', () => {
 });
 
 describe('spectrum analysis constants', () => {
-    it('matches the Web route: 44.1 kHz, 2048 FFT, 21.5 Hz per bin', () => {
+    it('matches the Web route: 44.1 kHz, 4096 FFT, 10.77 Hz per bin', () => {
         expect(analysis.SAMPLE_RATE).toBe(44100);
-        expect(analysis.FFT_SIZE).toBe(2048);
-        expect(analysis.BIN_HZ).toBeCloseTo(21.53, 2);
+        expect(analysis.FFT_SIZE).toBe(4096);
+        expect(analysis.BIN_HZ).toBeCloseTo(10.7666, 2);
         expect(analysis.FRAME_RATE).toBe(60);
         expect(analysis.HOP).toBe(735);
     });
@@ -55,7 +55,7 @@ describe('spectrum analysis constants', () => {
         expect(analysis.MIN_RAW_SPECTRUM_BIN).toBe(6);
         expect(analysis.FRAME_BYTES).toBe(64 + 5 + 72);
         expect(analysis.BANDS).toHaveLength(64);
-        // The bottom bands are single FFT bins, so the chart's lowest bar is 21.5 Hz wide, not 20 Hz.
+        // The bottom bands are single FFT bins, so the chart's lowest bar is 10.77 Hz wide, not 20 Hz.
         expect(analysis.BANDS[0].fromHz).toBeCloseTo(analysis.BIN_HZ, 6);
         expect(analysis.BANDS[0].toHz).toBeCloseTo(analysis.BIN_HZ * 2, 6);
         expect(analysis.LOW_LINEAR_BANDS).toBe(12);
@@ -84,9 +84,9 @@ describe('spectrum analysis constants', () => {
 describe('spectrum frame extraction', () => {
     it('produces one frame per 1/60 s of audio', () => {
         const samples = new Float32Array(SAMPLE_RATE * 2);
-        // (88200 - 2048) / 735 + 1 = 118: the strip covers every full window in the
-        // file, which is two frames short of the nominal rate over two seconds.
-        expect(analysis.frameCountFor(samples.length)).toBe(118);
+        // (88200 - 4096) / 735 + 1 = 115: the strip covers every full window in the
+        // file, which is five frames short of the nominal rate over two seconds.
+        expect(analysis.frameCountFor(samples.length)).toBe(115);
         expect(analysis.frameCountFor(FFT_SIZE)).toBe(1);
         expect(analysis.frameCountFor(FFT_SIZE - 1)).toBe(0);
     });
@@ -104,7 +104,9 @@ describe('spectrum frame extraction', () => {
     it('reports low bass for a 60 Hz tone and a quiet spectrum for silence', () => {
         const bass = analysis.analyzeSamples(sine(60, 0.5));
         const frame = analysis.frameAt(bass.frames, 2);
-        expect(frame.aggregates[0]).toBeGreaterThan(200);
+        // The aggregate is the mean over every bin in 20–150 Hz; a 4096-point FFT spreads that
+        // range over twice as many bins as the old 2048 did, so a single tone's mean is lower.
+        expect(frame.aggregates[0]).toBeGreaterThan(140);
         expect(frame.aggregates[4]).toBeLessThan(40);
 
         const quiet = analysis.analyzeSamples(new Float32Array(SAMPLE_RATE));
@@ -115,9 +117,9 @@ describe('spectrum frame extraction', () => {
     it('reports the duration of the analysed samples', () => {
         const analyzed = analysis.analyzeSamples(new Float32Array(SAMPLE_RATE * 3));
         expect(analyzed.durationMs).toBe(3000);
-        // The last frame needs a full window, so 3 s gives 178 frames of 1/60 s.
+        // The last frame needs a full window, so 3 s gives 175 frames of 1/60 s.
         expect(analyzed.frameCount).toBe(analysis.frameCountFor(SAMPLE_RATE * 3));
-        expect(Math.abs(analyzed.frameCount - 180)).toBeLessThanOrEqual(2);
+        expect(Math.abs(analyzed.frameCount - 180)).toBeLessThanOrEqual(5);
     });
 });
 
@@ -149,8 +151,8 @@ describe('frames file', () => {
         for (const bar of frame.bars) expect(bar).toBeGreaterThanOrEqual(0);
 
         const older = Buffer.from(encoded);
-        older.writeUInt16LE(1, 4);
-        expect(() => analysis.parseFramesFile(older)).toThrow(/algorithm version 1, expected 4/);
+        older.writeUInt16LE(4, 4);
+        expect(() => analysis.parseFramesFile(older)).toThrow(/algorithm version 4, expected 5/);
     });
 
     it('rejects files with a bad magic or a truncated payload', () => {
@@ -174,7 +176,7 @@ describe('frames file', () => {
         expect(frame.bars.length).toBe(72);
         // 1 kHz sits in `mid` (400–1200 Hz); the mean over that wide range is lower
         // than the band peak, but it must clearly beat the bass range.
-        expect(frame.aggregates[2]).toBeGreaterThan(60);
+        expect(frame.aggregates[2]).toBeGreaterThan(30);
         expect(frame.aggregates[2]).toBeGreaterThan(frame.aggregates[0]);
     });
 });
@@ -218,7 +220,7 @@ function referenceMonetBars(rawSpectrum: Uint8Array) {
 describe('monet bars', () => {
     it('matches the Monet sampler bar for bar', () => {
     // A deterministic, frequency-shaped spectrum: loud lows, a rising tail.
-        const raw = new Uint8Array(1024);
+        const raw = new Uint8Array(2048);
         for (let bin = 0; bin < raw.length; bin += 1) {
             const envelope = 255 / (1 + bin / 60);
             const ripple = 0.5 + 0.5 * Math.sin(bin / 17);
@@ -233,9 +235,9 @@ describe('monet bars', () => {
     });
 
     it('keeps silence silent and a full-scale spectrum high', () => {
-        const silent = analysis.monetBars(new Uint8Array(1024));
+        const silent = analysis.monetBars(new Uint8Array(2048));
         expect(Array.from(silent)).toEqual(new Array(72).fill(0));
-        const loud = analysis.monetBars(new Uint8Array(1024).fill(255));
+        const loud = analysis.monetBars(new Uint8Array(2048).fill(255));
         // Low bars carry the 0.52 low-frequency compensation; high bars the presence
         // lift. Full scale is well above mid either way.
         for (const bar of loud) expect(bar).toBeGreaterThan(100);

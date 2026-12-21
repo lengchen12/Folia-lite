@@ -1,18 +1,22 @@
 // The 64 bands the "this song" chart draws (and the shadow spectrum caches).
 //
-// A pure log layout has a flaw the chart made obvious: a 2048-point FFT at 44.1 kHz resolves 21.5 Hz,
-// so between 20 Hz and 50 Hz there are only two bins. Log-spaced bands down there would all read the
-// same bin and move in lockstep. So the bottom of the range uses the bins one by one, and only above
-// them does the layout go log. The shadow spectrum computes the same edges in
+// A pure log layout has a flaw the chart made obvious: a 2048-point FFT at 44.1 kHz resolved only
+// 21.5 Hz, so between 20 Hz and 50 Hz there were just two bins and log-spaced bands down there all
+// read the same bin and moved in lockstep. So the bottom of the range uses the bins one by one, and
+// only above them does the layout go log. The FFT was raised to 4096 points (10.77 Hz per bin) so the
+// bottom of the chart resolves individual low notes without turning the layout linear. The shadow
+// spectrum computes the same edges in
 // electron/spectrum/analysis.cjs (a test keeps the two in step).
 
 export const SPECTRUM_SAMPLE_RATE = 44100;
-export const SPECTRUM_FFT_SIZE = 2048;
+export const SPECTRUM_FFT_SIZE = 4096;
 export const SPECTRUM_BIN_COUNT = SPECTRUM_FFT_SIZE / 2;
+/** Width of one FFT bin at 44.1 kHz: 44100 / 4096 ≈ 10.77 Hz. */
+export const SPECTRUM_BIN_HZ = SPECTRUM_SAMPLE_RATE / SPECTRUM_FFT_SIZE;
 export const SPECTRUM_BAND_COUNT = 64;
 export const SPECTRUM_BAND_MIN_HZ = 20;
 export const SPECTRUM_BAND_MAX_HZ = 16000;
-/** How many of the lowest bands are single FFT bins (21.5 Hz each), so each one is a real measurement. */
+/** How many of the lowest bands are single FFT bins (10.77 Hz each), so each one is a real measurement. */
 export const SPECTRUM_LOW_LINEAR_BANDS = 12;
 
 export type SpectrumBandEdge = {
@@ -24,10 +28,19 @@ export type SpectrumBandEdge = {
     toHz: number;
 };
 
-export const spectrumBinHz = (): number => SPECTRUM_SAMPLE_RATE / SPECTRUM_FFT_SIZE;
+/**
+ * The FFT bins covering a frequency range, as an inclusive `[from, to]` pair. Bins are clamped to
+ * `[1, SPECTRUM_BIN_COUNT - 1]` (bin 0 is DC and the analyser's last bin ends at Nyquist).
+ */
+export const bandIndexRange = (minHz: number, maxHz: number): [number, number] => {
+    const last = SPECTRUM_BIN_COUNT - 1;
+    const from = Math.min(last, Math.max(1, Math.floor(minHz / SPECTRUM_BIN_HZ)));
+    const to = Math.min(last, Math.max(from, Math.floor(maxHz / SPECTRUM_BIN_HZ)));
+    return [from, to];
+};
 
 export const chartBandEdges = (): SpectrumBandEdge[] => {
-    const binHz = spectrumBinHz();
+    const binHz = SPECTRUM_BIN_HZ;
     const edges: SpectrumBandEdge[] = [];
     for (let bin = 1; bin <= SPECTRUM_LOW_LINEAR_BANDS; bin += 1) {
         edges.push({ fromBin: bin, toBin: bin, fromHz: bin * binHz, toHz: (bin + 1) * binHz });

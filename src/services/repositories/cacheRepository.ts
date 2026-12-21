@@ -1,5 +1,6 @@
 import type { Table } from 'dexie';
 import { isBeatGridKey, isDrumHitsKey, isVocalEnvelopeKey } from '../analysis/beatGridKeys';
+import { isInspectVisualsKey } from '../analysis/inspectVisualsKeys';
 import {
   appDatabase,
   LOCAL_LIBRARY_ARTIST_SPLIT_MARKER_KEY,
@@ -38,6 +39,7 @@ export const getCacheTableName = (key: string): CacheTableName => {
     isBeatGridKey(key) ||
     isDrumHitsKey(key) ||
     isVocalEnvelopeKey(key) ||
+    isInspectVisualsKey(key) ||
     key.startsWith('lyric_') ||
     key.startsWith(LYRICS_DRAFT_KEY_PREFIX) ||
     key.startsWith('theme_') ||

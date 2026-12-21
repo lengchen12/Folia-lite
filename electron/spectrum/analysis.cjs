@@ -11,8 +11,8 @@
 //
 // The numbers are chosen to line up with what the Web playback route produces
 // through an AnalyserNode, because both routes feed the same motion signals:
-//   * 44.1 kHz mono, 2048-point FFT -> 21.53 Hz per bin (same as the Web route)
-//   * byte values use the AnalyserNode's default dB window (-100..-30 dBFS)
+//   * 44.1 kHz mono, 4096-point FFT -> 10.77 Hz per bin (same as the Web route)
+//   * byte values use the -100..0 dBFS window (minDecibels -100, maxDecibels 0)
 //   * the five aggregates are averages of the same byte values over the Hz
 //     ranges the visualizer bridge uses, so boosts apply identically later.
 //
@@ -21,9 +21,15 @@
 // replayed); 72 bars stored directly replay at 1.94/255. The FFT is now the
 // packed real transform (half the complex butterflies) and the byte mapping uses
 // a bit-level log2, worth ~1.65x over v1 on the four-minute benchmark.
+//
+// v5 (2026-12-21): FFT 2048 -> 4096 points (1024 -> 2048 bins, 21.53 -> 10.77 Hz per
+// bin) so the bottom of the chart resolves individual low notes. The 64 log bands,
+// the five aggregates, the 72 Monet bars and the 141-byte frame layout are unchanged;
+// the cache key carries the algorithm version and FFT size, so v4 strips simply go
+// stale and are evicted by the 2 GiB LRU.
 
 const SAMPLE_RATE = 44100;
-const FFT_SIZE = 2048;
+const FFT_SIZE = 4096;
 const BIN_COUNT = FFT_SIZE / 2;
 const BAND_COUNT = 64;
 const BAND_MIN_HZ = 20;
@@ -49,7 +55,7 @@ const MIN_RAW_SPECTRUM_BIN = 6;
 
 const FRAME_BYTES = BAND_COUNT + AGGREGATES.length + MONET_BAR_COUNT;
 const MAGIC = 'FSP1';
-const ALGORITHM_VERSION = 4;
+const ALGORITHM_VERSION = 5;
 // magic(4) + version(2) + sampleRate(4) + fftSize(2) + hop(2) + bandCount(1) +
 // frameRate(1) + aggregateCount(1) + barCount(1) + frameCount(4) + durationMs(4)
 const HEADER_BYTES = 26;
@@ -197,8 +203,8 @@ function byteFromMagnitude(magnitude) {
 }
 
 const BIN_HZ = SAMPLE_RATE / FFT_SIZE;
-// A pure log layout would give the lowest bands the same FFT bin (the transform resolves 21.5 Hz, so
-// 20–50 Hz is only two bins) and the chart would show a dozen bars moving in lockstep. The bottom
+// A pure log layout would give the lowest bands the same FFT bin (the transform resolves 10.77 Hz, so
+// 20–50 Hz is only three bins) and the chart would show a dozen bars moving in lockstep. The bottom
 // bands are therefore single bins, and the layout only goes log above them. src/utils/spectrumBands.ts
 // holds the same edges for the renderer; test/unit/electron/spectrumAnalysis.test.ts keeps them equal.
 const LOW_LINEAR_BANDS = 12;
@@ -228,13 +234,10 @@ function chartBands() {
 }
 
 const BANDS = chartBands();
-// The visualizer bridge approximates the bin width as 21.5 Hz; use the same
-// number so a frequency range lands on the same bins on both routes.
-const WEB_BIN_HZ = 21.5;
 
 function binRange(fromHz, toHz) {
-    const from = Math.max(1, Math.floor(fromHz / WEB_BIN_HZ));
-    const end = Math.min(BIN_COUNT - 1, Math.floor(toHz / WEB_BIN_HZ));
+    const from = Math.max(1, Math.floor(fromHz / BIN_HZ));
+    const end = Math.min(BIN_COUNT - 1, Math.floor(toHz / BIN_HZ));
     return [from, Math.max(from, end)];
 }
 
@@ -254,7 +257,7 @@ function peakBins(bytes, from, to) {
     return peak;
 }
 
-// The exact contour Monet computes from a 1024-bin spectrum, evaluated at the
+// The exact contour Monet computes from a 2048-bin spectrum, evaluated at the
 // 72 bar positions, with the noise floor and contrast already folded in. The
 // replayed value is meant to be used as the bar's 0..1 height, not fed back
 // through the sampler again.
@@ -428,7 +431,6 @@ module.exports = {
     AGGREGATES,
     BANDS,
     BIN_HZ,
-    WEB_BIN_HZ,
     byteFromMagnitude,
     monetBars,
     samplesFromPcm,

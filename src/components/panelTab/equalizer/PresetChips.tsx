@@ -36,7 +36,7 @@ const PresetChips: React.FC<PresetChipsProps> = ({ presetIds, chosen, onChoose, 
                         disabled={disabled}
                         className={`st-t-fast h-7 whitespace-nowrap rounded-lg px-3 text-[13px] transition-[background-color,color,scale] disabled:cursor-not-allowed disabled:opacity-40 ${!disabled ? 'active:scale-[0.96]' : ''} ${chosen === presetId
                             ? 'bg-[var(--st-accent)] text-[color:var(--st-on-accent)]'
-                            : 'bg-[var(--st-fill)] text-[color:var(--st-t2)] hover:bg-[var(--st-fill2)] hover:text-[color:var(--st-t1)]'}`}
+                            : 'bg-[var(--st-fill2)] text-[color:var(--st-t2)] hover:bg-[var(--st-track)] hover:text-[color:var(--st-t1)]'}`}
                     >
                         {t(`ui.equalizerPreset.${presetId}`)}
                     </button>

@@ -26,13 +26,15 @@ type AudioEffectGridProps = {
     onCommit: () => void;
     /** The sliders are out of reach (inert); the names, the values and the noise tag's hint still read. */
     readOnly?: boolean;
+    /** The caller already provides the vertical rhythm between its cards. */
+    flush?: boolean;
 };
 
-const AudioEffectGrid: React.FC<AudioEffectGridProps> = ({ effects, onEffectChange, onCommit, readOnly = false }) => {
+const AudioEffectGrid: React.FC<AudioEffectGridProps> = ({ effects, onEffectChange, onCommit, readOnly = false, flush = false }) => {
     const { t } = useTranslation();
 
     return (
-        <EqualizerSection title={t('ui.equalizerEffects')} hint={t('ui.equalizerEffectsHint')}>
+        <EqualizerSection title={t('ui.equalizerEffects')} hint={t('ui.equalizerEffectsHint')} flush={flush}>
             <div className="grid grid-cols-[repeat(auto-fit,minmax(200px,1fr))] gap-x-7 gap-y-1.5 px-4 pb-3.5 pt-3">
                 {AUDIO_EFFECT_CONTROLS.map(control => {
                     const value = effects[control.id] ?? control.neutral;

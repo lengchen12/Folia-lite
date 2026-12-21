@@ -17,10 +17,12 @@ const bandsOf = (level: number, spectrum?: Uint8Array<ArrayBuffer>): AudioBands 
 
 describe('createAudioSpectrumSampler', () => {
     it('有原始频谱时按频点取：响的频谱比静的高，全静是 0', () => {
-        const loud = createAudioSpectrumSampler(bandsOf(0, new Uint8Array(512).fill(230)));
-        const silent = createAudioSpectrumSampler(bandsOf(255, new Uint8Array(512)));
+        // 4096-point FFT → 2048 linear bins; mirror the real analyser sizes here.
+        const loud = createAudioSpectrumSampler(bandsOf(0, new Uint8Array(2048).fill(230)));
+        const silent = createAudioSpectrumSampler(bandsOf(255, new Uint8Array(2048)));
         expect(loud(0.5)).toBeGreaterThan(0.3);
         expect(silent(0.5)).toBe(0);
+        expect(loud(1)).toBeGreaterThan(0.3);
     });
 
     it('没有原始频谱（HiFi 线路、暂停）时退回五个频段', () => {

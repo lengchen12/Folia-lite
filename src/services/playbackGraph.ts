@@ -1,5 +1,6 @@
 import { connectAudioEqualizerGraph } from './audioEqualizerGraph';
 import { createAudioEffectChain, type AudioEffectChain } from './audioEffects/effectChain';
+import { registerStereoAnalyserTap, STEREO_TAP_FFT_SIZE } from './analysis/stereoTap';
 import type { AudioEqualizerSettings } from '../utils/audioEqualizer';
 
 // src/services/playbackGraph.ts
@@ -31,6 +32,20 @@ export type PlaybackGraph = {
      */
     fadeNode: GainNode;
     effectChain: AudioEffectChain;
+    /**
+     * The live stereo tap for the vectorscope: splitter → two analysers (left, right). The pair is
+     * registered in services/analysis/stereoTap when the graph is built, so the card can read it
+     * without holding a context. Zero-gain sinks keep it part of the graph without contributing to
+     * the output: they land on `gainNode`, the node that already owns the path to the analyser and
+     * the destination.
+     */
+    stereoTap: {
+        splitter: ChannelSplitterNode;
+        left: AnalyserNode;
+        right: AnalyserNode;
+        leftSink: GainNode;
+        rightSink: GainNode;
+    };
     /** False when a deck was missing, so automix will stay idle. Audio still flows. */
     decksConnected: boolean;
 };
@@ -95,6 +110,33 @@ export const buildPlaybackGraph = ({
     });
     fadeNode.connect(gainNode);
 
+    // Live stereo tap for the vectorscope: after the effects and the fade, before the volume, so
+    // the shape it draws is the music's stereo image, not its loudness. Two analysers hang off a
+    // splitter; each is followed by a zero-gain sink into gainNode (never straight to destination,
+    // and never a second route past the volume), which keeps the existing "everything to the
+    // destination goes through the volume" property of this graph.
+    const splitter = context.createChannelSplitter(2);
+    const leftAnalyser = context.createAnalyser();
+    const rightAnalyser = context.createAnalyser();
+    for (const channelAnalyser of [leftAnalyser, rightAnalyser]) {
+        channelAnalyser.fftSize = STEREO_TAP_FFT_SIZE;
+        channelAnalyser.smoothingTimeConstant = 0;
+        channelAnalyser.minDecibels = -100;
+        channelAnalyser.maxDecibels = 0;
+    }
+    const leftSink = context.createGain();
+    const rightSink = context.createGain();
+    leftSink.gain.value = 0;
+    rightSink.gain.value = 0;
+    fadeNode.connect(splitter);
+    splitter.connect(leftAnalyser, 0);
+    splitter.connect(rightAnalyser, 1);
+    leftAnalyser.connect(leftSink);
+    rightAnalyser.connect(rightSink);
+    leftSink.connect(gainNode);
+    rightSink.connect(gainNode);
+    registerStereoAnalyserTap({ left: leftAnalyser, right: rightAnalyser });
+
     // The analyser stays last, so the visualiser draws what is actually being heard - including
     // the volume the listener set and, in a scene, its room.
     gainNode.connect(analyser);
@@ -109,5 +151,11 @@ export const buildPlaybackGraph = ({
         + ` noise ${settings.effects.noise}, crush ${settings.effects.crush}, punch ${settings.effects.punch})`,
     );
 
-    return { gainNode, fadeNode, effectChain, decksConnected };
+    return {
+        gainNode,
+        fadeNode,
+        effectChain,
+        stereoTap: { splitter, left: leftAnalyser, right: rightAnalyser, leftSink, rightSink },
+        decksConnected,
+    };
 };

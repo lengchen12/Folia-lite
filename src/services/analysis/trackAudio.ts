@@ -148,6 +148,24 @@ export const decodeAtRate = async (bytes: ArrayBuffer, sampleRate: number): Prom
 };
 
 /**
+ * Same as `decodeAtRate`, but into a two-channel context so a stereo file keeps both channels.
+ *
+ * `decodeAtRate` decodes into a one-channel context, which downmixes stereo input to mono and
+ * throws away everything the phase / balance measurements need. The cost is twice the floats at the
+ * same rate; mono files still come back as a one-channel buffer, so "mono" stays honest.
+ */
+export const decodeStereoAtRate = async (bytes: ArrayBuffer, sampleRate: number): Promise<AudioBuffer | null> => {
+    if (typeof window === 'undefined') return null;
+    const OfflineContext = window.OfflineAudioContext;
+    try {
+        return await new OfflineContext(2, 1, sampleRate).decodeAudioData(bytes);
+    } catch (error) {
+        console.warn('[Analysis] could not decode a track', error);
+        return null;
+    }
+};
+
+/**
  * Splits a decode into mid and side.
  *
  * Mid - (L+R)/2 - is the mono sum every other measurement wants. Side - (L-R)/2 - is what is left

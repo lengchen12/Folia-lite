@@ -28,7 +28,7 @@ function installBridge(overrides: Partial<Bridge> = {}): Bridge {
             cached: false,
             key: 'a'.repeat(40),
             bytes: 141,
-            header: { version: 2, sampleRate: 44100, fftSize: 2048, hop: 735, bandCount: 64, frameRate: 60, aggregateCount: 5, barCount: 72, frameCount: 1, durationMs: 1000 },
+            header: { version: 5, sampleRate: 44100, fftSize: 4096, hop: 735, bandCount: 64, frameRate: 60, aggregateCount: 5, barCount: 72, frameCount: 1, durationMs: 1000 },
         })),
         ...overrides,
     };

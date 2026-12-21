@@ -105,6 +105,22 @@ describe('track decode', () => {
         expect(decode).toHaveBeenCalledTimes(2);
         expect([low?.sampleRate, high?.sampleRate]).toEqual([22050, 44100]);
     });
+
+    it('does not let a stereo decode join a mono decode at the same rate', async () => {
+        const decode = vi.fn(async (_bytes: ArrayBuffer, rate: number) => fakeBuffer(rate));
+        await Promise.all([
+            decodeTrackAtRate('song-1', 22050, bytesOf(4), decode, 'beats', 'read'),
+            decodeTrackAtRate('song-1', 22050, bytesOf(4), decode, 'inspect visuals', 'own', true),
+        ]);
+        expect(decode).toHaveBeenCalledTimes(2);
+        // Two stereo callers still share one two-channel decode.
+        const decodeStereo = vi.fn(async (_bytes: ArrayBuffer, rate: number) => fakeBuffer(rate));
+        await Promise.all([
+            decodeTrackAtRate('song-1', 22050, bytesOf(4), decodeStereo, 'inspect visuals', 'own', true),
+            decodeTrackAtRate('song-1', 22050, bytesOf(4), decodeStereo, 'inspect visuals', 'own', true),
+        ]);
+        expect(decodeStereo).toHaveBeenCalledTimes(1);
+    });
 });
 
 describe('the shared bytes, from the PR #750 review', () => {

@@ -13,9 +13,10 @@ import { AUDIO_EQUALIZER_CUSTOM_SLOT_IDS } from '../../../utils/audioEqualizer';
 import { useAudioEqualizerDraft } from '../useAudioEqualizerDraft';
 
 // src/components/audio-workspace/sections/ListeningSection.tsx
-// 均衡与效果：音效开关、音色预设、当前自定义槽的保存状态与重置、均衡器和效果器共用同一份草稿。
-// 路由不参与音效处理（HiFi / 外部播放器）时控件仍显示但只读，并在顶上说明原因；HiFi 可一键切回 Web 引擎。
-// 模组曲线正在响时推子只读但仍可停用音效总开关，保存或退出由 ModCurveNotice 承担。
+// 均衡与效果：路由说明之下是一张主卡片，依次放音效总开关、当前曲线状态与保存/重置、
+// 音效预设和频段推子；效果链单独成一张卡片。路由不参与音效处理（HiFi / 外部播放器）时
+// 控件仍显示但只读，并在顶上说明原因；HiFi 可一键切回 Web 引擎。模组曲线正在响时推子只读
+// 但仍可停用音效总开关，保存或退出由 ModCurveNotice 承担。
 
 const ListeningSection: React.FC<{ active: boolean }> = ({ active }) => {
     const { t } = useTranslation();
@@ -40,86 +41,98 @@ const ListeningSection: React.FC<{ active: boolean }> = ({ active }) => {
             ? t('audioWorkspace.toneCustomHint')
             : t('audioWorkspace.toneBuiltinHint', { slot: slotName });
     const canSaveNow = eq.isDraftDirty && isCustomSlot && !eq.readOnly;
+    const controlsDimmed = !(eq.draft.enabled && !eq.readOnly);
 
     return (
         <div className="flex flex-col gap-3" data-audio-workspace-listening="">
-            <ModCurveNotice />
-            {eq.isHifiRoute && <HifiBypassNotice onSwitchToWeb={() => setHifiEnabled(false)} />}
-            {eq.isExternalRoute && <ExternalPlayerNotice />}
+            <ModCurveNotice className="mb-0" />
+            {eq.isHifiRoute && <HifiBypassNotice className="mb-0" onSwitchToWeb={() => setHifiEnabled(false)} />}
+            {eq.isExternalRoute && <ExternalPlayerNotice className="mb-0" />}
 
-            <div className="flex items-start justify-between gap-3 rounded-xl bg-[var(--st-fill)] px-3 py-3">
-                <div className="flex min-w-0 flex-col">
-                    <span className="text-[13px] leading-[18px] text-[color:var(--st-t1)]">{t('audioWorkspace.toneTitle')}</span>
-                    <span className="text-[11px] leading-4 text-[color:var(--st-t3)]">{t('audioWorkspace.toneDescription')}</span>
+            <section className="rounded-xl bg-[var(--st-fill)] px-3 py-3">
+                <div className="flex items-start justify-between gap-3">
+                    <div className="flex min-w-0 flex-col">
+                        <span className="text-[13px] leading-[18px] text-[color:var(--st-t1)]">{t('audioWorkspace.toneTitle')}</span>
+                        <span className="text-[11px] leading-4 text-[color:var(--st-t3)]">{t('audioWorkspace.toneDescription')}</span>
+                    </div>
+                    <div className="flex shrink-0 items-center gap-2">
+                        <span className="whitespace-nowrap text-[11px] text-[color:var(--st-t3)]">
+                            {t(eq.draft.enabled ? 'ui.equalizerEnabled' : 'ui.equalizerDisabled')}
+                        </span>
+                        <Toggle checked={eq.draft.enabled} onChange={eq.setEnabled} disabled={eq.routeReadOnly} />
+                    </div>
                 </div>
-                <div className="flex shrink-0 items-center gap-2">
-                    <span className="whitespace-nowrap text-[11px] text-[color:var(--st-t3)]">
-                        {t(eq.draft.enabled ? 'ui.equalizerEnabled' : 'ui.equalizerDisabled')}
-                    </span>
-                    <Toggle checked={eq.draft.enabled} onChange={eq.setEnabled} disabled={eq.routeReadOnly} />
-                </div>
-            </div>
 
-            <div
-                data-audio-workspace-tone-status=""
-                className="sticky top-0 z-10 flex flex-wrap items-center justify-between gap-2 rounded-xl bg-[var(--st-fill)] px-3 py-2 shadow-[0_0_0_1px_var(--st-line2)]"
-            >
-                <div className="flex min-w-0 flex-col">
-                    <span className="truncate text-[12px] leading-4 text-[color:var(--st-t1)]" data-tone-slot-state={isCustomSlot && !eq.curveHeard ? (eq.isDraftDirty ? 'pending' : 'saved') : eq.curveHeard ? 'curve' : 'builtin'}>
-                        {statusTitle}
-                    </span>
-                    <span className="text-[11px] leading-4 text-[color:var(--st-t3)]">{statusHint}</span>
+                <div data-audio-workspace-tone-status="" className="mt-3 flex flex-wrap items-center justify-between gap-2">
+                    <div className="flex min-w-0 flex-col">
+                        <span className="truncate text-[12px] leading-4 text-[color:var(--st-t1)]" data-tone-slot-state={isCustomSlot && !eq.curveHeard ? (eq.isDraftDirty ? 'pending' : 'saved') : eq.curveHeard ? 'curve' : 'builtin'}>
+                            {statusTitle}
+                        </span>
+                        <span className="text-[11px] leading-4 text-[color:var(--st-t3)]">{statusHint}</span>
+                    </div>
+                    {isCustomSlot && !eq.curveHeard && (
+                        <div className="flex shrink-0 items-center gap-1.5">
+                            <button
+                                type="button"
+                                data-tone-save=""
+                                disabled={!canSaveNow}
+                                onClick={eq.commitDraft}
+                                className="st-t-fast h-7 rounded-lg bg-[var(--st-fill2)] px-2.5 text-[12px] text-[color:var(--st-t1)] transition-colors hover:bg-[var(--st-track)] disabled:cursor-not-allowed disabled:opacity-40"
+                            >
+                                {t('audioWorkspace.toneSaveNow')}
+                            </button>
+                            <button
+                                type="button"
+                                data-tone-reset=""
+                                disabled={!eq.canResetPreset || eq.readOnly}
+                                onClick={eq.resetActiveCustomSlot}
+                                className="st-t-fast h-7 rounded-lg bg-[var(--st-fill2)] px-2.5 text-[12px] text-[color:var(--st-t1)] transition-colors hover:bg-[var(--st-track)] disabled:cursor-not-allowed disabled:opacity-40"
+                            >
+                                {t('audioWorkspace.toneReset')}
+                            </button>
+                        </div>
+                    )}
                 </div>
-                <div className="flex shrink-0 items-center gap-1.5">
-                    <button
-                        type="button"
-                        data-tone-save=""
-                        disabled={!canSaveNow}
-                        onClick={eq.commitDraft}
-                        className="h-7 rounded-lg bg-[var(--st-fill2)] px-2.5 text-[12px] text-[color:var(--st-t1)] transition-colors hover:bg-[var(--st-fill)] disabled:cursor-not-allowed disabled:opacity-40"
-                    >
-                        {t('audioWorkspace.toneSaveNow')}
-                    </button>
-                    <button
-                        type="button"
-                        data-tone-reset=""
-                        disabled={!eq.canResetPreset || eq.readOnly}
-                        onClick={eq.resetActiveCustomSlot}
-                        className="h-7 rounded-lg bg-[var(--st-fill2)] px-2.5 text-[12px] text-[color:var(--st-t1)] transition-colors hover:bg-[var(--st-fill)] disabled:cursor-not-allowed disabled:opacity-40"
-                    >
-                        {t('audioWorkspace.toneReset')}
-                    </button>
-                </div>
-            </div>
 
-            <div className="rounded-xl bg-[var(--st-fill)] px-3 py-3">
-                <div className="mb-2 flex items-baseline justify-between gap-3">
-                    <span className="text-[12px] leading-4 text-[color:var(--st-t1)]">{t('audioWorkspace.tonePresets')}</span>
-                    <span className="text-[11px] leading-4 text-[color:var(--st-t3)]">{t('audioWorkspace.tonePresetsHint')}</span>
+                <div className="mt-3">
+                    <div className="mb-1.5 flex items-baseline justify-between gap-3">
+                        <span className="text-[12px] leading-4 text-[color:var(--st-t1)]">{t('audioWorkspace.tonePresets')}</span>
+                        <span className="text-[11px] leading-4 text-[color:var(--st-t3)]">{t('audioWorkspace.tonePresetsHint')}</span>
+                    </div>
+                    <PresetChips
+                        presetIds={eq.presetIds}
+                        chosen={eq.chosenPreset}
+                        onChoose={eq.choosePreset}
+                        canReset={eq.canResetPreset}
+                        onReset={eq.resetActiveCustomSlot}
+                        disabled={eq.readOnly}
+                        showReset={false}
+                    />
                 </div>
-                <PresetChips
-                    presetIds={eq.presetIds}
-                    chosen={eq.chosenPreset}
-                    onChoose={eq.choosePreset}
-                    canReset={eq.canResetPreset}
-                    onReset={eq.resetActiveCustomSlot}
-                    disabled={eq.readOnly}
-                    showReset={false}
-                />
-            </div>
 
-            <div className={`flex flex-col transition-opacity${eq.draft.enabled && !eq.readOnly ? '' : ' opacity-50'}`}>
-                <EqualizerBandGrid
-                    gains={eq.draft.gains}
-                    onBandChange={eq.updateBandDraft}
-                    onCommit={eq.commitDraft}
-                    readOnly={eq.readOnly}
-                />
+                <div className="mt-3 border-t border-[var(--st-line)] pt-3">
+                    <div className="mb-1.5 flex items-baseline justify-between gap-3">
+                        <span className="text-[12px] leading-4 text-[color:var(--st-t1)]">{t('ui.equalizerGain')}</span>
+                    </div>
+                    <div className={`transition-opacity${controlsDimmed ? ' opacity-50' : ''}`}>
+                        <EqualizerBandGrid
+                            gains={eq.draft.gains}
+                            onBandChange={eq.updateBandDraft}
+                            onCommit={eq.commitDraft}
+                            readOnly={eq.readOnly}
+                            embedded
+                        />
+                    </div>
+                </div>
+            </section>
+
+            <div className={`transition-opacity${controlsDimmed ? ' opacity-50' : ''}`}>
                 <AudioEffectGrid
                     effects={eq.draft.effects}
                     onEffectChange={eq.updateEffectDraft}
                     onCommit={eq.commitDraft}
                     readOnly={eq.readOnly}
+                    flush
                 />
             </div>
         </div>

@@ -1,5 +1,6 @@
 import { describe, expect, it, vi } from 'vitest';
 import { buildPlaybackGraph } from '@/services/playbackGraph';
+import { clearStereoAnalyserTap, readLiveStereo, STEREO_TAP_FFT_SIZE } from '@/services/analysis/stereoTap';
 import { resolveAudioEqualizerSettings } from '@/utils/audioEqualizer';
 import { AUDIO_SOUND_PRESETS } from '@/utils/audioPresets';
 
@@ -50,7 +51,13 @@ const createFakeContext = () => {
             numberOfChannels: channels,
             getChannelData: () => new Float32Array(length),
         }),
-        createAnalyser: () => node('analyser', { fftSize: 2048, smoothingTimeConstant: 0.6 }),
+        createAnalyser: () => node('analyser', {
+            fftSize: 2048,
+            smoothingTimeConstant: 0.6,
+            minDecibels: -100,
+            maxDecibels: -30,
+            getFloatTimeDomainData: vi.fn((target: Float32Array) => target.fill(0.25)),
+        }),
     };
     return { context, edges, isNode: (n: unknown): n is FakeNode => Boolean(n) };
 };
@@ -126,13 +133,61 @@ describe('buildPlaybackGraph', () => {
 
         // Its own node: the volume node is rewritten on every volume change and track start.
         expect(fade).not.toBe(volume);
-        // Fade feeds the volume and nothing else (a scene's room is the only thing ever put between them),
-        // and the volume feeds the analyser.
-        expect(edges.filter(([from]) => from === fade).map(([, to]) => to)).toEqual([volume]);
-        expect(edges.filter(([from]) => from === volume).map(([, to]) => to)).toEqual([analyser as unknown as FakeNode]);
+        // Fade feeds the volume directly, and also the stereo tap (the only other branch: a splitter
+        // whose two analysers land on the volume through zero-gain sinks, never past it). A scene's
+        // room is the only thing ever put between fade and volume.
+        const fadeTargets = edges.filter(([from]) => from === fade).map(([, to]) => to);
+        expect(fadeTargets).toContain(volume);
+        expect(fadeTargets).toContain(graph.stereoTap.splitter as unknown as FakeNode);
+        expect(fadeTargets).toHaveLength(2);
+        // The volume feeds the analyser and nobody else: the stereo tap's zero-gain sinks land on
+        // the volume, and the analyser is still the last node before the destination.
+        const volumeTargets = edges.filter(([from]) => from === volume).map(([, to]) => to);
+        expect(volumeTargets).toEqual([analyser as unknown as FakeNode]);
+        const sinkTargets = edges
+            .filter(([from]) => from === (graph.stereoTap.leftSink as unknown as FakeNode) || from === (graph.stereoTap.rightSink as unknown as FakeNode))
+            .map(([, to]) => to);
+        expect(sinkTargets).toEqual([volume, volume]);
         // Everything the effects put out reaches the fade.
         const effectOutputs = edges.filter(([, to]) => to === fade).map(([from]) => from);
         expect(effectOutputs.length).toBeGreaterThan(0);
+    });
+
+    it('wires the live stereo tap off the fade node: splitter → two 2048-sample analysers → zero-gain sinks → volume', () => {
+        const { graph, edges } = buildWith('flat');
+        const tap = graph.stereoTap;
+        const fakeTap = tap as unknown as { splitter: FakeNode; left: FakeNode; right: FakeNode; leftSink: FakeNode; rightSink: FakeNode };
+        const volume = graph.gainNode as unknown as FakeNode;
+
+        expect(tap.left.fftSize).toBe(STEREO_TAP_FFT_SIZE);
+        expect(tap.right.fftSize).toBe(STEREO_TAP_FFT_SIZE);
+        expect(tap.left.smoothingTimeConstant).toBe(0);
+        expect(tap.right.smoothingTimeConstant).toBe(0);
+        expect(tap.left.minDecibels).toBe(-100);
+        expect(tap.left.maxDecibels).toBe(0);
+        expect(tap.leftSink.gain.value).toBe(0);
+        expect(tap.rightSink.gain.value).toBe(0);
+
+        // Splitter gets its input from the fade and nothing else; left channel goes to left, right to right.
+        const splitterInputs = edges.filter(([, to]) => to === fakeTap.splitter).map(([from]) => from);
+        expect(splitterInputs).toEqual([graph.fadeNode as unknown as FakeNode]);
+        expect(edges.filter(([from]) => from === fakeTap.splitter)).toEqual([
+            [fakeTap.splitter, fakeTap.left],
+            [fakeTap.splitter, fakeTap.right],
+        ]);
+        expect(edges.filter(([from]) => from === fakeTap.left)).toEqual([[fakeTap.left, fakeTap.leftSink]]);
+        expect(edges.filter(([from]) => from === fakeTap.right)).toEqual([[fakeTap.right, fakeTap.rightSink]]);
+        expect(edges.filter(([from]) => from === fakeTap.leftSink)).toEqual([[fakeTap.leftSink, volume]]);
+        expect(edges.filter(([from]) => from === fakeTap.rightSink)).toEqual([[fakeTap.rightSink, volume]]);
+
+        // Registered pair answers readLiveStereo with both channels in the same call.
+        const left = new Float32Array(STEREO_TAP_FFT_SIZE);
+        const right = new Float32Array(STEREO_TAP_FFT_SIZE);
+        expect(readLiveStereo(left, right)).toBe(true);
+        expect(left[0]).toBe(0.25);
+        expect(right[0]).toBe(0.25);
+        clearStereoAnalyserTap();
+        expect(readLiveStereo(left, right)).toBe(false);
     });
 
     it('reports a deck that failed to connect instead of throwing', () => {

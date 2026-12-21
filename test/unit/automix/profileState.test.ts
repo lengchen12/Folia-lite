@@ -8,7 +8,7 @@ import type { SongResult } from '@/types';
 
 vi.mock('@/services/db', () => ({ getFromCache: async () => null, saveToCache: async () => {} }));
 
-const { describeProfileState, ensureTrackProfile, setAnalysisScope } = await import('@/services/automix/profileService');
+const { describeProfileState, ensureTrackProfile, ensureTrackProfileOnDemand, setAnalysisScope } = await import('@/services/automix/profileService');
 
 const song = (id: string): SongResult => ({
     id,
@@ -44,5 +44,17 @@ describe('describeProfileState', () => {
         await ensureTrackProfile({ song: unreadable, wantGrid: false, enableMediaCache: false });
 
         expect(describeProfileState(unreadable)).toMatch(/^skipped: /);
+    });
+
+    it('admits an on-demand request even when the song is outside the prefetch scope', async () => {
+        // The inspector's 「开始分析」 asks for a track that is neither current nor next; the prefetch
+        // scope is empty here, so only the on-demand admission lets its turn through.
+        const asked = song('on-demand');
+        vi.stubGlobal('window', globalThis);
+        setAnalysisScope([]);
+
+        await ensureTrackProfileOnDemand(asked);
+
+        expect(describeProfileState(asked)).toMatch(/^skipped: /);
     });
 });

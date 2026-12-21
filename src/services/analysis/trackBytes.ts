@@ -143,6 +143,9 @@ export const loadTrackBytes = async (
  * Decodes `bytes` at `sampleRate`, joining a decode of the same key and rate already running. The
  * AudioBuffer is shared by the joiners, so it is read only - every caller here copies what it keeps.
  * Nothing is kept once it answers. `who` and `source` are for the log line only.
+ *
+ * `stereo` keeps two-channel decodes apart from the default mono ones: they are different buffers
+ * at the same rate, so they must not share a running decode.
  */
 export const decodeTrackAtRate = (
     key: string,
@@ -151,8 +154,9 @@ export const decodeTrackAtRate = (
     decode: (bytes: ArrayBuffer, sampleRate: number) => Promise<AudioBuffer | null>,
     who: string,
     source: TrackBytesSource | 'own',
+    stereo = false,
 ): Promise<AudioBuffer | null> => {
-    const decodeKey = `${sampleRate} ${key}`;
+    const decodeKey = `${stereo ? 'stereo ' : ''}${sampleRate} ${key}`;
     const running = decoding.get(decodeKey);
     if (running) {
         console.info(`[TrackAudio] ${who} joined the ${sampleRate} Hz decode of ${key}`);

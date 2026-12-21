@@ -30,7 +30,7 @@ import {
 // setting: see `downloadRuleOf`.
 
 const profiles = new Map<string, TrackProfile | null>();
-const inFlight = new Set<string>();
+const inFlight = new Map<string, Promise<unknown>>();
 /**
  * Tracks whose bytes were not reachable this time round.
  *
@@ -103,6 +103,15 @@ let queue: Promise<unknown> = Promise.resolve();
 let wanted: ReadonlySet<string> = new Set();
 
 /**
+ * Songs the listener explicitly asked to measure (the inspector's "开始分析" button), keyed by song
+ * and counted so overlapping requests stay admitted until the last one returns. Kept apart from
+ * `wanted`, which the prefetcher replaces on every track change: an on-demand request must survive
+ * the next track change while its queued task is still waiting its turn.
+ */
+const onDemand = new Map<string, number>();
+const inScope = (scopeKey: string): boolean => wanted.has(scopeKey) || onDemand.has(scopeKey);
+
+/**
  * Narrows analysis to these tracks. Anything queued for a track not in the list is dropped when its
  * turn comes; anything already running finishes, since a decode cannot be taken back mid-way.
  *
@@ -111,6 +120,24 @@ let wanted: ReadonlySet<string> = new Set();
  */
 export const setAnalysisScope = (songs: readonly SongResult[]): void => {
     wanted = new Set(songs.map(getPlaybackSongKey));
+};
+
+/**
+ * Measures one song because the listener asked for it there and then (the inspector's loudness
+ * card), outside the prefetcher's current-next window. Same serial queue, in-flight dedupe and
+ * stored-profile read as `ensureTrackProfile`; the song is admitted while the request is alive and
+ * released in `finally`, so a track change between enqueue and turn cannot drop it.
+ */
+export const ensureTrackProfileOnDemand = async (song: SongResult): Promise<void> => {
+    const scopeKey = getPlaybackSongKey(song);
+    onDemand.set(scopeKey, (onDemand.get(scopeKey) ?? 0) + 1);
+    try {
+        await ensureTrackProfile({ song, wantGrid: false, enableMediaCache: false });
+    } finally {
+        const remaining = (onDemand.get(scopeKey) ?? 0) - 1;
+        if (remaining > 0) onDemand.set(scopeKey, remaining);
+        else onDemand.delete(scopeKey);
+    }
 };
 
 /**
@@ -318,11 +345,14 @@ export const ensureTrackProfile = async (request: ProfileRequest): Promise<void>
     // The scope is kept by song (see `wanted`): a transcode registering moves `songKey` - which, despite
     // its name, is the analysis key - and not this.
     const scopeKey = getPlaybackSongKey(request.song);
-    if (inFlight.has(songKey)) return;
+    const running = inFlight.get(songKey);
+    if (running) {
+        await running;
+        return;
+    }
     if (profiles.has(songKey) && !needsGrid(request, profiles.get(songKey))) {
         return;
     }
-    inFlight.add(songKey);
     const queuedAt = performance.now();
     let profiled: (at: number | null) => void = () => undefined;
 
@@ -332,7 +362,7 @@ export const ensureTrackProfile = async (request: ProfileRequest): Promise<void>
             // Asked here, at the front of the queue, not when this was enqueued - see `wanted`. The
             // listener may have skipped past this track while it was waiting its turn, and the whole
             // point is to not spend a decode and a model pass on where they no longer are.
-            if (!wanted.has(scopeKey)) {
+            if (!inScope(scopeKey)) {
                 noteOutcome(songKey, 'dropped, not the current or the next track when its turn came');
                 return;
             }
@@ -387,7 +417,7 @@ export const ensureTrackProfile = async (request: ProfileRequest): Promise<void>
             // spectrogram, the beat model - is the expensive part it would be buying for nobody.
             // Asked before the bytes are kept too (from the PR #750 review): a dropped song's bytes would
             // push the current or next song's out of the shared cache.
-            if (!wanted.has(scopeKey)) {
+            if (!inScope(scopeKey)) {
                 noteOutcome(songKey, 'dropped, not the current or the next track when its turn came');
                 return;
             }
@@ -512,6 +542,7 @@ export const ensureTrackProfile = async (request: ProfileRequest): Promise<void>
             inFlight.delete(songKey);
         }
     });
+    inFlight.set(songKey, queue);
 
     await queue;
 };
@@ -605,6 +636,7 @@ export const clearTrackProfileRuntime = () => {
     notTheSongDownloads.clear();
     // What the requests came to goes with the profiles: kept, it would describe a session that is gone.
     outcomes.clear();
+    onDemand.clear();
     // Nothing is in range until a prefetch pass says so again, which is what a cleared session means.
     wanted = new Set();
 };

@@ -13,9 +13,9 @@ import {
 import type { SpectrumFramesHeader } from '../../../src/services/spectrum/spectrumClient';
 
 const header = (frameCount: number, frameRate = 60): SpectrumFramesHeader => ({
-    version: 2,
+    version: 5,
     sampleRate: 44100,
-    fftSize: 2048,
+    fftSize: 4096,
     hop: 735,
     bandCount: SHADOW_BAND_COUNT,
     frameRate,
@@ -83,7 +83,7 @@ describe('shadowSpectrumSource', () => {
         expect(sampleShadowSpectrum(2 / 30)!.bands[0]).toBe(20);
     });
 
-    it('returns a 1024-bin array whose ends take the first and last band', () => {
+    it('returns a 2048-bin array whose ends take the first and last band', () => {
         setShadowSpectrum('key', header(4), framesFor(4));
         // Give the first and last band distinct values so the mapping is visible.
         const frames = framesFor(4);
@@ -95,9 +95,9 @@ describe('shadowSpectrumSource', () => {
         setShadowSpectrum('key', header(4), frames);
 
         const linear = shadowSpectrumLinear(0);
-        expect(linear).toHaveLength(1024);
+        expect(linear).toHaveLength(2048);
         expect(linear[0]).toBe(7);
-        expect(linear[1023]).toBe(200);
+        expect(linear[2047]).toBe(200);
     });
 
     it('drops the strip when it is cleared', () => {

@@ -20,7 +20,7 @@ import { shadowSpectrumLinear, sampleShadowSpectrum } from './shadowSpectrumSour
 import { useShadowSpectrumSync } from './useShadowSpectrumSync';
 import { isBackgroundLyricHeld, setHeldLyricTime, useBackgroundLyricHoldStore } from '../../backgroundThrottling/backgroundLyricHoldStore';
 import { getHifiPosition } from '../../../../services/hifi/hifiPlayback';
-import { chartBandEdges } from '../../../../utils/spectrumBands';
+import { bandIndexRange, chartBandEdges } from '../../../../utils/spectrumBands';
 
 // src/components/app/playback/bridges/usePlaybackVisualizerBridge.ts
 
@@ -32,8 +32,8 @@ import { chartBandEdges } from '../../../../utils/spectrumBands';
 const HELD_TICK_MS = 250;
 
 // The "this song" chart draws the same 64 bands the shadow spectrum caches
-// (src/utils/spectrumBands.ts). On the Web route the analyser gives 1024 linear bins, so collapse
-// them into those bands here — once per frame, ~1,024 divisions, cheaper than it looks.
+// (src/utils/spectrumBands.ts). On the Web route the analyser gives 2048 linear bins, so collapse
+// them into those bands here — once per frame, ~2,048 divisions, cheaper than it looks.
 const SIGNAL_BAND_EDGES = chartBandEdges();
 
 const linearBinsToLogBands = (bins: Uint8Array): Uint8Array<ArrayBuffer> => {
@@ -236,11 +236,10 @@ export function usePlaybackVisualizerBridge({
             audioBands.bands.set(linearBinsToLogBands(dataArray));
 
             const getEnergy = (minHz: number, maxHz: number): number => {
-                const start = Math.floor(minHz / 21.5);
-                const end = Math.floor(maxHz / 21.5);
+                const [start, end] = bandIndexRange(minHz, maxHz);
                 let sum = 0;
                 for (let index = start; index <= end; index += 1) {
-                    sum += dataArray[index];
+                    sum += dataArray[index] ?? 0;
                 }
                 const count = end - start + 1;
                 return count > 0 ? sum / count : 0;
