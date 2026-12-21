@@ -1473,6 +1473,91 @@ describe('localMusicService', () => {
             expect(saveLocalLibrarySnapshot).toHaveBeenCalledWith(expect.objectContaining({ rootFolderName: 'Other' }));
             expect(useStatusMessageStore.getState().message?.text).toContain('“Music”');
         });
+
+        it('brings a missing row back when its file is replaced by a quality upgrade', async () => {
+            const file = new FakeFileHandle('Track 01.mp3');
+            const handle = new FakeDirectoryHandle('Music', [
+                new FakeDirectoryHandle('Disc 1', [file], 'upgrade:disc-1'),
+            ], 'upgrade');
+            const { songs, snapshot } = await importOnce(handle);
+            const original = songs[0] as LocalSong;
+            // 目录监听在升级替换时先看到文件消失，把行标成了 missing。
+            vi.mocked(getLocalSongs).mockResolvedValue([{
+                ...original,
+                availability: 'missing',
+                missingDetectedAt: 500,
+            }]);
+            vi.mocked(getLocalLibrarySnapshot).mockResolvedValue(snapshot);
+            setRootHandle(handle);
+
+            // 同路径换成了更大、更新时间更晚的文件。
+            file.replace({ content: 'upgraded-audio-content', lastModified: 2000 });
+            const resynced = await resyncFolder('Music') as LocalSong[];
+
+            expect(resynced.map(song => song.id)).toEqual([original.id]);
+            const saved = vi.mocked(saveLocalSongs).mock.calls
+                .flatMap(call => call[0] as LocalSong[])
+                .filter(row => row.id === original.id)
+                .at(-1);
+            expect(saved?.fileSize).toBeGreaterThan(original.fileSize);
+            expect(saved?.availability).toBeUndefined();
+            expect(saved?.missingDetectedAt).toBeUndefined();
+            expect(saved?.hiddenByUser).toBeUndefined();
+        });
+
+        it('keeps a listener-hidden row hidden when its changed file is rebuilt', async () => {
+            const file = new FakeFileHandle('Track 01.mp3');
+            const handle = new FakeDirectoryHandle('Music', [
+                new FakeDirectoryHandle('Disc 1', [file], 'hidden-upgrade:disc-1'),
+            ], 'hidden-upgrade');
+            const { songs, snapshot } = await importOnce(handle);
+            const original = songs[0] as LocalSong;
+            vi.mocked(getLocalSongs).mockResolvedValue([{
+                ...original,
+                availability: 'missing',
+                missingDetectedAt: 500,
+                hiddenByUser: true,
+            }]);
+            vi.mocked(getLocalLibrarySnapshot).mockResolvedValue(snapshot);
+            setRootHandle(handle);
+
+            file.replace({ content: 'upgraded-audio-content', lastModified: 2000 });
+            await resyncFolder('Music');
+
+            const saved = vi.mocked(saveLocalSongs).mock.calls
+                .flatMap(call => call[0] as LocalSong[])
+                .filter(row => row.id === original.id)
+                .at(-1);
+            expect(saved).toEqual(expect.objectContaining({
+                availability: 'missing',
+                hiddenByUser: true,
+            }));
+        });
+
+        it('restores a missing row whose file was already back before this rescan', async () => {
+            const handle = new FakeDirectoryHandle('Music', [
+                new FakeDirectoryHandle('Disc 1', [new FakeFileHandle('Track 01.mp3')], 'already-back:disc-1'),
+            ], 'already-back');
+            const { songs, snapshot } = await importOnce(handle);
+            const original = songs[0] as LocalSong;
+            vi.mocked(getLocalSongs).mockResolvedValue([{
+                ...original,
+                availability: 'missing',
+                missingDetectedAt: 500,
+            }]);
+            vi.mocked(getLocalLibrarySnapshot).mockResolvedValue(snapshot);
+            setRootHandle(handle);
+
+            const resynced = await resyncFolder('Music') as LocalSong[];
+
+            expect(resynced.map(song => song.id)).toEqual([original.id]);
+            const saved = vi.mocked(saveLocalSongs).mock.calls
+                .flatMap(call => call[0] as LocalSong[])
+                .filter(row => row.id === original.id)
+                .at(-1);
+            expect(saved?.availability).toBeUndefined();
+            expect(saved?.missingDetectedAt).toBeUndefined();
+        });
     });
 
     // The second pass of a scan builds changed rows without parsing tags, because the background

@@ -9,8 +9,11 @@ import {
     deleteSongDocket,
     listSongDockets,
     matchSongToDocket,
+    matchSongToMissingRow,
     previewSongMatch,
+    previewSongToMissingRow,
     scoreSongDocket,
+    scoreSongToMissingSong,
 } from '@/services/library/songDockets';
 
 // test/unit/services/library/songDockets.test.ts
@@ -376,6 +379,48 @@ describe('scoreSongDocket', () => {
         expect(scored).toBeCloseTo(0.3, 5);
     });
 
+    it('recognises a CJK rename when a featured artist moved into artistNames', () => {
+        const oldRow = song({
+            id: 'local_missing',
+            title: '孤儿 (feat. 苦荣)',
+            duration: 222_933,
+            availability: 'missing',
+            importedMetadata: {
+                title: '孤儿 (feat. 苦荣)',
+                titleSource: 'embedded',
+                artistNames: ['陈奕迅'],
+                albumName: '1+1 合唱精选',
+            },
+            localLyricsContent: '[00:01.00]旧歌词',
+        });
+        const renamed = song({
+            title: '孤儿仔',
+            duration: 222_933,
+            importedMetadata: {
+                title: '孤儿仔',
+                titleSource: 'embedded',
+                artistNames: ['陈奕迅', '苦荣'],
+                albumName: '',
+            },
+            localLyricsContent: '',
+        });
+        const sameArtistSameLength = song({
+            title: '看穿',
+            duration: 222_933,
+            importedMetadata: {
+                title: '看穿',
+                titleSource: 'embedded',
+                artistNames: ['陈奕迅'],
+                albumName: '',
+            },
+        });
+
+        // Title + album + featured-artist placement all changed with the quality upgrade; the new
+        // row still has to outrank unrelated same-artist songs that merely share the duration.
+        expect(scoreSongToMissingSong(renamed, oldRow)).toBeGreaterThan(0.8);
+        expect(scoreSongToMissingSong(sameArtistSameLength, oldRow)).toBe(0);
+    });
+
     it('adds a small bonus when the lyrics read the same', () => {
         const docketWithLyrics = docket({ lyricsSample: 'lineonelinetwo' });
         // 250 s is outside the length tolerance, so only the lyrics separate the two scores.
@@ -387,5 +432,103 @@ describe('scoreSongDocket', () => {
 
         expect(withoutLyrics).toBeGreaterThan(0);
         expect(withLyrics).toBeCloseTo(withoutLyrics + 0.1, 5);
+    });
+});
+
+describe('previewSongToMissingRow / matchSongToMissingRow', () => {
+    const missing = (overrides: Partial<LocalSong> = {}): LocalSong => song({
+        id: 'local_missing',
+        title: 'Song',
+        filePath: 'Library/Old/Song.flac',
+        fileSize: 12_345,
+        availability: 'missing',
+        missingDetectedAt: NOW,
+        addedAt: 1_700_000_000_000,
+        playCount: 7,
+        completedCount: 5,
+        skipCount: 2,
+        totalHeardMs: 1_600_000,
+        firstPlayedAt: 1_000,
+        lastPlayedAt: 2_000,
+        ...overrides,
+    });
+
+    it('scores a missing row from its readable metadata', () => {
+        expect(scoreSongToMissingSong(song(), missing())).toBeCloseTo(1, 5);
+        expect(scoreSongToMissingSong(song({
+            importedMetadata: {
+                title: 'Song',
+                titleSource: 'embedded',
+                artistNames: ['Someone else'],
+                albumName: 'Album',
+            },
+        }), missing())).toBe(0);
+    });
+
+    it('previews a match into a missing row without changing any row', async () => {
+        await appDatabase.local_music.put(song({ playCount: 3 }));
+        await appDatabase.local_music.put(missing());
+
+        const preview = await previewSongToMissingRow('local_new', 'local_missing');
+
+        expect(preview).toEqual({
+            playCount: 7,
+            completedCount: 5,
+            skipCount: 2,
+            totalHeardMs: 1_600_000,
+            lastPlayedAt: 2_000,
+            addedAt: 1_700_000_000_000,
+            historyEvents: 0,
+            playlistEntries: 0,
+        });
+        expect(await appDatabase.local_music.get('local_new')).toBeTruthy();
+        expect((await appDatabase.local_music.get('local_missing'))?.availability).toBe('missing');
+    });
+
+    it('refuses to preview a missing row that is actually present', async () => {
+        await appDatabase.local_music.put(song());
+        await appDatabase.local_music.put(missing({ availability: undefined }));
+
+        expect(await previewSongToMissingRow('local_new', 'local_missing')).toBeNull();
+    });
+
+    it('claims a fresh file against a missing row, keeping the new file and merging history', async () => {
+        await appDatabase.local_music.put(song({ playCount: 3, fileSize: 41_102_271 }));
+        await appDatabase.local_music.put(missing());
+        await appDatabase.play_events.put(event('e1', 'local_new', 10));
+        await appDatabase.local_playlists.put(playlist('p1', ['local_new', 'local_missing']));
+
+        const result = await matchSongToMissingRow('local_new', 'local_missing', NOW);
+
+        expect(result).toEqual({ ok: true, mergedId: 'local_missing' });
+        const merged = await appDatabase.local_music.get('local_missing');
+        expect(merged).toMatchObject({
+            id: 'local_missing',
+            title: 'Song',
+            filePath: 'Library/Album/Song.flac',
+            fileSize: 41_102_271,
+            playCount: 7,
+            addedAt: 1_700_000_000_000,
+        });
+        expect(merged?.availability).toBeUndefined();
+        expect(await appDatabase.local_music.get('local_new')).toBeUndefined();
+        expect(await appDatabase.local_music_tombstones.count()).toBe(0);
+        expect((await appDatabase.play_events.get('e1'))?.songId).toBe('local_missing');
+        expect((await appDatabase.local_playlists.get('p1'))?.songIds).toEqual(['local_missing']);
+    });
+
+    it('refuses when the target is present, absent, or the source is missing', async () => {
+        await appDatabase.local_music.put(song());
+        await appDatabase.local_music.put(missing({ availability: undefined }));
+        expect(await matchSongToMissingRow('local_new', 'local_missing', NOW))
+            .toEqual({ ok: false, reason: 'id-conflict' });
+        expect(await matchSongToMissingRow('local_new', 'local_gone', NOW))
+            .toEqual({ ok: false, reason: 'missing-docket' });
+
+        await appDatabase.local_music.clear();
+        await appDatabase.local_music.put(song({ availability: 'missing' }));
+        await appDatabase.local_music.put(missing());
+        expect(await matchSongToMissingRow('local_new', 'local_missing', NOW))
+            .toEqual({ ok: false, reason: 'missing-song' });
     });
 });

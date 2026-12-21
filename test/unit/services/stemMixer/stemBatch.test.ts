@@ -117,9 +117,36 @@ describe('batch instrumental generation', () => {
         expect(state.completed).toBe(2);
         expect(state.rows.map(row => row.outcome)).toEqual(['done', 'skipped', 'done']);
         expect(state.rows[1].reason).toBe('missingSong');
+        expect(state.rows[1].title).toBe('');
+        expect(mocks.getLocalSongs).toHaveBeenCalledWith({ includeMissing: true });
         expect(state.rows[0].outputPath).toBe('D:/artifacts/instrumental.wav');
         expect(listener).toHaveBeenCalled();
         unsubscribe();
+    });
+
+    it('shows readable metadata for a missing playlist song instead of its database id', async () => {
+        mocks.getLocalSongs.mockResolvedValue([
+            { id: 's1', title: 'Song s1', fileName: 's1.mp3' },
+            {
+                id: 'missing',
+                title: '红尘客栈',
+                fileName: '红尘客栈.flac',
+                availability: 'missing',
+                importedMetadata: { title: '红尘客栈', titleSource: 'embedded', artistNames: ['周杰伦'] },
+            },
+            { id: 's2', title: 'Song s2', fileName: 's2.mp3' },
+        ]);
+
+        await startStemBatch('p1');
+
+        const state = getStemBatchState();
+        expect(state.rows[1]).toMatchObject({
+            songId: 'missing',
+            title: '红尘客栈',
+            outcome: 'skipped',
+            reason: 'missingSong',
+        });
+        expect(state.rows[0].title).toBe('Song s1');
     });
 
     it('cancels the rest of the playlist and leaves a running flag off', async () => {

@@ -186,7 +186,12 @@ const BatchInstrumentalSection: React.FC = () => {
                                 <div className="flex items-start gap-2">
                                     <span className="mt-0.5"><RowIcon row={row} /></span>
                                     <div className="flex min-w-0 flex-1 flex-col">
-                                        <span className="truncate text-[12px] leading-[18px] text-[color:var(--st-t1)]" title={row.title}>{row.title}</span>
+                                        <span
+                                            className="truncate text-[12px] leading-[18px] text-[color:var(--st-t1)]"
+                                            title={row.title || t('audioWorkspace.batchUnknownSong')}
+                                        >
+                                            {row.title || t('audioWorkspace.batchUnknownSong')}
+                                        </span>
                                         <span className="text-[11px] leading-4 text-[color:var(--st-t3)]">
                                             {row.outcome === 'running'
                                                 ? t('audioWorkspace.batchRunning', { percent: row.progress })

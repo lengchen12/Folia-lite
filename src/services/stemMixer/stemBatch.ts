@@ -1,4 +1,4 @@
-import type { LocalPlaylist, SongResult } from '../../types';
+import type { LocalPlaylist, LocalSong, SongResult } from '../../types';
 import { getLocalSong, getLocalSongs } from '../db';
 import { getLocalPlaylists } from '../localPlaylistService';
 import { buildUnifiedLocalSong } from '../playbackAdapters';
@@ -123,7 +123,9 @@ const loadBatchRows = async (playlistId: string): Promise<BatchRowsResult> => {
 
     let localSongs: Awaited<ReturnType<typeof getLocalSongs>>;
     try {
-        localSongs = await getLocalSongs();
+        // Include missing rows so a playlist entry whose file is gone keeps its readable metadata
+        // instead of falling back to the database id in the list.
+        localSongs = await getLocalSongs({ includeMissing: true });
     } catch (error) {
         console.warn('[StemBatch] could not read the library', error);
         return { ok: false, error: 'loadSongs' };
@@ -131,12 +133,17 @@ const loadBatchRows = async (playlistId: string): Promise<BatchRowsResult> => {
     const byId = new Map(localSongs.map(song => [song.id, song]));
     const rows: StemBatchRow[] = playlist.songIds.map(songId => {
         const local = byId.get(songId);
-        if (!local) {
-            return { songId, title: songId, outcome: 'skipped', progress: 100, reason: 'missingSong' };
+        if (!local || local.availability === 'missing') {
+            return { songId, title: local ? readableSongTitle(local) : '', outcome: 'skipped', progress: 100, reason: 'missingSong' };
         }
-        return { songId, title: local.title || local.fileName || songId, outcome: 'pending', progress: 0 };
+        return { songId, title: readableSongTitle(local), outcome: 'pending', progress: 0 };
     });
     return { ok: true, playlist, rows, pendingCount: rows.filter(row => row.outcome === 'pending').length };
+};
+
+const readableSongTitle = (song: LocalSong): string => {
+    const fromFile = song.fileName.replace(/\.[^.\\/]+$/, '').trim();
+    return (song.title || song.importedMetadata.title || fromFile).trim();
 };
 
 const finishRemainingPending = (patch: Partial<StemBatchRow>, extra: () => Partial<StemBatchState>) => {
@@ -149,7 +156,9 @@ const finishRemainingPending = (patch: Partial<StemBatchRow>, extra: () => Parti
 const runBatchSong = async (row: StemBatchRow): Promise<Partial<StemBatchRow>> => {
     try {
         const localSong = await getLocalSong(row.songId);
-        if (!localSong) return { outcome: 'skipped', reason: 'missingSong', progress: 100 };
+        if (!localSong || localSong.availability === 'missing') {
+            return { outcome: 'skipped', reason: 'missingSong', progress: 100 };
+        }
         const song = buildUnifiedLocalSong({
             localSong,
             matchedSong: null,

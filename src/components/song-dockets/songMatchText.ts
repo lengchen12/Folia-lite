@@ -4,7 +4,7 @@
 //
 // 候选只看元数据相似度（scoreSongDocket）。它不是证据：百分比再高也要人点确认才写库。
 import type { LocalSong } from '../../types';
-import { scoreSongDocket, type SongDocket } from '../../services/library/songDockets';
+import { scoreSongDocket, scoreSongToMissingSong, type SongDocket } from '../../services/library/songDockets';
 
 export type Translate = (key: string, options?: Record<string, unknown>) => string;
 
@@ -24,6 +24,54 @@ export const docketParts = (docket: SongDocket): DocketParts => {
     const [title = '', artists = '', album = ''] = docket.identityKey.split('|');
     return { title, artists, album };
 };
+
+const fileStem = (fileName: string): string => fileName.replace(/\.[^.\\/]+$/, '').trim();
+
+/** Readable metadata of a library row (present or missing), never its database id. */
+export const songParts = (song: LocalSong): DocketParts => ({
+    title: (song.title || song.importedMetadata.title || fileStem(song.fileName)).trim(),
+    artists: song.importedMetadata.artistNames.map(name => name.trim()).filter(Boolean).join(' / '),
+    album: (song.importedMetadata.albumName ?? '').trim(),
+});
+
+export interface OldEntryView {
+    kind: 'docket' | 'missing';
+    id: string;
+    title: string;
+    artists: string;
+    album: string;
+    durationMs: number | null;
+    playCount: number;
+    lastPlayedAt?: number;
+    addedAt?: number;
+    /** Deleted date for a docket, or when the file was found missing for a missing row. */
+    lostAt?: number;
+}
+
+export const oldEntryFromDocket = (docket: SongDocket): OldEntryView => {
+    const parts = docketParts(docket);
+    return {
+        kind: 'docket',
+        id: docket.id,
+        ...parts,
+        durationMs: docketDurationMs(docket),
+        playCount: playCountOf(docket),
+        ...(docket.lastPlayedAt !== undefined ? { lastPlayedAt: docket.lastPlayedAt } : {}),
+        ...(docket.addedAt !== undefined ? { addedAt: docket.addedAt } : {}),
+        lostAt: docket.deletedAt,
+    };
+};
+
+export const oldEntryFromMissingSong = (song: LocalSong): OldEntryView => ({
+    kind: 'missing',
+    id: song.id,
+    ...songParts(song),
+    durationMs: typeof song.duration === 'number' && Number.isFinite(song.duration) && song.duration > 0 ? song.duration : null,
+    playCount: playCountOf(song),
+    ...(song.lastPlayedAt !== undefined ? { lastPlayedAt: song.lastPlayedAt } : {}),
+    addedAt: song.addedAt,
+    ...(song.missingDetectedAt !== undefined ? { lostAt: song.missingDetectedAt } : {}),
+});
 
 /** 搜索用的整串：标题、艺人、专辑都算。 */
 export const haystack = (parts: DocketParts): string =>
@@ -70,13 +118,13 @@ export interface CandidateEntry {
  * 对曲库全部行打分，取 ≥ MATCH_MIN_SCORE 的前 MATCH_LIMIT 条。
  * 手动选中的文件即使落在前几名之外也保留在列表顶端（pinned），否则用户会以为选择丢了。
  */
-export const rankDocketCandidates = (
+const rankCandidatesBy = (
     songs: readonly LocalSong[],
-    docket: SongDocket,
+    scoreOf: (song: LocalSong) => number,
     pinnedSongId: string | null = null,
 ): CandidateEntry[] => {
     const ranked: CandidateEntry[] = songs
-        .map(song => ({ song, score: scoreSongDocket(song, docket), pinned: false }))
+        .map(song => ({ song, score: scoreOf(song), pinned: false }))
         .filter(entry => entry.score >= MATCH_MIN_SCORE)
         .sort((a, b) => b.score - a.score)
         .slice(0, MATCH_LIMIT);
@@ -84,6 +132,18 @@ export const rankDocketCandidates = (
     const pinned = songs.find(song => song.id === pinnedSongId);
     return pinned ? [{ song: pinned, score: 0, pinned: true }, ...ranked] : ranked;
 };
+
+export const rankDocketCandidates = (
+    songs: readonly LocalSong[],
+    docket: SongDocket,
+    pinnedSongId: string | null = null,
+): CandidateEntry[] => rankCandidatesBy(songs, song => scoreSongDocket(song, docket), pinnedSongId);
+
+export const rankMissingCandidates = (
+    songs: readonly LocalSong[],
+    missing: LocalSong,
+    pinnedSongId: string | null = null,
+): CandidateEntry[] => rankCandidatesBy(songs, song => scoreSongToMissingSong(song, missing), pinnedSongId);
 
 // 文件对话框回来的是 Windows 路径；曲库里存的可能是同一个文件、大小写或斜杠不同。
 // 逐段按大小写不敏感比较，并允许尾部斜杠的差别。

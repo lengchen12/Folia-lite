@@ -1,10 +1,11 @@
 // src/components/song-dockets/SongMatchDialog.tsx
-// 「匹配旧歌曲」面板：左边只放数据库里的旧条目（SongDocket），右边放选中条目的详情、
-// 可能对应的曲库文件，以及认领预演。曲库本身不占一列——用户是从旧条目出发找文件，
-// 不是把两个列表并排比对。
+// 「匹配旧歌曲」面板：左边只放数据库里的旧条目——已删除的档案（SongDocket）与文件缺失
+// 但仍在库里的行，右边放选中条目的详情、可能对应的曲库文件，以及认领预演。曲库本身不占
+// 一列——用户是从旧条目出发找文件，不是把两个列表并排比对。
 //
 // 认领是唯一的写库动作，要过三步：选中候选 → 预演（previewSongMatch）→ 点确认
-// （matchSongToDocket）。删除档案走 ConfirmDialog；删除失败只报错并重读，不在本地假装删掉。
+// （matchSongToDocket）。缺失行走对应的 previewSongToMissingRow / matchSongToMissingRow。
+// 删除档案走 ConfirmDialog；删除失败只报错并重读，不在本地假装删掉。缺失行没有删除按钮。
 import React from 'react';
 import type { CSSProperties } from 'react';
 import { useTranslation } from 'react-i18next';
@@ -14,7 +15,9 @@ import {
     deleteSongDocket,
     listSongDockets,
     matchSongToDocket,
+    matchSongToMissingRow,
     previewSongMatch,
+    previewSongToMissingRow,
     type SongDocket,
     type SongMatchPreview,
     type SongMatchResult,
@@ -24,15 +27,19 @@ import { settingsTokens } from '../modal/settings/kit/kitTheme';
 import { FloatingPanelFrame, FloatingPanelHeader } from '../floating-base/FloatingPanelFrame';
 import { useGlassDaylight } from '../glass/useGlassDaylight';
 import ConfirmDialog from '../shared/ConfirmDialog';
-import { CandidateRow, Column, ColumnSearch, DocketDetail, DocketRow, type TFn } from './SongMatchRows';
+import { CandidateRow, Column, ColumnSearch, OldEntryDetail, OldEntryRow, type TFn } from './SongMatchRows';
 import {
-    docketParts,
     haystack,
+    oldEntryFromDocket,
+    oldEntryFromMissingSong,
     pathsMatchSong,
     previewLine,
     rankDocketCandidates,
+    rankMissingCandidates,
+    songParts,
     statusText,
     type MatchStatus,
+    type OldEntryView,
 } from './songMatchText';
 
 type SongMatchDialogProps = {
@@ -45,18 +52,20 @@ interface PreviewState {
     data: SongMatchPreview | null;
     /** 这份预演对应哪一对选择：换选之后旧结果不能拿来点亮确认按钮。 */
     songId: string | null;
-    docketId: string | null;
+    entryId: string | null;
 }
 
-const IDLE_PREVIEW: PreviewState = { status: 'idle', data: null, songId: null, docketId: null };
+const IDLE_PREVIEW: PreviewState = { status: 'idle', data: null, songId: null, entryId: null };
 
 /** 服务层不该抛；真抛了也当成可报的失败，不让面板停在一个永远转的按钮上。 */
-const matchSongToDocketForSong = async (
+const matchSongForEntry = async (
     songId: string,
-    docketId: string,
+    entry: OldEntryView,
 ): Promise<SongMatchResult | { ok: false; reason: 'error' }> => {
     try {
-        return await matchSongToDocket(songId, docketId);
+        return entry.kind === 'docket'
+            ? await matchSongToDocket(songId, entry.id)
+            : await matchSongToMissingRow(songId, entry.id);
     } catch {
         return { ok: false, reason: 'error' };
     }
@@ -88,10 +97,12 @@ const SongMatchDialog: React.FC<SongMatchDialogProps> = ({ isOpen, onClose }) =>
 
     const [songs, setSongs] = React.useState<LocalSong[] | null>(null);
     const [dockets, setDockets] = React.useState<SongDocket[] | null>(null);
+    const [missingSongs, setMissingSongs] = React.useState<LocalSong[] | null>(null);
     const [loading, setLoading] = React.useState(false);
     const [loadFailed, setLoadFailed] = React.useState(false);
     const [docketQuery, setDocketQuery] = React.useState('');
-    const [docketId, setDocketId] = React.useState<string | null>(null);
+    const [candidateQuery, setCandidateQuery] = React.useState('');
+    const [entryId, setEntryId] = React.useState<string | null>(null);
     const [songId, setSongId] = React.useState<string | null>(null);
     const [preview, setPreview] = React.useState<PreviewState>(IDLE_PREVIEW);
     const [busy, setBusy] = React.useState(false);
@@ -105,12 +116,19 @@ const SongMatchDialog: React.FC<SongMatchDialogProps> = ({ isOpen, onClose }) =>
         setLoading(true);
         setLoadFailed(false);
         try {
-            const [library, archive] = await Promise.all([getLocalSongs(), listSongDockets()]);
-            const nextSongs = [...library].sort((a, b) => b.addedAt - a.addedAt);
+            const [library, archive] = await Promise.all([
+                getLocalSongs({ includeMissing: true }),
+                listSongDockets(),
+            ]);
+            const nextSongs = library.filter(song => song.availability !== 'missing')
+                .sort((a, b) => b.addedAt - a.addedAt);
+            const nextMissing = library.filter(song => song.availability === 'missing')
+                .sort((a, b) => (b.missingDetectedAt ?? b.addedAt) - (a.missingDetectedAt ?? a.addedAt));
             const nextDockets = [...archive].sort((a, b) => b.deletedAt - a.deletedAt);
             setSongs(nextSongs);
             setDockets(nextDockets);
-            return { songs: nextSongs, dockets: nextDockets };
+            setMissingSongs(nextMissing);
+            return { songs: nextSongs, dockets: nextDockets, missingSongs: nextMissing };
         } catch {
             setLoadFailed(true);
             return null;
@@ -122,9 +140,10 @@ const SongMatchDialog: React.FC<SongMatchDialogProps> = ({ isOpen, onClose }) =>
     // 每次打开都重新读：别的地方可能已经认领/删过档案。
     React.useEffect(() => {
         if (!isOpen) return;
-        setDocketId(null);
+        setEntryId(null);
         setSongId(null);
         setDocketQuery('');
+        setCandidateQuery('');
         setStatus(null);
         setPendingDelete(null);
         setPreview(IDLE_PREVIEW);
@@ -132,21 +151,34 @@ const SongMatchDialog: React.FC<SongMatchDialogProps> = ({ isOpen, onClose }) =>
         void load();
     }, [isOpen, load]);
 
+    const oldEntries = React.useMemo(() => {
+        if (dockets === null || missingSongs === null) return null;
+        return [
+            ...dockets.map(oldEntryFromDocket),
+            ...missingSongs.map(oldEntryFromMissingSong),
+        ].sort((a, b) => (b.lostAt ?? b.addedAt ?? 0) - (a.lostAt ?? a.addedAt ?? 0));
+    }, [dockets, missingSongs]);
+
+    const activeEntry = oldEntries?.find(entry => entry.id === entryId) ?? null;
+
     // 选中一对就预演，换选立刻作废上一份：旧结果不能点亮确认按钮。
     React.useEffect(() => {
-        if (!isOpen || songId === null || docketId === null) {
+        if (!isOpen || songId === null || activeEntry === null) {
             setPreview(IDLE_PREVIEW);
             return;
         }
         let cancelled = false;
-        setPreview({ status: 'loading', data: null, songId, docketId });
-        previewSongMatch(songId, docketId)
+        setPreview({ status: 'loading', data: null, songId, entryId: activeEntry.id });
+        const request = activeEntry.kind === 'docket'
+            ? previewSongMatch(songId, activeEntry.id)
+            : previewSongToMissingRow(songId, activeEntry.id);
+        request
             .then(result => {
                 if (cancelled) return;
                 setPreview(
                     result
-                        ? { status: 'ready', data: result, songId, docketId }
-                        : { status: 'missing', data: null, songId, docketId },
+                        ? { status: 'ready', data: result, songId, entryId: activeEntry.id }
+                        : { status: 'missing', data: null, songId, entryId: activeEntry.id },
                 );
             })
             .catch(() => {
@@ -157,58 +189,82 @@ const SongMatchDialog: React.FC<SongMatchDialogProps> = ({ isOpen, onClose }) =>
         return () => {
             cancelled = true;
         };
-    }, [isOpen, songId, docketId]);
+    }, [isOpen, songId, activeEntry]);
 
-    const activeDocket = dockets?.find(docket => docket.id === docketId) ?? null;
     const candidateSong = songs?.find(song => song.id === songId) ?? null;
 
-    const filteredDockets = React.useMemo(() => {
-        if (dockets === null) return [];
+    const filteredEntries = React.useMemo(() => {
+        if (oldEntries === null) return [];
         const needle = docketQuery.trim().toLocaleLowerCase();
-        if (needle === '') return dockets;
-        return dockets.filter(docket => haystack(docketParts(docket)).includes(needle));
-    }, [dockets, docketQuery]);
+        if (needle === '') return oldEntries;
+        return oldEntries.filter(entry => haystack({
+            title: entry.title,
+            artists: entry.artists,
+            album: entry.album,
+        }).includes(needle));
+    }, [oldEntries, docketQuery]);
 
     const candidates = React.useMemo(() => {
-        if (activeDocket === null || songs === null) return [];
-        return rankDocketCandidates(songs, activeDocket, songId);
-    }, [activeDocket, songs, songId]);
+        if (activeEntry === null || songs === null) return [];
+        if (activeEntry.kind === 'docket') {
+            const docket = dockets?.find(entry => entry.id === activeEntry.id);
+            return docket ? rankDocketCandidates(songs, docket, songId) : [];
+        }
+        const missing = missingSongs?.find(song => song.id === activeEntry.id);
+        return missing ? rankMissingCandidates(songs, missing, songId) : [];
+    }, [activeEntry, dockets, missingSongs, songs, songId]);
+
+    // Top candidates can miss a row when the rename was deep (title + album + featured artist).
+    // Searching is the deterministic fallback: it covers the whole present library, not the top 6.
+    const candidateSearch = React.useMemo(() => {
+        const needle = candidateQuery.trim().toLocaleLowerCase();
+        if (needle === '' || songs === null) return [];
+        return songs
+            .filter(song => `${haystack(songParts(song))} ${song.fileName.toLocaleLowerCase()}`.includes(needle))
+            .slice(0, 60)
+            .map(song => ({ song, score: null as number | null, pinned: false }));
+    }, [candidateQuery, songs]);
+    const searchingCandidates = candidateQuery.trim() !== '';
+    const displayedCandidates: { song: LocalSong; score: number | null; pinned: boolean }[] = searchingCandidates
+        ? candidateSearch
+        : candidates;
 
     const previewReady =
-        preview.status === 'ready' && preview.songId === songId && preview.docketId === docketId && preview.data !== null;
+        preview.status === 'ready' && preview.songId === songId && preview.entryId === entryId && preview.data !== null;
     const previewText =
-        preview.data && candidateSong && activeDocket
-            ? previewLine(preview.data, candidateSong, activeDocket, locale, translate)
+        preview.data && candidateSong && activeEntry
+            ? previewLine(preview.data, candidateSong, activeEntry, locale, translate)
             : null;
     const statusLine =
         statusText(status, translate) ?? (canPickFile ? null : t('settings.matchSongs.pickFileUnavailable'));
 
-    const selectDocket = (docket: SongDocket) => {
-        setDocketId(docket.id);
+    const selectEntry = (entry: OldEntryView) => {
+        setEntryId(entry.id);
         setSongId(null);
+        setCandidateQuery('');
         setStatus(null);
     };
 
     const selectCandidate = (id: string) => {
         setSongId(id);
+        setCandidateQuery('');
         setStatus(null);
     };
 
     const confirm = async () => {
-        if (docketId === null || songId === null || !previewReady || claimingRef.current) return;
-        const claimedDocket = dockets?.find(docket => docket.id === docketId) ?? null;
-        const claimedTitle = claimedDocket ? docketParts(claimedDocket).title : '';
+        if (activeEntry === null || songId === null || !previewReady || claimingRef.current) return;
+        const claimedTitle = activeEntry.title;
         claimingRef.current = true;
         setBusy(true);
         setStatus(null);
         try {
-            const result = await matchSongToDocketForSong(songId, docketId);
+            const result = await matchSongForEntry(songId, activeEntry);
             if (!result.ok) {
                 setStatus({ kind: 'failed', reason: result.reason });
                 return;
             }
             setStatus({ kind: 'done', title: claimedTitle });
-            setDocketId(null);
+            setEntryId(null);
             setSongId(null);
             setPreview(IDLE_PREVIEW);
         } finally {
@@ -228,8 +284,8 @@ const SongMatchDialog: React.FC<SongMatchDialogProps> = ({ isOpen, onClose }) =>
                 setStatus({ kind: 'delete-failed' });
                 return;
             }
-            if (docketId === target.id) {
-                setDocketId(null);
+            if (entryId === target.id) {
+                setEntryId(null);
                 setSongId(null);
                 setPreview(IDLE_PREVIEW);
             }
@@ -265,6 +321,7 @@ const SongMatchDialog: React.FC<SongMatchDialogProps> = ({ isOpen, onClose }) =>
                 return;
             }
             setSongId(matched.id);
+            setCandidateQuery('');
             setStatus({ kind: 'pick-selected', name: matched.fileName || matched.title });
         } catch {
             setStatus({ kind: 'pick-failed' });
@@ -305,7 +362,7 @@ const SongMatchDialog: React.FC<SongMatchDialogProps> = ({ isOpen, onClose }) =>
                 <div className="flex min-h-0 flex-1 gap-2">
                     <Column
                         title={t('settings.matchSongs.docketsColumn')}
-                        count={dockets?.length ?? 0}
+                        count={oldEntries?.length ?? 0}
                         note={loadFailed ? t('settings.matchSongs.loadFailed') : undefined}
                         className="w-[360px] shrink-0"
                         testId="dockets"
@@ -318,37 +375,40 @@ const SongMatchDialog: React.FC<SongMatchDialogProps> = ({ isOpen, onClose }) =>
                             onChange={setDocketQuery}
                         />
                         <div className="min-h-0 flex-1 overflow-y-auto px-1 pb-2" data-song-match-dockets="">
-                            {dockets === null && loading ? (
+                            {oldEntries === null && loading ? (
                                 <p className="px-2 py-3 text-center text-[11px] text-[color:var(--st-t3)]">
                                     {t('settings.matchSongs.loading')}
                                 </p>
                             ) : null}
-                            {dockets !== null && dockets.length === 0 ? (
+                            {oldEntries !== null && oldEntries.length === 0 ? (
                                 <p className="px-2 py-3 text-center text-[11px] leading-[17px] text-[color:var(--st-t3)]">
                                     {t('settings.matchSongs.emptyDockets')}
                                 </p>
                             ) : null}
-                            {dockets !== null && dockets.length > 0 && filteredDockets.length === 0 ? (
+                            {oldEntries !== null && oldEntries.length > 0 && filteredEntries.length === 0 ? (
                                 <p className="px-2 py-3 text-center text-[11px] text-[color:var(--st-t3)]">
                                     {t('settings.matchSongs.emptySearch')}
                                 </p>
                             ) : null}
-                            {filteredDockets.map(docket => (
-                                <DocketRow
-                                    key={docket.id}
-                                    docket={docket}
-                                    selected={docket.id === docketId}
+                            {filteredEntries.map(entry => (
+                                <OldEntryRow
+                                    key={entry.id}
+                                    entry={entry}
+                                    selected={entry.id === entryId}
                                     locale={locale}
                                     t={translate}
-                                    onSelect={selectDocket}
-                                    onDelete={setPendingDelete}
+                                    onSelect={selectEntry}
+                                    onDelete={entry.kind === 'docket' ? selected => {
+                                        const docket = dockets?.find(item => item.id === selected.id);
+                                        if (docket) setPendingDelete(docket);
+                                    } : undefined}
                                 />
                             ))}
                         </div>
                     </Column>
 
                     <div className="flex min-h-0 min-w-0 flex-1 flex-col gap-2">
-                        {activeDocket === null ? (
+                        {activeEntry === null ? (
                             <div
                                 className="flex min-h-0 flex-1 items-center justify-center rounded-lg border border-dashed border-[color:var(--st-line)] px-8 text-center text-[11.5px] leading-[18px] text-[color:var(--st-t3)]"
                                 data-song-match-empty=""
@@ -357,7 +417,7 @@ const SongMatchDialog: React.FC<SongMatchDialogProps> = ({ isOpen, onClose }) =>
                             </div>
                         ) : (
                             <>
-                                <DocketDetail docket={activeDocket} locale={locale} t={translate} />
+                                <OldEntryDetail entry={activeEntry} locale={locale} t={translate} />
 
                                 <section
                                     className="flex min-h-0 flex-1 flex-col overflow-hidden rounded-lg border border-[color:var(--st-line)]"
@@ -368,13 +428,22 @@ const SongMatchDialog: React.FC<SongMatchDialogProps> = ({ isOpen, onClose }) =>
                                             {t('settings.matchSongs.candidatesTitle')}
                                         </span>
                                     </div>
+                                    <ColumnSearch
+                                        value={candidateQuery}
+                                        placeholder={t('settings.matchSongs.searchCandidates')}
+                                        scope="candidates"
+                                        className={FIELD_CLASS}
+                                        onChange={setCandidateQuery}
+                                    />
                                     <div className="min-h-0 flex-1 overflow-y-auto px-2 pb-2">
-                                        {candidates.length === 0 ? (
+                                        {displayedCandidates.length === 0 ? (
                                             <p className="px-1 py-3 text-[11px] leading-[17px] text-[color:var(--st-t3)]">
-                                                {t('settings.matchSongs.candidatesNone')}
+                                                {searchingCandidates
+                                                    ? t('settings.matchSongs.searchCandidatesEmpty', { query: candidateQuery.trim() })
+                                                    : t('settings.matchSongs.candidatesNone')}
                                             </p>
                                         ) : (
-                                            candidates.map(entry => (
+                                            displayedCandidates.map(entry => (
                                                 <CandidateRow
                                                     key={entry.song.id}
                                                     song={entry.song}
@@ -418,7 +487,7 @@ const SongMatchDialog: React.FC<SongMatchDialogProps> = ({ isOpen, onClose }) =>
                                 <button
                                     type="button"
                                     onClick={() => void pickFile()}
-                                    disabled={!canPickFile || picking || activeDocket === null || songs === null}
+                                    disabled={!canPickFile || picking || activeEntry === null || songs === null}
                                     className="rounded-md border border-[color:var(--st-line)] px-2.5 py-1 text-[11px] text-[color:var(--st-t2)] transition-colors hover:bg-[var(--st-fill)] disabled:cursor-not-allowed disabled:opacity-40"
                                     data-song-match-pick=""
                                 >
@@ -454,7 +523,7 @@ const SongMatchDialog: React.FC<SongMatchDialogProps> = ({ isOpen, onClose }) =>
                 title={t('settings.matchSongs.deleteDocketTitle')}
                 description={
                     pendingDelete
-                        ? t('settings.matchSongs.deleteDocketNote', { title: docketParts(pendingDelete).title })
+                        ? t('settings.matchSongs.deleteDocketNote', { title: oldEntryFromDocket(pendingDelete).title })
                         : undefined
                 }
                 confirmText={t('settings.matchSongs.deleteDocket')}

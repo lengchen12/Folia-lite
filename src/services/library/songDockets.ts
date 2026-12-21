@@ -162,7 +162,56 @@ const artistTextOf = (names: readonly string[]): string => (
         .join(' ')
 );
 
+/**
+ * Splits artists credited inside a title ("孤儿 (feat. 苦荣)") from the title itself. Old rows often
+ * carried a featured artist only in the title while the upgraded file lists them in `artistNames`;
+ * after normalization the title ends with the token `feat` and the names that follow it.
+ */
+const splitFeaturedTitle = (title: string): { title: string; featured: string } => {
+    const tokens = title.split(' ').filter(Boolean);
+    const marker = tokens.findIndex(token => token === 'feat' || token === 'ft' || token === 'featuring');
+    if (marker <= 0) return { title, featured: '' };
+    return {
+        title: tokens.slice(0, marker).join(' '),
+        featured: tokens.slice(marker + 1).join(' '),
+    };
+};
+
+const withFeaturedArtists = (artists: string, featured: string): string => {
+    if (!featured) return artists;
+    return Array.from(new Set([...artists.split(' '), ...featured.split(' ')].filter(Boolean))).sort().join(' ');
+};
+
 const clamp01 = (value: number): number => Math.min(1, Math.max(0, value));
+
+/**
+ * CJK titles rarely have spaces, so token overlap calls "孤儿" and "孤儿仔" completely different.
+ * Character bigrams keep a near-rename ("孤儿" -> "孤儿仔") visible without matching unrelated titles.
+ */
+const cjkBigramSimilarity = (left: string, right: string): number => {
+    if (!left || !right) return 0;
+    const hasCjk = (text: string): boolean => /[\u3400-\u9fff]/.test(text);
+    if (!hasCjk(left) || !hasCjk(right)) return 0;
+    const pairsOf = (text: string): Set<string> => {
+        const compact = text.replace(/\s+/g, '');
+        if (compact.length < 2) return new Set(compact ? [compact] : []);
+        const pairs = new Set<string>();
+        for (let index = 0; index + 1 < compact.length; index += 1) pairs.add(compact.slice(index, index + 2));
+        return pairs;
+    };
+    const a = pairsOf(left);
+    const b = pairsOf(right);
+    let shared = 0;
+    for (const pair of a) {
+        if (b.has(pair)) shared += 1;
+    }
+    return a.size + b.size === 0 ? 0 : (2 * shared) / (a.size + b.size);
+};
+
+const titleSimilarity = (left: string, right: string): number => {
+    if (left === right) return 1;
+    return Math.max(textSimilarity(left, right), cjkBigramSimilarity(left, right));
+};
 
 /**
  * How much a docket looks like a library row, 0..1, for ranking suggestions in the panel.
@@ -173,13 +222,15 @@ const clamp01 = (value: number): number => Math.min(1, Math.max(0, value));
  * normal, and none of them says "different song". The score never writes anything and never decides
  * a match on its own.
  */
-export const scoreSongDocket = (song: LocalSong, docket: SongDocket): number => {
-    const identity = readDocketIdentity(docket);
-    const title = normalizeIdentityText(song.title);
-    const artists = artistTextOf(song.importedMetadata.artistNames);
+const scoreSongAgainstIdentity = (song: LocalSong, identity: DocketIdentity): number => {
+    const songTitle = splitFeaturedTitle(normalizeIdentityText(song.title));
+    const identityTitle = splitFeaturedTitle(identity.title);
+    const title = songTitle.title;
+    const artists = withFeaturedArtists(artistTextOf(song.importedMetadata.artistNames), songTitle.featured);
+    const identityArtists = withFeaturedArtists(identity.artists, identityTitle.featured);
 
-    const titleScore = textSimilarity(title, identity.title);
-    const artistScore = textSimilarity(artists, identity.artists);
+    const titleScore = titleSimilarity(title, identityTitle.title);
+    const artistScore = textSimilarity(artists, identityArtists);
     const duration = song.duration;
     const durationScore = identity.durationMs !== undefined && duration > 0
         ? clamp01(1 - Math.abs(duration - identity.durationMs) / DURATION_TOLERANCE_MS)
@@ -188,10 +239,15 @@ export const scoreSongDocket = (song: LocalSong, docket: SongDocket): number => 
     // A title is not a song. "如愿" by 刘惜君/张韶涵 and "如愿" by 王菲 are two recordings; the artist
     // field is what tells them apart, so a disagreement there stops the candidate (only when both
     // sides name an artist at all — an untagged file has to stay findable by length).
-    if (artists && identity.artists && artistScore < ARTIST_GATE) return 0;
+    if (artists && identityArtists && artistScore < ARTIST_GATE) return 0;
     // Same artist is not enough either: a folder of 陈奕迅 songs all share that field, and would
-    // otherwise sit at the 0.3 suggestion floor with no title in common.
-    if (titleScore < TITLE_GATE && durationScore < DURATION_GATE) return 0;
+    // otherwise sit at the 0.3 suggestion floor with no title in common. Length-only matching stays
+    // for rows without a usable title on either side (a tagless file).
+    if (title && identityTitle.title) {
+        if (titleScore < TITLE_GATE) return 0;
+    } else if (titleScore < TITLE_GATE && durationScore < DURATION_GATE) {
+        return 0;
+    }
 
     const metadata = clamp01(
         TITLE_WEIGHT * titleScore
@@ -201,6 +257,23 @@ export const scoreSongDocket = (song: LocalSong, docket: SongDocket): number => 
     const lyricsScore = lyricsSimilarity(lyricsSampleOf(song.localLyricsContent), identity.lyricsSample);
     return clamp01(metadata + LYRICS_BONUS * lyricsScore);
 };
+
+export const scoreSongDocket = (song: LocalSong, docket: SongDocket): number => (
+    scoreSongAgainstIdentity(song, readDocketIdentity(docket))
+);
+
+/**
+ * The same ranking, for a missing row that is still in `local_music`: its readable metadata is
+ * better than its (possibly absent) identity key, so read the row itself.
+ */
+export const scoreSongToMissingSong = (song: LocalSong, missing: LocalSong): number => (
+    scoreSongAgainstIdentity(song, {
+        title: normalizeIdentityText(missing.title || missing.importedMetadata.title || missing.fileName.replace(/\.[^.\\/]+$/, '').trim()),
+        artists: artistTextOf(missing.importedMetadata.artistNames),
+        ...(missing.localLyricsContent ? { lyricsSample: lyricsSampleOf(missing.localLyricsContent) } : {}),
+        ...(missing.duration > 0 ? { durationMs: missing.duration } : {}),
+    })
+);
 
 const maxCounter = (left?: number, right?: number): number => Math.max(left ?? 0, right ?? 0);
 
@@ -222,7 +295,11 @@ const maxDefined = (left?: number, right?: number): number | undefined => {
  * Counters take the larger of the two (nothing is lost by merging), `firstPlayedAt` the earlier,
  * `lastPlayedAt` the later, and `addedAt` comes from the docket so the song stops looking new.
  */
-const mergeSongRows = (song: LocalSong, docket: SongDocket): LocalSong => {
+type SongMatchCarry = Pick<SongDocket,
+    'id' | 'addedAt' | 'playCount' | 'completedCount' | 'skipCount' | 'totalHeardMs' | 'firstPlayedAt' | 'lastPlayedAt'
+>;
+
+const mergeSongRows = (song: LocalSong, docket: SongMatchCarry): LocalSong => {
     const merged: LocalSong = {
         ...song,
         id: docket.id,
@@ -337,6 +414,31 @@ const repointLibraryAssignment = async (from: string, to: string): Promise<void>
     await appDatabase.local_library_assignments.delete(from);
 };
 
+const buildSongMatchPreview = async (song: LocalSong, target: SongMatchCarry): Promise<SongMatchPreview> => {
+    const songId = song.id;
+    const targetId = target.id;
+    const mergedIds = [...new Set([songId, targetId])];
+    const [historyEvents, playlists] = await Promise.all([
+        appDatabase.play_events.where('songId').anyOf(mergedIds).count(),
+        appDatabase.local_playlists.toArray(),
+    ]);
+    const playlistEntries = playlists.reduce((total, playlist) => (
+        total + repointSongIds(playlist.songIds, songId, targetId).filter(id => id === targetId).length
+    ), 0);
+
+    const lastPlayedAt = maxDefined(song.lastPlayedAt, target.lastPlayedAt);
+    return {
+        playCount: maxCounter(song.playCount, target.playCount),
+        completedCount: maxCounter(song.completedCount, target.completedCount),
+        skipCount: maxCounter(song.skipCount, target.skipCount),
+        totalHeardMs: maxCounter(song.totalHeardMs, target.totalHeardMs),
+        ...(lastPlayedAt === undefined ? {} : { lastPlayedAt }),
+        addedAt: target.addedAt ?? song.addedAt,
+        historyEvents,
+        playlistEntries,
+    };
+};
+
 /** What the panel shows before the user confirms: the counters after the merge, and what moves. */
 export const previewSongMatch = async (songId: string, docketId: string): Promise<SongMatchPreview | null> => {
     const [song, docket] = await Promise.all([
@@ -344,40 +446,27 @@ export const previewSongMatch = async (songId: string, docketId: string): Promis
         appDatabase.local_music_tombstones.get(docketId),
     ]);
     if (!song || !docket) return null;
-
-    const mergedIds = [...new Set([songId, docketId])];
-    const [historyEvents, playlists] = await Promise.all([
-        appDatabase.play_events.where('songId').anyOf(mergedIds).count(),
-        appDatabase.local_playlists.toArray(),
-    ]);
-    const playlistEntries = playlists.reduce((total, playlist) => (
-        total + repointSongIds(playlist.songIds, songId, docketId).filter(id => id === docketId).length
-    ), 0);
-
-    const lastPlayedAt = maxDefined(song.lastPlayedAt, docket.lastPlayedAt);
-    return {
-        playCount: maxCounter(song.playCount, docket.playCount),
-        completedCount: maxCounter(song.completedCount, docket.completedCount),
-        skipCount: maxCounter(song.skipCount, docket.skipCount),
-        totalHeardMs: maxCounter(song.totalHeardMs, docket.totalHeardMs),
-        ...(lastPlayedAt === undefined ? {} : { lastPlayedAt }),
-        addedAt: docket.addedAt ?? song.addedAt,
-        historyEvents,
-        playlistEntries,
-    };
+    return buildSongMatchPreview(song, docket);
 };
 
-/**
- * Gives the docket's id back to the current row, in one transaction.
- *
- * Refuses when either side is gone, and when the old id is already a library row again: that is a
- * concurrent claim or a scan that re-created it, and overwriting it would attach this row's history
- * to a second file. Nothing is written on a refusal.
- */
-export const matchSongToDocket = async (
+/** The preview for an old row that is still in `local_music` but marked missing. */
+export const previewSongToMissingRow = async (
     songId: string,
-    docketId: string,
-    now: number = Date.now(),
+    missingSongId: string,
+): Promise<SongMatchPreview | null> => {
+    const [song, missing] = await Promise.all([
+        appDatabase.local_music.get(songId),
+        appDatabase.local_music.get(missingSongId),
+    ]);
+    if (!song || song.availability === 'missing' || !missing || missing.availability !== 'missing') return null;
+    return buildSongMatchPreview(song, missing);
+};
+
+const matchSongToTarget = async (
+    songId: string,
+    targetId: string,
+    target: { kind: 'docket' } | { kind: 'missing' },
+    now: number,
 ): Promise<SongMatchResult> => appDatabase.transaction(
     'rw',
     [
@@ -390,35 +479,66 @@ export const matchSongToDocket = async (
         appDatabase.local_library_assignments,
     ],
     async () => {
-        const [song, docket] = await Promise.all([
+        const [song, targetRow] = await Promise.all([
             appDatabase.local_music.get(songId),
-            appDatabase.local_music_tombstones.get(docketId),
+            target.kind === 'docket'
+                ? appDatabase.local_music_tombstones.get(targetId)
+                : appDatabase.local_music.get(targetId),
         ]);
-        if (!song) return { ok: false, reason: 'missing-song' } as const;
-        if (!docket) return { ok: false, reason: 'missing-docket' } as const;
-        if (await appDatabase.local_music.get(docket.id)) {
-            return { ok: false, reason: 'id-conflict' } as const;
+        if (!song || song.availability === 'missing') return { ok: false, reason: 'missing-song' } as const;
+        if (target.kind === 'docket') {
+            if (!targetRow) return { ok: false, reason: 'missing-docket' } as const;
+            if (await appDatabase.local_music.get(targetId)) {
+                return { ok: false, reason: 'id-conflict' } as const;
+            }
+        } else {
+            if (!targetRow || !('availability' in targetRow)) return { ok: false, reason: 'missing-docket' } as const;
+            if (targetRow.availability !== 'missing') return { ok: false, reason: 'id-conflict' } as const;
         }
 
-        const merged = mergeSongRows(song, docket);
-        await repointPlayEvents(songId, docket.id);
-        await repointPlayDaily(songId, docket.id);
-        await repointPlaylists(songId, docket.id);
-        await repointSongAffinity(songId, docket.id);
-        await repointLibraryAssignment(songId, docket.id);
+        const merged = mergeSongRows(song, targetRow);
+        await repointPlayEvents(songId, targetId);
+        await repointPlayDaily(songId, targetId);
+        await repointPlaylists(songId, targetId);
+        await repointSongAffinity(songId, targetId);
+        await repointLibraryAssignment(songId, targetId);
 
         await appDatabase.local_music.delete(songId);
         await appDatabase.local_music.put(merged);
-        await appDatabase.local_music_tombstones.delete(docketId);
+        if (target.kind === 'docket') await appDatabase.local_music_tombstones.delete(targetId);
 
         console.info('[LocalMusic][Match]', {
             at: new Date(now).toISOString(),
             from: songId,
-            to: docket.id,
+            to: targetId,
             title: merged.title,
             playCount: merged.playCount ?? 0,
             addedAt: merged.addedAt,
         });
-        return { ok: true, mergedId: docket.id } as const;
+        return { ok: true, mergedId: targetId } as const;
     },
 );
+
+/**
+ * Gives the docket's id back to the current row, in one transaction.
+ *
+ * Refuses when either side is gone, and when the old id is already a library row again: that is a
+ * concurrent claim or a scan that re-created it, and overwriting it would attach this row's history
+ * to a second file. Nothing is written on a refusal.
+ */
+export const matchSongToDocket = async (
+    songId: string,
+    docketId: string,
+    now: number = Date.now(),
+): Promise<SongMatchResult> => matchSongToTarget(songId, docketId, { kind: 'docket' }, now);
+
+/**
+ * Gives a missing row's id back to a fresh file that could not be matched by the scan: the new row
+ * keeps its file, metadata and id replaced by the missing row's id, counters are merged, and every
+ * reference follows. The missing row is overwritten (not archived) since it is the row being claimed.
+ */
+export const matchSongToMissingRow = async (
+    songId: string,
+    missingSongId: string,
+    now: number = Date.now(),
+): Promise<SongMatchResult> => matchSongToTarget(songId, missingSongId, { kind: 'missing' }, now);

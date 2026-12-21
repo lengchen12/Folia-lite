@@ -15,8 +15,11 @@ import {
     deleteSongDocket,
     listSongDockets,
     matchSongToDocket,
+    matchSongToMissingRow,
     previewSongMatch,
+    previewSongToMissingRow,
     scoreSongDocket,
+    scoreSongToMissingSong,
 } from '../../../../src/services/library/songDockets';
 
 vi.mock('../../../../src/components/floating-base/FloatingPanelFrame', () => ({
@@ -38,8 +41,11 @@ vi.mock('../../../../src/services/library/songDockets', () => ({
     deleteSongDocket: vi.fn(),
     listSongDockets: vi.fn(),
     matchSongToDocket: vi.fn(),
+    matchSongToMissingRow: vi.fn(),
     previewSongMatch: vi.fn(),
+    previewSongToMissingRow: vi.fn(),
     scoreSongDocket: vi.fn(),
+    scoreSongToMissingSong: vi.fn(),
 }));
 
 const SONG = {
@@ -69,6 +75,19 @@ const DOCKET: SongDocket = {
     addedAt: Date.UTC(2025, 5, 1),
     deletedAt: Date.UTC(2026, 11, 1),
 };
+
+const MISSING = {
+    ...SONG,
+    id: 'local_missing',
+    title: '红尘客栈',
+    fileName: '红尘客栈.flac',
+    filePath: 'D:\\Music\\周杰伦\\红尘客栈.flac',
+    duration: 228000,
+    playCount: 4,
+    addedAt: Date.UTC(2025, 4, 1),
+    availability: 'missing',
+    missingDetectedAt: Date.UTC(2026, 11, 2),
+} as unknown as LocalSong;
 
 const PREVIEW: SongMatchPreview = {
     playCount: 7,
@@ -137,8 +156,11 @@ beforeEach(() => {
     vi.mocked(getLocalSongs).mockResolvedValue([SONG]);
     vi.mocked(listSongDockets).mockResolvedValue([DOCKET]);
     vi.mocked(scoreSongDocket).mockReturnValue(0.82);
+    vi.mocked(scoreSongToMissingSong).mockReturnValue(0.82);
     vi.mocked(previewSongMatch).mockResolvedValue(PREVIEW);
+    vi.mocked(previewSongToMissingRow).mockResolvedValue(PREVIEW);
     vi.mocked(matchSongToDocket).mockResolvedValue({ ok: true, mergedId: 'song-old' });
+    vi.mocked(matchSongToMissingRow).mockResolvedValue({ ok: true, mergedId: 'local_missing' });
     vi.mocked(deleteSongDocket).mockResolvedValue(true);
     document.body.innerHTML = '';
     document.body.appendChild(container);
@@ -191,6 +213,32 @@ describe('SongMatchDialog', () => {
         await click($('[data-song-match-docket-select]'));
         expect($$('[data-song-match-candidate]')).toHaveLength(0);
         expect(textOf('[data-song-match-candidates]')).toContain('曲库里没有够像的文件');
+    });
+
+    it('前几名没有目标时，可以在整个曲库里搜索并手动选中', async () => {
+        vi.mocked(getLocalSongs).mockResolvedValueOnce([SONG, SONG_TWO]);
+        vi.mocked(scoreSongDocket).mockReturnValue(0);
+        await renderDialog();
+
+        await click($('[data-song-match-docket-select]'));
+        expect($$('[data-song-match-candidate]')).toHaveLength(0);
+
+        const search = $('[data-song-match-search="candidates"]') as HTMLInputElement | null;
+        if (search === null) throw new Error('缺候选搜索框');
+        const setValue = Object.getOwnPropertyDescriptor(window.HTMLInputElement.prototype, 'value')?.set;
+        await act(async () => {
+            setValue?.call(search, 'live');
+            search.dispatchEvent(new Event('input', { bubbles: true }));
+        });
+
+        expect($$('[data-song-match-candidate]')).toHaveLength(1);
+        expect($('[data-song-match-candidate="song-two"]')?.textContent).toContain('夜曲 (live)');
+
+        await click($('[data-song-match-candidate="song-two"]'));
+        await flush();
+        expect(previewSongMatch).toHaveBeenCalledWith('song-two', 'song-old');
+        expect($('[data-song-match-candidate="song-two"]')?.dataset.songMatchSelected).toBe('');
+        expect(($('[data-song-match-confirm]') as HTMLButtonElement | null)?.disabled).toBe(false);
     });
 
     it('「选择文件…」命中曲库时选中它，并说明已选中', async () => {
@@ -287,5 +335,37 @@ describe('SongMatchDialog', () => {
 
         expect(textOf('[data-song-match-dockets]')).toContain('没有可匹配的旧条目');
         expect(textOf('[data-song-match-empty]')).toContain('从左边选一条旧条目');
+    });
+
+    it('列出仍在库里但文件缺失的行，显示可读元数据而不是数据库 id', async () => {
+        vi.mocked(getLocalSongs).mockResolvedValueOnce([SONG, MISSING]);
+        await renderDialog();
+
+        const row = $('[data-song-match-missing="local_missing"]');
+        expect(row).not.toBeNull();
+        expect(row?.textContent).toContain('红尘客栈');
+        expect(row?.textContent).toContain('缺失');
+        expect(row?.querySelector('[data-song-match-delete]')).toBeNull();
+        expect($$('[data-song-match-docket]')).toHaveLength(1);
+        expect(container.textContent).not.toContain('local_missing');
+        expect(getLocalSongs).toHaveBeenCalledWith({ includeMissing: true });
+    });
+
+    it('缺失行走缺失行预演，确认时调 matchSongToMissingRow', async () => {
+        vi.mocked(getLocalSongs).mockResolvedValueOnce([SONG, MISSING]);
+        await renderDialog();
+
+        await click($('[data-song-match-missing-select]'));
+        expect($$('[data-song-match-candidate]').map(row => row.dataset.songMatchCandidate)).toEqual(['song-new']);
+        await click($('[data-song-match-candidate="song-new"]'));
+        await flush();
+        expect(previewSongToMissingRow).toHaveBeenCalledWith('song-new', 'local_missing');
+        expect(previewSongMatch).not.toHaveBeenCalled();
+
+        await click($('[data-song-match-confirm]'));
+        await flush();
+        expect(matchSongToMissingRow).toHaveBeenCalledWith('song-new', 'local_missing');
+        expect(matchSongToDocket).not.toHaveBeenCalled();
+        expect(textOf('[data-song-match-status]')).toBe('已认领：红尘客栈');
     });
 });

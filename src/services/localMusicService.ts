@@ -2020,6 +2020,15 @@ async function importFolderContents(dirHandle: FileSystemDirectoryHandle, expect
             if (key) song.identityKey = key;
         }
 
+        // 一个之前被标成 `missing` 的文件重新出现并被重建（例如原位替换成更高音质，
+        // 目录监听先看到删除、后看到新文件）：buildImportedSong 从旧行展开，
+        // 会把旧的 `availability: 'missing'` 一起带过来。文件明明在，就得清掉；
+        // 用户主动隐藏的行保持隐藏，等他取消隐藏。
+        for (const song of songsToPersist) {
+            if (song.availability !== 'missing' || song.hiddenByUser) continue;
+            clearLocalSongMissingState(song);
+        }
+
         // 文件回到原位：清掉上一轮留下的 `missing`（用户主动隐藏的不动，等他取消隐藏）。
         const reusedNeedingAvailability: LocalSong[] = [];
         for (const song of diffPlan.reusedSongs) {

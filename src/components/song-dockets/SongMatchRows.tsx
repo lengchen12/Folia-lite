@@ -5,13 +5,11 @@
 // 所以窄到 360px 也不会出现日期或播放数压在标题、路径上。
 import React from 'react';
 import type { LocalSong } from '../../types';
-import type { SongDocket } from '../../services/library/songDockets';
 import {
-    docketDurationMs,
-    docketParts,
     formatDay,
     formatDuration,
     playCountOf,
+    type OldEntryView,
     type Translate,
 } from './songMatchText';
 
@@ -49,7 +47,7 @@ export const Column: React.FC<{
 export const ColumnSearch: React.FC<{
     value: string;
     placeholder: string;
-    scope: 'dockets';
+    scope: 'dockets' | 'candidates';
     className?: string;
     onChange: (value: string) => void;
 }> = ({ value, placeholder, scope, className = '', onChange }) => (
@@ -65,61 +63,75 @@ export const ColumnSearch: React.FC<{
     </div>
 );
 
-/** 左栏的一条旧条目：标题、艺人·专辑、播放数/最后播放/删除日，右边“删除档案”。 */
-export const DocketRow: React.FC<{
-    docket: SongDocket;
+/**
+ * 左栏的一条旧条目：已删除档案或仍在库里但文件缺失的行。两者都只显示可读元数据，
+ * 数据库 id 只进 data 属性供测试定位，绝不出现在文字里。只有档案能“删除档案”。
+ */
+export const OldEntryRow: React.FC<{
+    entry: OldEntryView;
     selected: boolean;
     locale: string;
     t: TFn;
-    onSelect: (docket: SongDocket) => void;
-    onDelete: (docket: SongDocket) => void;
-}> = ({ docket, selected, locale, t, onSelect, onDelete }) => {
-    const parts = docketParts(docket);
-    const deleted = formatDay(docket.deletedAt, locale);
-    const lastPlayed = formatDay(docket.lastPlayedAt, locale);
+    onSelect: (entry: OldEntryView) => void;
+    onDelete?: (entry: OldEntryView) => void;
+}> = ({ entry, selected, locale, t, onSelect, onDelete }) => {
+    const lastPlayed = formatDay(entry.lastPlayedAt, locale);
+    const lostText = entry.lostAt !== undefined
+        ? t(entry.kind === 'docket' ? 'settings.matchSongs.deletedOn' : 'settings.matchSongs.missingOn', {
+            date: formatDay(entry.lostAt, locale),
+        })
+        : entry.kind === 'missing'
+            ? t('settings.matchSongs.missingNoDate')
+            : null;
+    const isDocket = entry.kind === 'docket';
 
     return (
         <div
             className={`flex items-start gap-1 border-b border-b-[color:var(--st-line)] px-1.5 py-1.5 last:border-b-0 ${
                 selected ? 'bg-[var(--st-fill2)]' : 'hover:bg-[var(--st-fill)]'
             }`}
-            data-song-match-docket={docket.id}
+            data-song-match-entry={entry.id}
+            data-song-match-docket={isDocket ? entry.id : undefined}
+            data-song-match-missing={isDocket ? undefined : entry.id}
             data-song-match-selected={selected ? '' : undefined}
         >
             <button
                 type="button"
-                onClick={() => onSelect(docket)}
+                onClick={() => onSelect(entry)}
                 aria-pressed={selected}
                 className="min-w-0 flex-1 rounded-md px-1 py-0.5 text-left"
-                data-song-match-docket-select=""
+                data-song-match-docket-select={isDocket ? '' : undefined}
+                data-song-match-missing-select={isDocket ? undefined : ''}
             >
                 <span className="block truncate text-[12.5px] font-medium text-[color:var(--st-t1)]">
-                    {parts.title || t('settings.matchSongs.untitled')}
+                    {entry.title || t('settings.matchSongs.untitled')}
                 </span>
                 <span className="mt-0.5 block truncate text-[10.5px] leading-[14px] text-[color:var(--st-t2)]">
-                    {parts.artists || t('settings.matchSongs.noArtist')}
-                    {parts.album ? ` · ${parts.album}` : ''}
+                    {entry.artists || t('settings.matchSongs.noArtist')}
+                    {entry.album ? ` · ${entry.album}` : ''}
                 </span>
                 <span className="mt-0.5 flex flex-wrap items-center gap-x-2 gap-y-0.5 text-[10px] leading-[14px] text-[color:var(--st-t3)]">
-                    <span className="whitespace-nowrap">{t('settings.matchSongs.plays', { n: playCountOf(docket) })}</span>
+                    <span className="whitespace-nowrap">{t('settings.matchSongs.plays', { n: entry.playCount })}</span>
                     <span className="whitespace-nowrap">
-                        {docket.lastPlayedAt
+                        {entry.lastPlayedAt
                             ? t('settings.matchSongs.lastPlayed', { date: lastPlayed })
                             : t('settings.matchSongs.neverPlayed')}
                     </span>
-                    <span className="whitespace-nowrap">{t('settings.matchSongs.deletedOn', { date: deleted })}</span>
+                    {lostText ? <span className="whitespace-nowrap">{lostText}</span> : null}
                 </span>
             </button>
-            <button
-                type="button"
-                onClick={() => onDelete(docket)}
-                className="mt-0.5 shrink-0 rounded px-1.5 py-1 text-[10px] text-[color:var(--st-t3)] transition-colors hover:bg-[rgba(255,120,120,0.12)] hover:text-[#ff9c9c]"
-                aria-label={`${t('settings.matchSongs.deleteDocket')}：${parts.title}`}
-                title={t('settings.matchSongs.deleteDocket')}
-                data-song-match-delete={docket.id}
-            >
-                {t('settings.matchSongs.deleteDocket')}
-            </button>
+            {isDocket && onDelete ? (
+                <button
+                    type="button"
+                    onClick={() => onDelete(entry)}
+                    className="mt-0.5 shrink-0 rounded px-1.5 py-1 text-[10px] text-[color:var(--st-t3)] transition-colors hover:bg-[rgba(255,120,120,0.12)] hover:text-[#ff9c9c]"
+                    aria-label={`${t('settings.matchSongs.deleteDocket')}：${entry.title}`}
+                    title={t('settings.matchSongs.deleteDocket')}
+                    data-song-match-delete={entry.id}
+                >
+                    {t('settings.matchSongs.deleteDocket')}
+                </button>
+            ) : null}
         </div>
     );
 };
@@ -127,7 +139,7 @@ export const DocketRow: React.FC<{
 /** 右栏一条候选：标题、相似度、相对路径、到库日与播放数。点整行选中。 */
 export const CandidateRow: React.FC<{
     song: LocalSong;
-    score: number;
+    score: number | null;
     pinned: boolean;
     selected: boolean;
     locale: string;
@@ -148,14 +160,16 @@ export const CandidateRow: React.FC<{
     >
         <span className="flex items-baseline gap-2">
             <span className="min-w-0 flex-1 truncate text-[12.5px] font-medium text-[color:var(--st-t1)]">{song.title}</span>
-            <span
-                className="shrink-0 text-[10.5px] tabular-nums text-[color:var(--st-accent)]"
-                data-song-match-score={score.toFixed(2)}
-            >
-                {pinned
-                    ? t('settings.matchSongs.candidatePinned')
-                    : t('settings.matchSongs.similarity', { percent: Math.round(score * 100) })}
-            </span>
+            {typeof score === 'number' ? (
+                <span
+                    className="shrink-0 text-[10.5px] tabular-nums text-[color:var(--st-accent)]"
+                    data-song-match-score={score.toFixed(2)}
+                >
+                    {pinned
+                        ? t('settings.matchSongs.candidatePinned')
+                        : t('settings.matchSongs.similarity', { percent: Math.round(score * 100) })}
+                </span>
+            ) : null}
         </span>
         <span className="block truncate text-[10.5px] leading-[14px] text-[color:var(--st-t2)]" title={song.filePath}>
             {song.filePath}
@@ -170,37 +184,48 @@ export const CandidateRow: React.FC<{
 );
 
 /** 右栏顶部：选中旧条目的详情，两列网格。 */
-export const DocketDetail: React.FC<{
-    docket: SongDocket;
+export const OldEntryDetail: React.FC<{
+    entry: OldEntryView;
     locale: string;
     t: TFn;
-}> = ({ docket, locale, t }) => {
-    const parts = docketParts(docket);
+}> = ({ entry, locale, t }) => {
     const rows: { key: string; label: string; value: string }[] = [
-        { key: 'artist', label: t('settings.matchSongs.detailArtist'), value: parts.artists || t('settings.matchSongs.noArtist') },
-        { key: 'album', label: t('settings.matchSongs.detailAlbum'), value: parts.album || '—' },
-        { key: 'duration', label: t('settings.matchSongs.detailDuration'), value: formatDuration(docketDurationMs(docket)) },
-        { key: 'plays', label: t('settings.matchSongs.detailPlays'), value: String(playCountOf(docket)) },
+        { key: 'artist', label: t('settings.matchSongs.detailArtist'), value: entry.artists || t('settings.matchSongs.noArtist') },
+        { key: 'album', label: t('settings.matchSongs.detailAlbum'), value: entry.album || '—' },
+        { key: 'duration', label: t('settings.matchSongs.detailDuration'), value: formatDuration(entry.durationMs) },
+        { key: 'plays', label: t('settings.matchSongs.detailPlays'), value: String(entry.playCount) },
         {
             key: 'last',
             label: t('settings.matchSongs.detailLastPlayed'),
-            value: docket.lastPlayedAt ? formatDay(docket.lastPlayedAt, locale) : t('settings.matchSongs.neverPlayed'),
+            value: entry.lastPlayedAt ? formatDay(entry.lastPlayedAt, locale) : t('settings.matchSongs.neverPlayed'),
         },
         {
             key: 'added',
             label: t('settings.matchSongs.detailAddedAt'),
-            value: docket.addedAt ? formatDay(docket.addedAt, locale) : '—',
+            value: entry.addedAt ? formatDay(entry.addedAt, locale) : '—',
         },
-        { key: 'deleted', label: t('settings.matchSongs.detailDeletedAt'), value: formatDay(docket.deletedAt, locale) },
+        ...(entry.kind === 'docket'
+            ? [{
+                key: 'deleted',
+                label: t('settings.matchSongs.detailDeletedAt'),
+                value: formatDay(entry.lostAt, locale),
+            }]
+            : entry.lostAt !== undefined
+                ? [{
+                    key: 'missing',
+                    label: t('settings.matchSongs.detailMissingAt'),
+                    value: formatDay(entry.lostAt, locale),
+                }]
+                : []),
     ];
 
     return (
         <section
             className="shrink-0 rounded-lg border border-[color:var(--st-line)] px-3 py-2"
-            data-song-match-detail={docket.id}
+            data-song-match-detail={entry.id}
         >
             <div className="truncate text-[14px] font-semibold leading-[20px] text-[color:var(--st-t1)]">
-                {parts.title || t('settings.matchSongs.untitled')}
+                {entry.title || t('settings.matchSongs.untitled')}
             </div>
             <dl className="mt-1.5 grid grid-cols-2 gap-x-4 gap-y-1 text-[10.5px] leading-[15px]">
                 {rows.map(row => (
