@@ -35,6 +35,7 @@
 - [plans/key-bpm.md](plans/key-bpm.md) — 每首曲的 BPM 与 Camelot 调性（第一版）：自写 FFT/自相关、12 音级 chroma + Krumhansl、缓存接口、20 首真实歌曲读数与已知不准（2026-12-03）
 | [plans/optional-assets.md](plans/optional-assets.md) | 外部组件与权重盘点、全部改为用户自备、设置里的「组件」页、mpv 绿色版分析（M3-22） | 现行 |
 | `plans/audio-workspace.md` | 音频处理工作台：按意图分五区（听感/改造/衔接/看/输出）、入口三处、A/B 分工与 P0–P6 排期（M2-38） |
+| [plans/audio-inspect-spectrum.md](plans/audio-inspect-spectrum.md) | 音频工作台「看这首」可视化升级：64 段 + 4096 FFT、整曲声谱图、频谱峰值/平均、六频带能量、LUFS-I+峰值、波形/瞬态与立体声相位（Web 实时 / HiFi 离线）（2026-12-21） | 计划 |
 | [plans/player-page-and-mini.md](plans/player-page-and-mini.md) | 播放页布局层与桌面歌词 / 小窗：四锚点落地的四刀（M2-05）、桌面歌词收口 / 新建小窗 / 删除三选项对照与推荐顺序（M2-06） | 计划 |
 | [plans/capsule-states.md](plans/capsule-states.md) | 播放胶囊四态的判定：场景 × 形态决策表（2026-11-17 拍板）、esolveCapsuleMode 契约、P0–P3 四刀与验收（M2-19） | 计划 |
 | [plans/motion-continuity.md](plans/motion-continuity.md) | 动画机制对齐：iOS / 鸿蒙四条机制拆解、本仓六条证据、M2-20–M2-25 六刀（遮挡即停 / 按下即反馈 / 速度接手 / 手势进度 / 首帧预取 / 词汇表）、验收协议与待拍板三件 | 计划 |
@@ -55,12 +56,13 @@
 | [plans/release-notes-0.8.4-261217.md](plans/release-notes-0.8.4-261217.md) | 0.8.4-261217 发布说明：版本号改日期规则、元数据问题按组展示、性能二轮优化（W1–W4）与性能量具；门禁与注意事项 | 历史 |
 | [plans/release-notes-0.8.4-261218.md](plans/release-notes-0.8.4-261218.md) | 0.8.4-261218 发布说明：启动屏首帧与落地页就绪、设置 GPU 检测按需、探索切卡片墙预取与缓存、宽导航条展开掉帧修复、元数据问题列表按专辑分组、曲库监听增量重扫、液态玻璃去掉指针光斑、审计修补；门禁与注意事项 | 历史 |
 | [plans/release-notes-0.8.4-261219.md](plans/release-notes-0.8.4-261219.md) | 0.8.4-261219 发布说明：封面占用按原图/缩略图分项显示、歌词页双击随机切换可视化样式并加开关、README 与帮助图片恢复 PNG；门禁与注意事项 | 历史 |
-| [plans/release-notes-0.8.4-261220.md](plans/release-notes-0.8.4-261220.md) | 0.8.4-261220 发布说明：设置页合并与桌面歌词更名、标题栏壁纸入口与托盘退出壁纸模式、歌词四档主题方案与旧配置迁移、音频工作台批量伴奏与共享状态、歌曲质量徽标、上游第 14 批（原生 SMTC、专辑封面借用、Nebbia 新场景、music-metadata 13.3.0、LRC/SYLT 兼容、筛选整集播放、探索墙隐藏聚焦）、覆盖同步与开关回滚修复；门禁与注意事项 | 当前 |
+| [plans/release-notes-0.8.4-261220.md](plans/release-notes-0.8.4-261220.md) | 0.8.4-261220 发布说明：设置页合并与桌面歌词更名、标题栏壁纸入口与托盘退出壁纸模式、歌词四档主题方案与旧配置迁移、音频工作台批量伴奏与共享状态、歌曲质量徽标、上游第 14 批（原生 SMTC、专辑封面借用、Nebbia 新场景、music-metadata 13.3.0、LRC/SYLT 兼容、筛选整集播放、探索墙隐藏聚焦）、覆盖同步与开关回滚修复；门禁与注意事项 | 历史 |
+| [plans/release-notes-0.8.4-261221.md](plans/release-notes-0.8.4-261221.md) | 0.8.4-261221 发布说明：音频工作台「看这眼」可视化升级（4096 点频谱、实时保持/平均、整曲频谱图、六频段能量、响度、整曲波形与立体声相位）、均衡器卡片与听歌页整理、匹配旧歌曲增强、关于页精简、审计修补；门禁与注意事项 | 当前 |
 | [plans/release-notes-0.8.2.md](plans/release-notes-0.8.2.md) | 0.8.2 发布说明：0.1.0 以来的歌词重构、曲目档案与「匹配旧歌曲」、探索墙与年度盘点、版本号与上游 0.8.2 的关系、已知限制 | 历史 |
 | [component-tests.md](component-tests.md) | Playwright 组件回归：组件 218/218；`test/ui` 93 过 + 5 隔离 | 现行 |
 | [client-logging.md](client-logging.md) | 日志规范（`[模块名]` 前缀、脱敏） | 现行 |
 | [chore/known-non-bug-issues.md](chore/known-non-bug-issues.md) | 已知的非 bug 现象（不要当缺陷修） | 现行 |
-| [help/README.md](help/README.md) | 用户帮助正文（纯文字 7 篇 + 索引），M3-10 接进应用内教程页的内容来源 | 现行 |
+| [help/README.md](help/README.md) | 用户帮助正文（纯文字 11 篇 + 索引），M3-10 接进应用内教程页的内容来源 | 现行 |
 | [CODEMAP.md](CODEMAP.md) | 模块图与依赖量级，由 `npm run codemap` 生成 | 生成物 |
 
 ## 二、子系统参考（代码还活着）
