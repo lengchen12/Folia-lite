@@ -2,7 +2,7 @@ import React from 'react';
 
 // src/components/hifi/hifiBadgeSkins.tsx
 // 信号牌子的图形本体：一枚有厚度的玻璃胶囊，左半是 HiFi 字标、右侧是参数读数（两行），
-// 最右是分级记号。视觉参照用户 2026-11-24 给出的六枚样张（金色 / 蓝 / 绿 / 钢蓝 / 灰 / 紫），
+// 最右是分级记号。视觉参照用户 2026-11-24 给出的样张（金红皇冠 / 蓝 / 绿 / 钢蓝 / 灰 / 紫），
 // 只在字标之后新增参数那两行，其它元素（描边、内高光、对角扫光、记号）一个都不少。
 //
 // 设计空间：92×27 个单位，等于展示尺寸（scale=1），所以 SVG 里的数字就是屏幕像素的 1:1。
@@ -38,8 +38,8 @@ const NIGHT: Record<HifiBadgeTier, Palette> = {
         gloss: '#FFE7A8',
         textFrom: '#FFF8E2',
         textTo: '#F0C158',
-        mark: '#F5C64F',
-        markLight: '#FFE9AC',
+        mark: '#E4573D',
+        markLight: '#FFD27A',
     },
     native: {
         edge: '#6BB6F2',
@@ -120,8 +120,8 @@ const DAY: Record<HifiBadgeTier, Palette> = {
         gloss: '#B98C2A',
         textFrom: '#8A5F06',
         textTo: '#A9791A',
-        mark: '#B98C2A',
-        markLight: '#D8B05A',
+        mark: '#B63A2E',
+        markLight: '#C98F2E',
     },
     native: {
         edge: '#3E7FA8',

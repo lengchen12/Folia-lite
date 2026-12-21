@@ -85,7 +85,7 @@ const QualityBadge: React.FC<QualityBadgeProps> = ({
             role="img"
             aria-label={label}
             title={title}
-            className={`relative inline-flex shrink-0 items-center justify-center align-middle leading-none ${color ? '' : 'text-current opacity-70'} ${className}`}
+            className={`relative inline-flex shrink-0 items-center justify-center align-middle leading-none ${marker ? 'pr-[5px]' : ''} ${color ? '' : 'text-current opacity-70'} ${className}`}
             style={color ? { color } : undefined}
         >
             <Icon size={ICON_SIZE[size]} strokeWidth={ICON_STROKE_WIDTH} aria-hidden />
@@ -94,8 +94,8 @@ const QualityBadge: React.FC<QualityBadgeProps> = ({
                     aria-hidden
                     className={`pointer-events-none absolute whitespace-nowrap font-bold leading-none ${
                         marker === 'H'
-                            ? '-right-[5px] -top-[4px] text-[9px] tracking-normal'
-                            : '-right-[5px] -top-[3px] text-[8px] tracking-[-0.08em]'
+                            ? 'right-0 -top-[2px] text-[9px] tracking-normal'
+                            : 'right-0 -top-[1px] text-[8px] tracking-[-0.08em]'
                     }`}
                 >
                     {marker}

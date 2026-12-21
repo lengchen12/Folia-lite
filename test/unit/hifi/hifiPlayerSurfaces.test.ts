@@ -200,7 +200,7 @@ describe('the HiFi player surfaces', () => {
             playOnHifi();
             draw(React.createElement(HifiBadge));
             const badge = place.querySelector('button')!;
-            // 最高等级（原生直通 / 原生 DSD）：premium 金冠。
+            // 最高等级（原生直通 / 原生 DSD）：premium 金红皇冠。
             expect(badge.getAttribute('data-hifi-tier')).toBe('premium');
             // 途中经过转换：converted 钢蓝循环记号。
             act(() => {

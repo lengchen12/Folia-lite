@@ -10,7 +10,7 @@ import { usePlaybackStore } from '../../stores/usePlaybackStore';
 /** 正在放的歌由平台自己的播放器发声（外部播放路由）。 */
 export const useIsExternalPlayerRoute = (): boolean => usePlaybackStore(state => state.playbackRoute === 'external');
 
-const ExternalPlayerNotice: React.FC = () => {
+const ExternalPlayerNotice: React.FC<{ className?: string }> = ({ className = 'mb-4' }) => {
     const { t } = useTranslation();
     const external = useIsExternalPlayerRoute();
 
@@ -19,7 +19,7 @@ const ExternalPlayerNotice: React.FC = () => {
     }
 
     return (
-        <div role="note" className="mb-4 flex items-start gap-3 rounded-xl bg-[var(--st-card)] px-4 py-3 shadow-[0_0_0_1px_var(--st-line)]">
+        <div role="note" className={`${className} flex items-start gap-3 rounded-xl bg-[var(--st-card)] px-4 py-3 shadow-[0_0_0_1px_var(--st-line)]`}>
             <AudioWaveform size={16} aria-hidden className="mt-0.5 shrink-0 text-[color:var(--st-t2)]" />
             <div className="min-w-0 flex-1">
                 <p className="text-[13px] leading-5">{t('status.externalBypassTitle')}</p>
