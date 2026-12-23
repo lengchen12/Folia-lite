@@ -28,12 +28,6 @@
         vocals: '人声',
     };
     const STEM_IDS = ['drums', 'bass', 'other', 'vocals'];
-    const STEM_PRESET_LABELS = {
-        reset: '重置',
-        karaoke: '伴奏',
-        vocals: '清唱',
-        custom: '自定义',
-    };
     const VOCAL_MODE_LABELS = {
         original: '原始',
         accompaniment: '伴奏',

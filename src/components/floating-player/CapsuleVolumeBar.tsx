@@ -3,7 +3,6 @@ import { Mic, MicOff, SlidersHorizontal, Volume1, Volume2, VolumeX } from 'lucid
 import { useTranslation } from 'react-i18next';
 import { modelsPresent, subscribeModelAvailability } from '../../services/analysis/modelAvailability';
 import { stemMixerDeviceBlock } from '../../services/stemMixer/stemMixerAvailability';
-import { useAutomixSettingsStore } from '../../stores/useAutomixSettingsStore';
 import { useHifiSettingsStore } from '../../stores/useHifiSettingsStore';
 import { STEM_MIXER_PRESETS, useStemMixerStore } from '../../stores/useStemMixerStore';
 import { setStemMixerVocalMode } from '../hifi/toggleStemMixerWithRoute';
@@ -47,11 +46,9 @@ const CapsuleVolumeBar: React.FC<CapsuleVolumeBarProps> = ({
     const isHifiRoute = useIsHifiRoute();
     const isExternalRoute = useIsExternalPlayerRoute();
     const hifiSoftwareVolume = useHifiSettingsStore(state => state.softwareVolume);
-    const hifiEngineEnabled = useHifiSettingsStore(state => state.enabled);
     const stemMixerEnabled = useStemMixerStore(state => state.stemMixerEnabled);
     const stemMixerGains = useStemMixerStore(state => state.stemMixerGains);
     const stemMixerPhase = useStemMixerStore(state => state.stemMixerStatus.phase);
-    const automixEnabled = useAutomixSettingsStore(state => state.automixEnabled);
     // 模型可用性由主进程异步检查（下载/解包完会更新），订阅一下才能让胶囊跟着重算。
     useSyncExternalStore(subscribeModelAvailability, modelsPresent);
     // HiFi 没开软件音量时 mpv 固定 100%，响度在 DAC / 功放上：滑杆只显示实际输出（静音时 0%）。
@@ -187,8 +184,7 @@ const CapsuleVolumeBar: React.FC<CapsuleVolumeBarProps> = ({
 
     const Icon = isMuted || shownVolume === 0 ? VolumeX : shownVolume < 0.5 ? Volume1 : Volume2;
     const ratioPercent = `${Math.min(1, Math.max(0, shownVolume)) * 100}%`;
-    const stemActive = !hifiEngineEnabled || stemMixerEnabled;
-    const karaokeOn = stemActive
+    const karaokeOn = stemMixerEnabled
         && STEM_MIXER_PRESETS.karaoke.every((gain, index) => gain === stemMixerGains[index]);
     // HiFi 路线可以点（点了自动把这歌交给 Web 引擎），智能过渡会在开启分离时自动关掉；
     // 只有设备不可用 / 外部播放器才是真阻塞。

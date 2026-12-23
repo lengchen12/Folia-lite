@@ -12,7 +12,7 @@ import {
     type StemMixerPreset,
     type StemMixerStatus,
 } from '../../../stores/useStemMixerStore';
-import { stemMixerBlock } from '../../../services/stemMixer/stemMixerAvailability';
+import { stemMixerBlock, stemMixerVocalBlock } from '../../../services/stemMixer/stemMixerAvailability';
 import { useStemExportStore } from '../../../stores/useStemExportStore';
 import { STEM_VOCAL_PERCENTS, normalizeStemVocalPercent, type StemVocalPercent } from '../../../services/stemMixer/stemExport';
 import {
@@ -21,7 +21,6 @@ import {
 } from '../../hifi/toggleStemMixerWithRoute';
 import { useAudioSettingsStore } from '../../../stores/useAudioSettingsStore';
 import { usePlaybackStore } from '../../../stores/usePlaybackStore';
-import { useHifiSettingsStore } from '../../../stores/useHifiSettingsStore';
 import EqualizerSection from './EqualizerSection';
 import Fader from './Fader';
 
@@ -69,10 +68,6 @@ const StemMixerSection: React.FC<StemMixerSectionProps> = ({ isHifiRoute, isExte
     const setGain = useStemMixerStore(state => state.handleSetStemMixerGain);
     const commitGains = useStemMixerStore(state => state.handleCommitStemMixerGains);
     const automixEnabled = useAutomixSettingsStore(state => state.automixEnabled);
-    // 全局用 Web 引擎时分轨开关必须开着、也不许关：分轨只在 Web 上存在。
-    const hifiSettingOn = useHifiSettingsStore(state => state.enabled);
-    const forcedOn = !hifiSettingOn;
-    const toggleAutomix = useAutomixSettingsStore(state => state.handleToggleAutomix);
     // 设置页有一行「音轨分离」直接开到这里：它只说这一次要落到哪一节，滚过就撤。
     const focus = useAudioSettingsStore(state => state.audioEqualizerFocus);
     const clearFocus = useAudioSettingsStore(state => state.clearAudioEqualizerFocus);
@@ -92,11 +87,9 @@ const StemMixerSection: React.FC<StemMixerSectionProps> = ({ isHifiRoute, isExte
 
     // 每次按此刻的设置判断（不用播放端报的，它晚一拍）；关着时也先说清楚开了会怎样。
     const block: StemMixerBlock | null = stemMixerBlock({ automix: automixEnabled, hifi: isHifiRoute, external: isExternalRoute });
-    // GPU 分不了：开关也够不着（命令面板按同一个判断不出现）。
-    const deviceBlocked = block === 'noGpu' || block === 'tooSlow';
-    // Web 引擎下分轨强制开启（开关不可关）：此时即使 store 仍为 false，分轨已经在跑，导出也必须可用。
-    const mixerEnabled = enabled || forcedOn;
-    const live = mixerEnabled && block === null;
+    // 新语义下开分轨会自动切到 Web 并挂起 automix，只有 GPU 不可用与外部播放器是真阻塞。
+    const vocalBlock = stemMixerVocalBlock({ external: isExternalRoute });
+    const live = enabled && block === null;
     // 挪不过去（播放桥还没准备好、或者这首歌不在 HiFi 上）时，说清楚，而不是把开关点亮了却什么都不发生。
     const [routeNote, setRouteNote] = useState<string | null>(null);
     const chosen = PRESETS.find(preset => STEM_MIXER_PRESETS[preset].every((gain, index) => gain === gains[index])) ?? null;
@@ -268,38 +261,30 @@ const StemMixerSection: React.FC<StemMixerSectionProps> = ({ isHifiRoute, isExte
                     <div className="min-w-0 flex-1">
                         <p className="text-[13px] leading-5">{t('ui.stemMixer.hint')}</p>
                         <p className="mt-0.5 text-xs leading-[18px] text-[color:var(--st-t2)]">
-                            {forcedOn
-                                ? t('ui.stemMixer.block.forcedOn')
-                                : block ? t(`ui.stemMixer.block.${block}`) : t('ui.stemMixer.status.off')}
+                            {vocalBlock ? t(`ui.stemMixer.block.${vocalBlock}`) : block ? t(`ui.stemMixer.block.${block}`) : t('ui.stemMixer.status.off')}
                         </p>
                         {routeNote && (
                             <p className="mt-0.5 text-xs leading-[18px] text-[color:var(--st-err)]" data-stem-route-note="">
                                 {routeNote}
                             </p>
                         )}
-                        {block === 'automix' && enabled && (
-                            <button type="button" className={`mt-2 ${CHIP_CLASS} ${CHIP_IDLE}`} onClick={() => toggleAutomix(false)}>
-                                {t('ui.stemMixer.block.automixAction')}
-                            </button>
-                        )}
                     </div>
                     <label className="flex shrink-0 cursor-pointer items-center pt-0.5">
                         <span className="sr-only">{t('ui.stemMixer.toggle')}</span>
                         <Toggle
-                            checked={(forcedOn || enabled) && !deviceBlocked}
+                            checked={enabled}
                             onChange={next => {
-                                if (forcedOn) return;
                                 setRouteNote(null);
                                 if (setStemMixerEnabledWithRoute(next) === 'swap-failed') {
                                     setRouteNote(t('ui.stemMixer.swapFailed'));
                                 }
                             }}
-                            disabled={forcedOn || deviceBlocked || block === 'external'}
+                            disabled={!enabled && vocalBlock !== null}
                         />
                     </label>
                 </div>
-                {/* GPU 分不了、或者外部播放器在放时，不画推子，只留原因；HiFi 时画着但变淡，开启会把歌挪到 Web。 */}
-                {deviceBlocked || block === 'external' ? <div className="pb-3.5" /> : controls}
+                {/* GPU 分不了、或者外部播放器在放时，不画推子，只留原因；HiFi / automix 时画着但变淡，开启会自动处理。 */}
+                {vocalBlock !== null ? <div className="pb-3.5" /> : controls}
             </EqualizerSection>
         </div>
     );

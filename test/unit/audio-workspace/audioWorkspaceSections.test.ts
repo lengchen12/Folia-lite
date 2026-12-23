@@ -31,6 +31,7 @@ vi.mock('@/services/stemMixer/stemMixerAvailability', () => ({
     stemMixerBlock: (args: { automix: boolean; hifi: boolean; external: boolean }) => (
         args.hifi ? 'hifi' : args.external ? 'external' : args.automix ? 'automix' : null
     ),
+    stemMixerVocalBlock: (args: { external: boolean }) => (args.external ? 'external' : null),
 }));
 
 // EffectsPanel's glass and its other panels are not what these tests assert.
@@ -164,7 +165,7 @@ describe('the audio-workbench sections', () => {
         expect(place.textContent).not.toContain('audioWorkspace.remixBeat');
     });
 
-    it('enables export when the Web engine forces stems on, and explains why it is disabled otherwise', () => {
+    it('enables export only while the stem mixer is live, and explains why it is disabled otherwise', () => {
         const start = vi.fn();
         act(() => {
             useHifiSettingsStore.setState({ enabled: false });
@@ -172,6 +173,13 @@ describe('the audio-workbench sections', () => {
             usePlaybackStore.setState({ currentSong: SONG as never });
             useStemExportStore.setState({ start });
         });
+        draw(React.createElement(StemMixerSection, { isHifiRoute: false, isExternalRoute: false }));
+
+        const offButton = buttonNamed(i18n.t('ui.stemMixer.export.start'));
+        expect(offButton.disabled).toBe(true);
+        expect(place.textContent).toContain(i18n.t('ui.stemMixer.export.needsLive'));
+
+        act(() => useStemMixerStore.setState({ stemMixerEnabled: true }));
         draw(React.createElement(StemMixerSection, { isHifiRoute: false, isExternalRoute: false }));
 
         const exportButton = buttonNamed(i18n.t('ui.stemMixer.export.start'));

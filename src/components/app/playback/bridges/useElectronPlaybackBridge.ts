@@ -46,8 +46,6 @@ import {
     type AudioEqualizerModeId,
 } from '../../../../utils/audioEqualizer';
 import { AUDIO_SOUND_PRESET_IDS } from '../../../../utils/audioPresets';
-import { useHifiSettingsStore } from '../../../../stores/useHifiSettingsStore';
-import { useAutomixSettingsStore } from '../../../../stores/useAutomixSettingsStore';
 import { useVisualizerSettingsStore } from '../../../../stores/useVisualizerSettingsStore';
 import { stemMixerVocalBlock } from '../../../../services/stemMixer/stemMixerAvailability';
 import { setStemMixerEnabledWithRoute, setStemMixerVocalMode } from '../../../hifi/toggleStemMixerWithRoute';
@@ -601,7 +599,7 @@ export const useElectronPlaybackBridge = ({
             }
 
             if (command.type === 'vocal-set') {
-                const result = setStemMixerVocalMode(command.on ? 'original' : 'accompaniment', {
+                const result = setStemMixerVocalMode(command.on ? 'accompaniment' : 'original', {
                     external: usePlaybackStore.getState().playbackRoute === 'external',
                 });
                 if (result === 'swap-failed') {
@@ -611,8 +609,9 @@ export const useElectronPlaybackBridge = ({
             }
 
             if (command.type === 'vocal-mode-set') {
-                if (command.mode !== 'original' && command.mode !== 'accompaniment' && command.mode !== 'vocals') return;
-                const result = setStemMixerVocalMode(command.mode, {
+                const mode: string = command.mode;
+                if (mode !== 'original' && mode !== 'accompaniment' && mode !== 'vocals') return;
+                const result = setStemMixerVocalMode(mode, {
                     external: usePlaybackStore.getState().playbackRoute === 'external',
                 });
                 if (result === 'swap-failed') {

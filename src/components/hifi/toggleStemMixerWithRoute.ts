@@ -1,11 +1,9 @@
 import { usePlaybackStore } from '../../stores/usePlaybackStore';
 import { STEM_MIXER_PRESETS, useStemMixerStore, type StemMixerPreset } from '../../stores/useStemMixerStore';
 import { useAutomixSettingsStore } from '../../stores/useAutomixSettingsStore';
-import { useAudioSettingsStore } from '../../stores/useAudioSettingsStore';
 import { useHifiSettingsStore } from '../../stores/useHifiSettingsStore';
 import type { StemMixerVocalMode } from '../../stores/useStemMixerStore';
 import { stemMixerDeviceBlock } from '../../services/stemMixer/stemMixerAvailability';
-import { stemMixerForcedOn } from '../../services/stemMixer/stemMixerEngine';
 import { currentHifiRouteSwap } from './hifiRouteTransport';
 
 // src/components/hifi/toggleStemMixerWithRoute.ts
@@ -50,6 +48,7 @@ export type StemMixerVocalModeResult = 'ok' | 'blocked' | 'swap-failed';
  */
 export const setStemMixerEnabledWithRoute = (enable: boolean): StemMixerVocalModeResult => {
     if (!enable) return toggleStemMixerWithRoute(false);
+    if (stemMixerDeviceBlock() !== null) return 'blocked';
     const automix = useAutomixSettingsStore.getState();
     const suspendedAutomix = automix.automixEnabled;
     if (suspendedAutomix) automix.handleToggleAutomix(false);
@@ -76,21 +75,13 @@ export const setStemMixerVocalMode = (
     mode: StemMixerVocalMode,
     options?: { external?: boolean },
 ): StemMixerVocalModeResult => {
-    const ensureEqualizerForWeb = () => {
-        if (usePlaybackStore.getState().playbackRoute === 'web') {
-            useAudioSettingsStore.getState().handleSetAudioEqualizerEnabled(true);
-        }
-    };
     if (mode === 'original') {
         const state = useStemMixerStore.getState();
         state.handleSetStemMixerVocalMode('original');
         if (!state.stemMixerEnabled) {
-            ensureEqualizerForWeb();
             return 'ok';
         }
-        const result = setStemMixerEnabledWithRoute(false);
-        if (result === 'ok') ensureEqualizerForWeb();
-        return result;
+        return setStemMixerEnabledWithRoute(false);
     }
     const external = options?.external ?? usePlaybackStore.getState().playbackRoute === 'external';
     if (stemMixerDeviceBlock() !== null || external) {
@@ -105,7 +96,6 @@ export const setStemMixerVocalMode = (
         && state.stemMixerVocalMode === mode
         && alreadyPreset
     ) {
-        ensureEqualizerForWeb();
         return 'ok';
     }
     const toggled = setStemMixerEnabledWithRoute(true);
@@ -114,6 +104,5 @@ export const setStemMixerVocalMode = (
     }
     applyStemMixerPreset(preset);
     useStemMixerStore.getState().handleSetStemMixerVocalMode(mode);
-    ensureEqualizerForWeb();
     return 'ok';
 };

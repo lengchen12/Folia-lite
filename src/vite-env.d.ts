@@ -13,6 +13,7 @@ import type {
   RemoteControlEqualizerState,
   RemoteControlStemMixerState,
   RemoteControlThemeState,
+  RemoteControlVocalMode,
 } from './types/remoteControl';
 
 declare global {
@@ -315,7 +316,7 @@ declare global {
     | { type: 'visualizer-set'; mode: string }
     | { type: 'visualizer-background-set'; mode: string }
     | { type: 'vocal-set'; on: boolean }
-    | { type: 'vocal-mode-set'; mode: import('./types/remoteControl').RemoteControlVocalMode }
+    | { type: 'vocal-mode-set'; mode: RemoteControlVocalMode }
     | { type: 'equalizer-set'; enabled?: boolean; preset?: string; gains?: number[] }
     | { type: 'stem-mixer-set'; enabled?: boolean; preset?: string; gains?: number[] }
     | { type: 'resize-main-window'; width: number; height: number }
