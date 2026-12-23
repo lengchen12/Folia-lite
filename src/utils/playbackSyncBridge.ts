@@ -1,5 +1,16 @@
 import { PlayerState, type LyricData, type PlaybackContext, type SongResult, type StagePlayerSnapshot, type SubtitleContentMode } from '../types';
-import type { PlayerChromeVisibilityMode, RemoteControlSnapshot, RemoteTrackTransition } from '../types/remoteControl';
+import type {
+    PlayerChromeVisibilityMode,
+    RemoteControlPlaylistSummary,
+    RemoteControlEqualizerState,
+    RemoteControlSnapshot,
+    RemoteControlStemMixerState,
+    RemoteControlThemeState,
+    RemoteControlVisualizerState,
+    RemoteControlVocalReason,
+    RemoteControlVocalState,
+    RemoteTrackTransition,
+} from '../types/remoteControl';
 import type { VideoExportState } from '../types/videoExport';
 import type { PlayMode } from '../player/sequencing';
 import { getPlaybackSongKey } from './appPlaybackGuards';
@@ -72,7 +83,41 @@ export interface RemoteControlSnapshotOptions {
     playerChromeVisibilityMode: PlayerChromeVisibilityMode;
     subtitleContentMode: SubtitleContentMode;
     trackTransition?: RemoteTrackTransition | null;
+    playlists?: RemoteControlPlaylistSummary[];
+    visualizer?: RemoteControlVisualizerState;
+    vocal?: RemoteControlVocalState;
+    theme?: RemoteControlThemeState;
+    equalizer?: RemoteControlEqualizerState;
+    stemMixer?: RemoteControlStemMixerState;
 }
+
+export interface RemoteVocalStateInput {
+    /** Stem mixer is actually taking over playback right now. */
+    active: boolean;
+    block: RemoteControlVocalReason;
+    gains: readonly [number, number, number, number];
+    phase: string;
+    route: 'web' | 'hifi';
+    mode: 'original' | 'accompaniment' | 'vocals';
+}
+
+/** Pure derivation shared by the Electron publisher and its unit tests. */
+export const buildRemoteVocalState = ({
+    active,
+    block,
+    gains,
+    phase,
+    route,
+    mode,
+}: RemoteVocalStateInput): RemoteControlVocalState => ({
+    muted: active && gains[3] === 0,
+    mode,
+    available: block === null,
+    reason: block ?? null,
+    phase,
+    progress: null,
+    route,
+});
 
 const clampFiniteNumber = (value: number, fallback = 0): number => {
     return Number.isFinite(value) ? value : fallback;
@@ -200,6 +245,12 @@ export const buildRemoteControlSnapshotFromPlaybackSyncBridge = (
     isLiked: model.isLiked,
     songRating: model.songRating,
     updatedAt: model.sampledAt,
+    ...(options.playlists !== undefined ? { playlists: options.playlists } : {}),
+    ...(options.visualizer !== undefined ? { visualizer: options.visualizer } : {}),
+    ...(options.vocal !== undefined ? { vocal: options.vocal } : {}),
+    ...(options.theme !== undefined ? { theme: options.theme } : {}),
+    ...(options.equalizer !== undefined ? { equalizer: options.equalizer } : {}),
+    ...(options.stemMixer !== undefined ? { stemMixer: options.stemMixer } : {}),
     };
 };
 

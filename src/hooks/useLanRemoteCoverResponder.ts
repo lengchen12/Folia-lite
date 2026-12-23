@@ -1,8 +1,11 @@
-import { useEffect } from 'react';
+import { useEffect, useRef } from 'react';
 import { getPlaybackSongKey } from '../utils/appPlaybackGuards';
 import { resolvePlaybackSongCoverUrl } from '../utils/playbackSongMeta';
-import { selectDisplayCoverUrl, selectDisplaySong, usePlaybackStore } from '../stores/usePlaybackStore';
+import { selectDisplaySong, usePlaybackStore } from '../stores/usePlaybackStore';
 import type { LanRemoteCoverReply, LanRemoteCoverRequest } from '../types/lanRemote';
+import type { LocalSong } from '../types';
+import type { LocalLibraryDisplayCatalog } from '../services/playbackAdapters';
+import { buildLocalQueue } from '../services/playbackAdapters';
 
 const MAX_COVER_BYTES = 512 * 1024;
 const ALLOWED_MIME = new Set(['image/jpeg', 'image/png', 'image/webp']);
@@ -55,11 +58,27 @@ export const isAllowedLanRemoteCoverUrl = (url: string): boolean => {
     }
 };
 
-export const resolveLanRemoteCoverUrlForTrack = (trackKey: string): string | null => {
+export interface LanRemoteCoverLibrary {
+    songs: readonly LocalSong[];
+    catalog?: LocalLibraryDisplayCatalog;
+}
+
+export const resolveLanRemoteCoverUrlForTrack = (
+    trackKey: string,
+    library?: LanRemoteCoverLibrary,
+): string | null => {
     const state = usePlaybackStore.getState();
     const displaySong = selectDisplaySong(state);
     if (displaySong && getPlaybackSongKey(displaySong) === trackKey) {
-        return selectDisplayCoverUrl(state) || resolvePlaybackSongCoverUrl(displaySong);
+        // `cachedCoverUrl` is written asynchronously when `currentSong` changes, so for a short
+        // window after a track switch it still holds the previous track's cover. The responder
+        // caches replies by `trackKey`, so trusting it here would permanently cache the old cover
+        // under the new song. Only the transition display's cover is paired atomically with its
+        // song; otherwise resolve from the song itself.
+        if (state.transitionDisplay && state.transitionDisplay.song === displaySong) {
+            return state.transitionDisplay.coverUrl || resolvePlaybackSongCoverUrl(displaySong);
+        }
+        return resolvePlaybackSongCoverUrl(displaySong);
     }
     const queued = state.playQueue.find(song => getPlaybackSongKey(song) === trackKey);
     if (queued) {
@@ -68,14 +87,22 @@ export const resolveLanRemoteCoverUrlForTrack = (trackKey: string): string | nul
     if (state.currentSong && getPlaybackSongKey(state.currentSong) === trackKey) {
         return resolvePlaybackSongCoverUrl(state.currentSong);
     }
+    if (trackKey.startsWith('local:') && library) {
+        const song = library.songs.find(item => item.id === trackKey.slice('local:'.length));
+        if (song) {
+            const unified = buildLocalQueue([song], undefined, library.catalog)[0];
+            return resolvePlaybackSongCoverUrl(unified);
+        }
+    }
     return null;
 };
 
 const answerCoverRequest = async (
     request: LanRemoteCoverRequest,
     reply: (payload: LanRemoteCoverReply) => void,
+    resolveCoverUrl: (trackKey: string) => string | null,
 ): Promise<void> => {
-    const coverUrl = resolveLanRemoteCoverUrlForTrack(request.trackKey);
+    const coverUrl = resolveCoverUrl(request.trackKey);
     if (!coverUrl || !isAllowedLanRemoteCoverUrl(coverUrl)) return;
     const response = await fetch(coverUrl);
     if (!response.ok) return;
@@ -90,7 +117,10 @@ const answerCoverRequest = async (
     reply({ requestId: request.requestId, mime, bytes });
 };
 
-export const useLanRemoteCoverResponder = (): void => {
+export const useLanRemoteCoverResponder = (library?: LanRemoteCoverLibrary): void => {
+    const libraryRef = useRef(library);
+    libraryRef.current = library;
+
     useEffect(() => {
         if (!window.electron?.onLanRemoteCoverRequest) {
             return;
@@ -101,10 +131,14 @@ export const useLanRemoteCoverResponder = (): void => {
             if (!candidate || typeof candidate.requestId !== 'string' || typeof candidate.trackKey !== 'string') {
                 return;
             }
-            void answerCoverRequest({ requestId: candidate.requestId, trackKey: candidate.trackKey }, payload => {
-                if (!active) return;
-                window.electron?.replyLanRemoteCover(payload);
-            }).catch(() => {
+            void answerCoverRequest(
+                { requestId: candidate.requestId, trackKey: candidate.trackKey },
+                payload => {
+                    if (!active) return;
+                    window.electron?.replyLanRemoteCover(payload);
+                },
+                trackKey => resolveLanRemoteCoverUrlForTrack(trackKey, libraryRef.current),
+            ).catch(() => {
                 // The hub times its cover requests out on its own; a failed read just leaves it unanswered.
             });
         });

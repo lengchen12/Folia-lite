@@ -2,10 +2,16 @@ import { useRemoteSeekRevision } from '../../../remote/useRemoteSeekRevision';
 import { useEffect, useRef, useState } from 'react';
 import type React from 'react';
 import type { RefObject } from 'react';
-import type { PlayerChromeVisibilityMode, RemoteControlCommand, RemoteControlSnapshot } from '../../../../types/remoteControl';
+import type {
+    PlayerChromeVisibilityMode,
+    RemoteControlCommand,
+    RemoteControlSnapshot,
+    RemoteControlStemMixerState,
+    RemoteControlVisualizerState,
+} from '../../../../types/remoteControl';
 import type { PlayMode } from '../../../../player/sequencing';
 import type { VideoExportState } from '../../../../types/videoExport';
-import { buildPlaybackSyncBridgeModel, buildRemoteControlSnapshotFromPlaybackSyncBridge, buildTaskbarControlsFromPlaybackSyncBridge } from '../../../../utils/playbackSyncBridge';
+import { buildPlaybackSyncBridgeModel, buildRemoteControlSnapshotFromPlaybackSyncBridge, buildRemoteVocalState, buildTaskbarControlsFromPlaybackSyncBridge } from '../../../../utils/playbackSyncBridge';
 import { getPlaybackSongKey, getPlaybackSourceRef } from '../../../../utils/appPlaybackGuards';
 import { createRemoteTrackTransitionFeed, type RemoteTrackTransitionFeed } from './remoteTrackTransitionFeed';
 import { buildRemoteQueueItems, isRemoteQueueCommand } from './remoteQueueFeed';
@@ -13,6 +19,7 @@ import { runTransportButtonAction } from './useTransportCommandRefs';
 import i18n from '../../../../i18n/config';
 import { useStableActionSurface } from '../../../../hooks/useStableCallbacks';
 import { useLanRemoteCoverResponder } from '../../../../hooks/useLanRemoteCoverResponder';
+import { useLanRemoteQueryResponder } from '../../../../hooks/useLanRemoteQueryResponder';
 import { selectDisplayCoverUrl, selectDisplayDuration, selectDisplayLyrics, selectDisplayPlayerState, selectDisplaySong, usePlaybackStore } from '../../../../stores/usePlaybackStore';
 import { useAppChromeStore } from '../../../../stores/useAppChromeStore';
 import { useThemeSettingsStore } from '../../../../stores/useThemeSettingsStore';
@@ -23,7 +30,35 @@ import { openAddToPlaylist, useAddToPlaylistStore } from '../../../../stores/use
 import { getObservedMedia } from '../../../../services/hifi/hifiMediaShim';
 import { seekHifiRoute } from '../../../hifi/hifiRouteTransport';
 import { PlayerState } from '../../../../types';
-import type { SongResult } from '../../../../types';
+import type { LocalPlaylist, LocalSong, SongResult } from '../../../../types';
+import type { Theme } from '../../../../types';
+import type { LocalLibraryDisplayCatalog } from '../../../../services/playbackAdapters';
+import { buildLocalQueue } from '../../../../services/playbackAdapters';
+import { addSongIdsToLocalPlaylist, buildCanonicalLocalSongIdIndex } from '../../../../services/localPlaylistService';
+import { appendToPlayQueue, playSongNow } from '../../../../player/playerCommands';
+import { useStemMixerStore } from '../../../../stores/useStemMixerStore';
+import { STEM_MIXER_PRESETS } from '../../../../stores/useStemMixerStore';
+import { useAudioSettingsStore } from '../../../../stores/useAudioSettingsStore';
+import {
+    AUDIO_EQUALIZER_CUSTOM_SLOT_IDS,
+    getAudioEqualizerCustomSlotIndex,
+    isAudioEqualizerCustomSlotId,
+    type AudioEqualizerModeId,
+} from '../../../../utils/audioEqualizer';
+import { AUDIO_SOUND_PRESET_IDS } from '../../../../utils/audioPresets';
+import { useHifiSettingsStore } from '../../../../stores/useHifiSettingsStore';
+import { useAutomixSettingsStore } from '../../../../stores/useAutomixSettingsStore';
+import { useVisualizerSettingsStore } from '../../../../stores/useVisualizerSettingsStore';
+import { stemMixerVocalBlock } from '../../../../services/stemMixer/stemMixerAvailability';
+import { setStemMixerEnabledWithRoute, setStemMixerVocalMode } from '../../../hifi/toggleStemMixerWithRoute';
+import { BUILTIN_VISUALIZER_BACKGROUND_MODES, BUILTIN_VISUALIZER_MODES } from '../../../../types/visualizerModes';
+import { getVisualizerModeLabel } from '../../../../components/visualizer/registry';
+import { getVisualizerBackgroundModeLabel } from '../../../../components/visualizer/backgrounds/registry';
+import {
+    buildLanRemotePlaylistSummaries,
+    isWritableLanRemotePlaylist,
+    resolveLanRemotePlaylistSongs,
+} from '../../../../utils/lanRemoteLibrary';
 
 // Bridges Electron-specific shell features without coupling to UI components.
 
@@ -74,7 +109,15 @@ type UseElectronPlaybackBridgeOptions = {
     /** Hearts the displayed song stands on (1-5), or null when it has no rating yet. */
     songRating: number | null;
     onLike?: () => void;
+    localSongs?: readonly LocalSong[];
+    localPlaylists?: readonly LocalPlaylist[];
+    localLibraryCatalog?: LocalLibraryDisplayCatalog;
+    onLocalPlaylistsChanged?: () => void | Promise<void>;
+    theme?: Theme;
 };
+
+const EMPTY_LOCAL_SONGS: readonly LocalSong[] = [];
+const EMPTY_LOCAL_PLAYLISTS: readonly LocalPlaylist[] = [];
 
 const emptyPlaybackSyncBridgeStatus = (): ElectronPlaybackSyncBridgeStatus => ({
     remoteControlOpen: false,
@@ -107,6 +150,11 @@ export const useElectronPlaybackBridge = ({
     isLiked,
     songRating,
     onLike,
+    localSongs = EMPTY_LOCAL_SONGS,
+    localPlaylists = EMPTY_LOCAL_PLAYLISTS,
+    localLibraryCatalog,
+    onLocalPlaylistsChanged,
+    theme,
 }: UseElectronPlaybackBridgeOptions) => {
     // Read here rather than passed in: all store fields or a module-level motion signal.
     const setIsTitlebarRevealed = useAppChromeStore(state => state.setIsTitlebarRevealed);
@@ -131,7 +179,20 @@ export const useElectronPlaybackBridge = ({
     const coverUrl = usePlaybackStore(selectDisplayCoverUrl);
     const duration = usePlaybackStore(selectDisplayDuration);
     const playerState = usePlaybackStore(selectDisplayPlayerState);
-    useLanRemoteCoverResponder();
+    const remoteLibraryRef = useRef({
+        songs: localSongs,
+        playlists: localPlaylists,
+        catalog: localLibraryCatalog,
+        onPlaylistsChanged: onLocalPlaylistsChanged,
+    });
+    remoteLibraryRef.current = {
+        songs: localSongs,
+        playlists: localPlaylists,
+        catalog: localLibraryCatalog,
+        onPlaylistsChanged: onLocalPlaylistsChanged,
+    };
+    useLanRemoteCoverResponder({ songs: localSongs, catalog: localLibraryCatalog });
+    useLanRemoteQueryResponder({ songs: localSongs, playlists: localPlaylists, catalog: localLibraryCatalog });
 
     const [playbackSyncBridgeStatus, setPlaybackSyncBridgeStatus] = useState<ElectronPlaybackSyncBridgeStatus>(() => emptyPlaybackSyncBridgeStatus());
     const pausedByVoiceInputRef = useRef(false);
@@ -205,6 +266,65 @@ export const useElectronPlaybackBridge = ({
     };
 
     const buildRemoteSnapshot = (options: { includeLyrics?: boolean; includeQueue?: boolean } = {}): RemoteControlSnapshot => {
+        const visualizerSettings = useVisualizerSettingsStore.getState();
+        const visualizer: RemoteControlVisualizerState = {
+            mode: visualizerSettings.visualizerMode,
+            backgroundMode: visualizerSettings.visualizerBackgroundMode,
+            modes: BUILTIN_VISUALIZER_MODES.map(mode => ({
+                id: mode,
+                label: getVisualizerModeLabel(mode, key => i18n.t(key)),
+            })),
+            backgrounds: BUILTIN_VISUALIZER_BACKGROUND_MODES.map(mode => ({
+                id: mode,
+                label: getVisualizerBackgroundModeLabel(mode, key => i18n.t(key)),
+            })),
+        };
+        const stemMixer = useStemMixerStore.getState();
+        const stemEnabled = stemMixer.stemMixerEnabled;
+        const vocalMode = stemEnabled ? stemMixer.stemMixerVocalMode : 'original';
+        const externalRoute = usePlaybackStore.getState().playbackRoute === 'external';
+        // HiFi 路线不是禁用原因：手机点「伴奏」会自动切 Web，快照只报真实阻塞与当前路线。
+        const vocalBlock = stemMixerVocalBlock({ external: externalRoute });
+        const vocal = buildRemoteVocalState({
+            active: stemEnabled && vocalBlock === null,
+            block: vocalBlock,
+            gains: stemMixer.stemMixerGains,
+            phase: stemMixer.stemMixerStatus.phase,
+            route: playbackRoute === 'hifi' ? 'hifi' : 'web',
+            mode: vocalMode,
+        });
+        const audioSettings = useAudioSettingsStore.getState();
+        const equalizerGains = [...audioSettings.audioEqualizerSettings.gains];
+        const equalizerAvailable = playbackRoute === 'web';
+        const equalizer = {
+            // 手机调音页不设独立开关：Web 输出下原始/伴奏/清唱都可直接调均衡器，HiFi 输出下禁用。
+            enabled: equalizerAvailable,
+            available: equalizerAvailable,
+            gains: equalizerGains,
+            preset: audioSettings.audioEqualizerSettings.preset,
+            presets: [...AUDIO_SOUND_PRESET_IDS, ...AUDIO_EQUALIZER_CUSTOM_SLOT_IDS],
+        };
+        const stemPreset = (Object.keys(STEM_MIXER_PRESETS) as Array<keyof typeof STEM_MIXER_PRESETS>).find(preset => (
+            STEM_MIXER_PRESETS[preset].every((gain, index) => gain === stemMixer.stemMixerGains[index])
+        )) ?? 'custom';
+        const stemMixerState: RemoteControlStemMixerState = {
+            enabled: stemEnabled && playbackRoute === 'web' && vocalBlock === null,
+            available: vocalBlock === null,
+            gains: [...stemMixer.stemMixerGains],
+            preset: stemPreset,
+            presets: ['reset', 'karaoke', 'vocals'],
+            blockedReason: vocalBlock,
+            phase: stemMixer.stemMixerStatus.phase,
+            route: playbackRoute === 'hifi' ? 'hifi' : 'web',
+        };
+        const remoteTheme = {
+            isDaylight,
+            backgroundColor: theme?.backgroundColor ?? (isDaylight ? '#f5f5f4' : '#09090b'),
+            primaryColor: theme?.primaryColor ?? (isDaylight ? '#1c1917' : '#f4f4f5'),
+            accentColor: theme?.accentColor ?? (isDaylight ? '#ea580c' : '#f4f4f5'),
+            secondaryColor: theme?.secondaryColor ?? (isDaylight ? '#44403c' : '#71717a'),
+        };
+        const { playlists } = remoteLibraryRef.current;
         const snapshot = buildRemoteControlSnapshotFromPlaybackSyncBridge(
             buildPlaybackSyncBridgeModelFromCurrentState(),
             {
@@ -213,6 +333,12 @@ export const useElectronPlaybackBridge = ({
                 playerChromeVisibilityMode,
                 subtitleContentMode,
                 trackTransition: remoteTrackTransitionFeedRef.current?.read() ?? null,
+                playlists: buildLanRemotePlaylistSummaries(playlists),
+                visualizer,
+                vocal,
+                theme: remoteTheme,
+                equalizer,
+                stemMixer: stemMixerState,
             },
         );
         const heldSong = usePlaybackStore.getState().currentSong;
@@ -391,7 +517,7 @@ export const useElectronPlaybackBridge = ({
             window.removeEventListener('resize', handleResize);
         };
         // eslint-disable-next-line react-hooks/exhaustive-deps
-    }, [cachedCoverUrl, coverUrl, currentSong, duration, effectiveLoopMode, exportState, isDaylight, isPlayerChromeHidden, playerChromeVisibilityMode, lyrics, lyricTimelineOffsetMs, mainWindowClickThroughEnabled, playbackRoute, playbackSyncBridgeStatus, playQueue, playerState, showTransparentWindowBorder, subtitleContentMode, transparentPlayerBackground, isLiked]);
+    }, [cachedCoverUrl, coverUrl, currentSong, duration, effectiveLoopMode, exportState, isDaylight, isPlayerChromeHidden, playerChromeVisibilityMode, lyrics, lyricTimelineOffsetMs, mainWindowClickThroughEnabled, playbackRoute, playbackSyncBridgeStatus, playQueue, playerState, showTransparentWindowBorder, subtitleContentMode, transparentPlayerBackground, isLiked, theme]);
 
     useEffect(() => {
         if (!window.electron?.onRemoteControlCommand) {
@@ -403,6 +529,158 @@ export const useElectronPlaybackBridge = ({
             if (isRemoteQueueCommand(command)) {
                 return;
             }
+
+            if (command.type === 'song-play') {
+                const { songs, catalog } = remoteLibraryRef.current;
+                const song = songs.find(item => item.id === command.songId);
+                if (!song) return;
+                const queue = buildLocalQueue([song], undefined, catalog);
+                if (queue.length === 0) return;
+                const mode = command.mode ?? 'queue';
+                const accepted = mode === 'now'
+                    ? playSongNow(queue[0], queue)
+                    : appendToPlayQueue(queue, mode === 'next' ? { next: true } : undefined);
+                if (!accepted) {
+                    console.warn('[LanRemote] song-play was rejected by the player', { songId: command.songId, mode });
+                }
+                return;
+            }
+
+            if (command.type === 'playlist-play') {
+                const { songs, playlists, catalog } = remoteLibraryRef.current;
+                const playlist = playlists.find(item => item.id === command.playlistId && !item.hidden);
+                if (!playlist) return;
+                const playlistSongs = resolveLanRemotePlaylistSongs(playlist, songs);
+                const queue = buildLocalQueue(playlistSongs, undefined, catalog);
+                if (queue.length === 0) return;
+                const accepted = command.mode === 'now'
+                    ? playSongNow(queue[0], queue)
+                    : appendToPlayQueue(queue);
+                if (!accepted) {
+                    console.warn('[LanRemote] playlist-play was rejected by the player', { playlistId: command.playlistId, mode: command.mode });
+                }
+                return;
+            }
+
+            if (command.type === 'playlist-add-songs') {
+                const { songs, playlists, onPlaylistsChanged } = remoteLibraryRef.current;
+                const playlist = playlists.find(item => item.id === command.playlistId && !item.hidden);
+                if (!playlist || !isWritableLanRemotePlaylist(playlist)) return;
+                const canonicalIds = buildCanonicalLocalSongIdIndex([...songs]);
+                const songById = new Map(songs.map(item => [item.id, item]));
+                const ids = command.songIds
+                    .map(id => songById.get(id))
+                    .filter((song): song is LocalSong => Boolean(song))
+                    .map(song => canonicalIds.get(song.id) ?? song.id);
+                if (ids.length === 0) return;
+                void addSongIdsToLocalPlaylist(command.playlistId, ids).then(() => (
+                    onPlaylistsChanged?.()
+                )).catch((error: unknown) => {
+                    console.warn('[LanRemote] Failed to add songs to playlist', error);
+                });
+                return;
+            }
+
+            if (command.type === 'visualizer-set') {
+                if ((BUILTIN_VISUALIZER_MODES as readonly string[]).includes(command.mode)) {
+                    useVisualizerSettingsStore.getState().handleSetVisualizerMode(
+                        command.mode,
+                        { notify: false },
+                    );
+                }
+                return;
+            }
+
+            if (command.type === 'visualizer-background-set') {
+                if ((BUILTIN_VISUALIZER_BACKGROUND_MODES as readonly string[]).includes(command.mode)) {
+                    useVisualizerSettingsStore.getState().handleSetVisualizerBackgroundMode(
+                        command.mode,
+                    );
+                }
+                return;
+            }
+
+            if (command.type === 'vocal-set') {
+                const result = setStemMixerVocalMode(command.on ? 'original' : 'accompaniment', {
+                    external: usePlaybackStore.getState().playbackRoute === 'external',
+                });
+                if (result === 'swap-failed') {
+                    console.warn('[lan-remote] vocal switch failed to move the song between engines');
+                }
+                return;
+            }
+
+            if (command.type === 'vocal-mode-set') {
+                if (command.mode !== 'original' && command.mode !== 'accompaniment' && command.mode !== 'vocals') return;
+                const result = setStemMixerVocalMode(command.mode, {
+                    external: usePlaybackStore.getState().playbackRoute === 'external',
+                });
+                if (result === 'swap-failed') {
+                    console.warn('[lan-remote] vocal mode failed to move the song between engines');
+                }
+                return;
+            }
+
+            if (command.type === 'equalizer-set') {
+                const store = useAudioSettingsStore.getState();
+                if (typeof command.preset === 'string' && (
+                    (AUDIO_SOUND_PRESET_IDS as readonly string[]).includes(command.preset)
+                    || (AUDIO_EQUALIZER_CUSTOM_SLOT_IDS as readonly string[]).includes(command.preset)
+                )) {
+                    store.handleApplyAudioSoundPreset(command.preset as AudioEqualizerModeId);
+                }
+                if (Array.isArray(command.gains) && command.gains.length === 10 && command.gains.every(gain => typeof gain === 'number' && Number.isFinite(gain))) {
+                    const current = useAudioSettingsStore.getState();
+                    const settings = current.audioEqualizerSettings;
+                    const slotId = isAudioEqualizerCustomSlotId(settings.preset)
+                        ? settings.preset
+                        : isAudioEqualizerCustomSlotId(command.preset)
+                            ? command.preset
+                            : 'custom1';
+                    const slotIndex = getAudioEqualizerCustomSlotIndex(slotId);
+                    const gains = command.gains.map(gain => Math.max(-12, Math.min(12, gain)));
+                    const customSlots = settings.customSlots.map((slot, index) => (
+                        index === slotIndex ? { ...slot, gains: [...gains] } : slot
+                    ));
+                    current.handleSetAudioEqualizerSettings({
+                        ...settings,
+                        preset: slotId,
+                        gains,
+                        customSlots,
+                    });
+                }
+                if (typeof command.enabled === 'boolean') {
+                    store.handleSetAudioEqualizerEnabled(command.enabled);
+                } else if (command.preset !== undefined || command.gains !== undefined) {
+                    if (usePlaybackStore.getState().playbackRoute === 'web') {
+                        store.handleSetAudioEqualizerEnabled(true);
+                    }
+                }
+                return;
+            }
+
+            if (command.type === 'stem-mixer-set') {
+                const store = useStemMixerStore.getState();
+                if (typeof command.preset === 'string' && command.preset in STEM_MIXER_PRESETS) {
+                    store.handleApplyStemMixerPreset(command.preset as keyof typeof STEM_MIXER_PRESETS);
+                }
+                if (Array.isArray(command.gains) && command.gains.length === 4 && command.gains.every(gain => typeof gain === 'number' && Number.isFinite(gain))) {
+                    const stems = ['drums', 'bass', 'other', 'vocals'] as const;
+                    command.gains.forEach((gain, index) => store.handleSetStemMixerGain(stems[index], gain));
+                    store.handleCommitStemMixerGains();
+                }
+                if (typeof command.enabled === 'boolean') {
+                    const external = usePlaybackStore.getState().playbackRoute === 'external';
+                    const result = command.enabled && external
+                        ? 'blocked' as const
+                        : setStemMixerEnabledWithRoute(command.enabled);
+                    if (result === 'swap-failed') {
+                        console.warn('[lan-remote] stem mixer switch failed to move the song between engines');
+                    }
+                }
+                return;
+            }
+
             if (onRemoteExportCommand?.(command)) {
                 return;
             }

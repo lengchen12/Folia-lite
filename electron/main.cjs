@@ -1135,6 +1135,9 @@ let nextLanRemoteCoverRequestId = 1;
 const LAN_REMOTE_COVER_TIMEOUT_MS = 1500;
 const LAN_REMOTE_COVER_MAX_BYTES = 512 * 1024;
 const LAN_REMOTE_COVER_MIME_TYPES = new Set(['image/jpeg', 'image/png', 'image/webp']);
+const pendingLanRemoteQueryRequests = new Map();
+let nextLanRemoteQueryRequestId = 1;
+const LAN_REMOTE_QUERY_TIMEOUT_MS = 2800;
 // Display-change timers scheduled inside whenReady; hoisted so before-quit can clear them.
 let wallpaperGeometryTimer = null;
 let wallpaperDisplaysChangedTimer = null;
@@ -1180,7 +1183,7 @@ let wallpaperModeRelaunchGeneration = 0;
 // and at right-[224px] (titlebar showing the fullscreen button), plus the media buttons that come
 // up to its left while click-through is on.
 const MAIN_WINDOW_CLICK_THROUGH_UNLOCK_HOTSPOT = {
-  width: 172,
+  width: 206,
   height: 40,
   rightInset: 176,
   topInset: 4,
@@ -1500,6 +1503,54 @@ function settlePendingLanRemoteCoverRequest(payload) {
   pending.resolve({ mime, bytes });
 }
 
+function clearPendingLanRemoteQueryRequests() {
+  for (const pending of pendingLanRemoteQueryRequests.values()) {
+    clearTimeout(pending.timeoutId);
+    pending.resolve({ ok: false, error: 'unavailable' });
+  }
+  pendingLanRemoteQueryRequests.clear();
+}
+
+function requestLanRemoteQueryFromMainWindow(payload) {
+  return new Promise((resolve) => {
+    if (
+      !payload
+      || typeof payload !== 'object'
+      || !mainWindow
+      || mainWindow.isDestroyed()
+      || !mainWindow.webContents
+      || mainWindow.webContents.isDestroyed()
+    ) {
+      resolve({ ok: false, error: 'unavailable' });
+      return;
+    }
+    const requestId = `lan-query-${nextLanRemoteQueryRequestId++}`;
+    const timeoutId = setTimeout(() => {
+      const pending = pendingLanRemoteQueryRequests.get(requestId);
+      if (!pending) {
+        return;
+      }
+      pendingLanRemoteQueryRequests.delete(requestId);
+      pending.resolve({ ok: false, error: 'timeout' });
+    }, LAN_REMOTE_QUERY_TIMEOUT_MS);
+    pendingLanRemoteQueryRequests.set(requestId, { resolve, timeoutId });
+    mainWindow.webContents.send('lan-remote-query-request', { ...payload, requestId });
+  });
+}
+
+function settlePendingLanRemoteQueryRequest(payload) {
+  if (!payload || typeof payload !== 'object' || typeof payload.requestId !== 'string') {
+    return;
+  }
+  const pending = pendingLanRemoteQueryRequests.get(payload.requestId);
+  if (!pending) {
+    return;
+  }
+  pendingLanRemoteQueryRequests.delete(payload.requestId);
+  clearTimeout(pending.timeoutId);
+  pending.resolve(payload);
+}
+
 function initializeLanRemoteHub() {
   if (lanRemoteHub) {
     return lanRemoteHub;
@@ -1509,6 +1560,7 @@ function initializeLanRemoteHub() {
     getMainWindow: () => mainWindow,
     snapshotProvider: () => latestRemoteControlSnapshot,
     sendCoverRequest: requestLanRemoteCoverFromMainWindow,
+    sendQueryRequest: requestLanRemoteQueryFromMainWindow,
     staticDir: path.join(__dirname, 'lan-remote'),
   });
   if (store.get('lan_remote_enabled') === true) {
@@ -1534,6 +1586,9 @@ function getLanRemoteStatusSnapshot() {
     token: null,
     error: null,
     clients: 0,
+    pin: null,
+    onlineCount: 0,
+    idleTimeoutMinutes: 15,
   };
 }
 
@@ -3847,6 +3902,7 @@ function createWindow(options = {}) {
   });
   win.on('closed', () => {
     clearPendingLanRemoteCoverRequests();
+    clearPendingLanRemoteQueryRequests();
     if (mainWindow === win) {
       mainWindow = null;
       nativeSmtc.suspend();
@@ -4327,6 +4383,7 @@ app.on('before-quit', () => {
   stopMainWindowClickThroughUnlockHoverMonitor();
   clearPendingWindowPlaybackHandoffRequests();
   clearPendingLanRemoteCoverRequests();
+  clearPendingLanRemoteQueryRequests();
   // A question about a window that stopped answering is taken down: the app is leaving.
   mainWindow?.__unresponsivePrompt?.abort();
   voiceInputPauseMonitor.stop();
@@ -4519,7 +4576,7 @@ ipcMain.handle('save-settings', firstParty('save-settings', (event, key, value) 
   if (isReservedAiCredentialKey(key) || isReservedHifiSettingKey(key)) {
     return getPublicSettings();
   }
-  if (key === 'lan_remote_enabled' || key === 'lan_remote_token') {
+  if (key === 'lan_remote_enabled' || key === 'lan_remote_token' || key === 'lan_remote_pin') {
     return getPublicSettings();
   }
   if (isAiCredentialKey(key)) {
@@ -5756,6 +5813,13 @@ ipcMain.on('lan-remote-cover-reply', (event, payload) => {
   settlePendingLanRemoteCoverRequest(payload);
 });
 
+ipcMain.on('lan-remote-query-reply', (event, payload) => {
+  if (!isTrustedMainWindowContents(event.sender)) {
+    return;
+  }
+  settlePendingLanRemoteQueryRequest(payload);
+});
+
 ipcMain.handle('lan-remote-get-status', (event) => {
   if (!isTrustedMainWindowContents(event.sender)) {
     throw new Error('Untrusted renderer attempted to read the LAN remote status.');
@@ -5782,6 +5846,31 @@ ipcMain.handle('lan-remote-regenerate-token', async (event) => {
   }
   const hub = initializeLanRemoteHub();
   const status = await hub.regenerateToken();
+  broadcastPlaybackSyncBridgeStatus();
+  return status;
+});
+
+ipcMain.handle('lan-remote-set-pin', async (event, pin) => {
+  if (!isTrustedMainWindowContents(event.sender)) {
+    throw new Error('Untrusted renderer attempted to change the LAN remote PIN.');
+  }
+  if (typeof pin !== 'string' || !/^\d{6}$/.test(pin)) {
+    throw new Error('Invalid LAN remote PIN.');
+  }
+  const hub = initializeLanRemoteHub();
+  try {
+    return await hub.setPin(pin);
+  } catch {
+    return hub.getStatus();
+  }
+});
+
+ipcMain.handle('lan-remote-disconnect-all', async (event) => {
+  if (!isTrustedMainWindowContents(event.sender)) {
+    throw new Error('Untrusted renderer attempted to disconnect LAN remote devices.');
+  }
+  const hub = initializeLanRemoteHub();
+  const status = await hub.disconnectAll();
   broadcastPlaybackSyncBridgeStatus();
   return status;
 });

@@ -2,13 +2,14 @@
 import React, { act } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import type { SongResult } from '../../../src/types';
+import type { LocalSong, SongResult } from '../../../src/types';
 import type { LanRemoteCoverReply, LanRemoteCoverRequest } from '../../../src/types/lanRemote';
 import { usePlaybackStore } from '../../../src/stores/usePlaybackStore';
 import {
     isAllowedLanRemoteCoverUrl,
     resolveLanRemoteCoverUrlForTrack,
     useLanRemoteCoverResponder,
+    type LanRemoteCoverLibrary,
 } from '../../../src/hooks/useLanRemoteCoverResponder';
 
 // test/unit/hooks/lanRemoteCoverResponder.test.ts
@@ -50,19 +51,33 @@ const unsubscribe = vi.fn();
 const reply = vi.fn<(payload: LanRemoteCoverReply) => void>();
 const fetchMock = vi.fn();
 
-const Probe = () => {
-    useLanRemoteCoverResponder();
+const Probe = ({ library }: { library?: LanRemoteCoverLibrary }) => {
+    useLanRemoteCoverResponder(library);
     return null;
 };
 
-const mount = async () => {
+const mount = async (library?: LanRemoteCoverLibrary) => {
     host = document.createElement('div');
     document.body.append(host);
     root = createRoot(host);
     await act(async () => {
-        root!.render(React.createElement(Probe));
+        root!.render(React.createElement(Probe, { library }));
     });
 };
+
+const librarySongOf = (id: string, coverAssetId: string): LocalSong => ({
+    id,
+    fileName: `${id}.mp3`,
+    filePath: `Music/${id}.mp3`,
+    title: `Song ${id}`,
+    titleOrigin: 'import',
+    importedMetadata: { title: `Song ${id}`, titleSource: 'embedded', artistNames: [] },
+    duration: 1000,
+    fileSize: 1,
+    mimeType: 'audio/mpeg',
+    addedAt: 1,
+    localCoverAssetId: coverAssetId,
+});
 
 const emit = async (request: LanRemoteCoverRequest) => {
     await act(async () => {
@@ -85,6 +100,7 @@ beforeEach(() => {
             return unsubscribe;
         },
         replyLanRemoteCover: reply,
+        hasLocalCoverAsset: () => true,
     };
     usePlaybackStore.setState({
         currentSong: songOf('track-1', 'folia-cover://cover/1'),
@@ -142,6 +158,16 @@ describe('resolveLanRemoteCoverUrlForTrack', () => {
         expect(resolveLanRemoteCoverUrlForTrack('local:track-1')).toBe('folia-cover://cover/1');
         expect(resolveLanRemoteCoverUrlForTrack('local:not-in-queue')).toBeNull();
     });
+
+    it('ignores a cached cover left over from the previous song after a track switch', () => {
+        usePlaybackStore.setState({
+            currentSong: songOf('track-2', 'folia-cover://cover/2'),
+            cachedCoverUrl: 'folia-cover://cover/1',
+            transitionDisplay: null,
+        });
+
+        expect(resolveLanRemoteCoverUrlForTrack('local:track-2')).toBe('folia-cover://cover/2');
+    });
 });
 
 describe('useLanRemoteCoverResponder', () => {
@@ -155,6 +181,25 @@ describe('useLanRemoteCoverResponder', () => {
         expect(payload.requestId).toBe('r1');
         expect(payload.mime).toBe('image/png');
         expect(new Uint8Array(payload.bytes)).toEqual(PNG);
+    });
+
+    it('falls back to songs in the local library when the track is not playing or queued', async () => {
+        const library: LanRemoteCoverLibrary = {
+            songs: [librarySongOf('lib-1', `sha256:${'c'.repeat(64)}`)],
+            catalog: { entities: [], assignments: [] },
+        };
+        const expected = resolveLanRemoteCoverUrlForTrack('local:lib-1', library);
+        expect(expected).toMatch(/^folia-cover:\/\/asset\/sha256(%3A|:)c{64}/);
+        usePlaybackStore.setState({
+            currentSong: null,
+            playQueue: [],
+            transitionDisplay: null,
+        });
+        fetchMock.mockResolvedValue(responseOf(PNG, 'image/png'));
+        await mount(library);
+        await emit({ requestId: 'r-lib', trackKey: 'local:lib-1' });
+        expect(fetchMock).toHaveBeenCalledWith(expected);
+        expect(reply.mock.calls[0][0]).toMatchObject({ requestId: 'r-lib', mime: 'image/png' });
     });
 
     it('falls back to content-type and URL extension when bytes are not a recognized image', async () => {

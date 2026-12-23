@@ -10,6 +10,8 @@ import {
     CLICK_THROUGH_UNLOCK_BUTTON_RIGHT_OFFSET_WITH_FULLSCREEN_BUTTON,
     CLICK_THROUGH_UNLOCK_BUTTON_WIDTH,
     CLICK_THROUGH_MEDIA_CONTROLS_GAP,
+    CLICK_THROUGH_TITLEBAR_ENTRIES_WIDTH,
+    CLICK_THROUGH_TITLEBAR_ENTRY_GAP,
     CLICK_THROUGH_UNLOCK_BUTTON_GAP,
     CLICK_THROUGH_UNLOCK_HOTSPOT,
     isWithinClickThroughUnlockHotspot,
@@ -73,7 +75,20 @@ describe('click-through unlock hotspot', () => {
         const extent = (hasFullscreenButton: boolean) => resolveWindowControlsExtent({ hasFullscreenButton });
         expect(extent(false) + CLICK_THROUGH_UNLOCK_BUTTON_GAP).toBe(CLICK_THROUGH_UNLOCK_BUTTON_RIGHT_OFFSET);
         expect(extent(true) + CLICK_THROUGH_UNLOCK_BUTTON_GAP).toBe(CLICK_THROUGH_UNLOCK_BUTTON_RIGHT_OFFSET_WITH_FULLSCREEN_BUTTON);
-        expect(extent(false) + CLICK_THROUGH_UNLOCK_BUTTON_GAP + CLICK_THROUGH_UNLOCK_BUTTON_WIDTH + CLICK_THROUGH_MEDIA_CONTROLS_GAP).toBe(CLICK_THROUGH_MEDIA_CONTROLS_RIGHT_OFFSET);
+        expect(CLICK_THROUGH_TITLEBAR_ENTRIES_WIDTH).toBe(CLICK_THROUGH_UNLOCK_BUTTON_WIDTH * 2 + CLICK_THROUGH_TITLEBAR_ENTRY_GAP);
+        expect(extent(false) + CLICK_THROUGH_UNLOCK_BUTTON_GAP + CLICK_THROUGH_TITLEBAR_ENTRIES_WIDTH + CLICK_THROUGH_MEDIA_CONTROLS_GAP).toBe(CLICK_THROUGH_MEDIA_CONTROLS_RIGHT_OFFSET);
+        expect(extent(true) + CLICK_THROUGH_UNLOCK_BUTTON_GAP + CLICK_THROUGH_TITLEBAR_ENTRIES_WIDTH + CLICK_THROUGH_MEDIA_CONTROLS_GAP).toBe(CLICK_THROUGH_MEDIA_CONTROLS_RIGHT_OFFSET_WITH_FULLSCREEN_BUTTON);
+    });
+
+    it.each([
+        ['without the fullscreen button', CLICK_THROUGH_UNLOCK_BUTTON_RIGHT_OFFSET],
+        ['with the fullscreen button', CLICK_THROUGH_UNLOCK_BUTTON_RIGHT_OFFSET_WITH_FULLSCREEN_BUTTON],
+    ])('covers both titlebar entry buttons %s', (_label, rightOffset) => {
+        const entriesRight = VIEWPORT_WIDTH - rightOffset;
+        const entriesLeft = entriesRight - CLICK_THROUGH_TITLEBAR_ENTRIES_WIDTH;
+        for (let x = entriesLeft + 1; x <= entriesRight - 1; x += 1) {
+            expect(isWithinClickThroughUnlockHotspot(x, BUTTON_CENTER_Y, VIEWPORT_WIDTH)).toBe(true);
+        }
     });
 
     it('anchors the window buttons to their configured edge', () => {
@@ -88,7 +103,7 @@ describe('click-through unlock hotspot', () => {
     )('covers the lock and the media buttons in the main process: %o', ({ side, hasFullscreenButton }) => {
         const hotspot = CLICK_THROUGH_UNLOCK_HOTSPOT;
         const lockStart = resolveWindowControlsExtent({ hasFullscreenButton }) + CLICK_THROUGH_UNLOCK_BUTTON_GAP;
-        const mediaEnd = lockStart + CLICK_THROUGH_UNLOCK_BUTTON_WIDTH + CLICK_THROUGH_MEDIA_CONTROLS_GAP + CLICK_THROUGH_MEDIA_CONTROLS_WIDTH;
+        const mediaEnd = lockStart + CLICK_THROUGH_TITLEBAR_ENTRIES_WIDTH + CLICK_THROUGH_MEDIA_CONTROLS_GAP + CLICK_THROUGH_MEDIA_CONTROLS_WIDTH;
         const inside = (fromEdge: number) => isCursorInsideUnlockHotspot({
             bounds: { x: 0, y: 0, width: VIEWPORT_WIDTH },
             cursor: { x: side === 'left' ? fromEdge : VIEWPORT_WIDTH - fromEdge, y: BUTTON_CENTER_Y },

@@ -36,6 +36,8 @@ import HistoryDayPanel from './components/app/overlays/history-day/HistoryDayPan
 import EffectsPanel from './components/effects-panel/EffectsPanel';
 import QueuePanel from './components/app/overlays/queue-panel/QueuePanel';
 import SectionWhyPanel from './components/app/overlays/section-why/SectionWhyPanel';
+import LanRemotePanel from './components/lan-remote/LanRemotePanel';
+import { openLanRemotePanel } from './stores/useLanRemotePanelStore';
 import SearchBox from './components/app/overlays/search-box/SearchBox';
 import { useDoubleTabSearch } from './hooks/useDoubleTabSearch';
 import { PlaybackEntryViewPrompt } from './components/modal/playback-entry-view/PlaybackEntryViewPrompt';
@@ -1144,6 +1146,11 @@ export default function App() {
         isLiked: isLocalSongLiked(displaySong),
         songRating: localSongRating(displaySong),
         onLike: handleLike,
+        localSongs,
+        localPlaylists,
+        localLibraryCatalog,
+        onLocalPlaylistsChanged: loadLocalPlaylists,
+        theme,
     });
 
     usePlaybackVisualizerBridge({
@@ -2195,6 +2202,9 @@ export default function App() {
             onEnterWallpaperMode={() => {
                 useDesktopSettingsStore.getState().handleToggleWallpaperMode(true);
             }}
+            onOpenLanRemote={() => {
+                openLanRemotePanel();
+            }}
             onClickThroughTransportAction={(action) => runTransportButtonAction({ ...transportCommandRefs, isNowPlayingControlDisabledRef, audioRef }, action)}
             audioElement={<>
                 {renderAudioDeck('A', automix.registerDeckA)}
@@ -2359,6 +2369,7 @@ export default function App() {
                 readOnly={Boolean(queuePanelPreview)}
             />
             <SectionWhyPanel isDaylight={isDaylight} />
+            <LanRemotePanel isDaylight={isDaylight} theme={theme} />
             {/* 双击 Ctrl 的搜索框：任何视图都能呼出，回车后落到首页的搜索态。 */}
             <SearchBox isDaylight={isDaylight} onSearch={navigateToSearch} />
 

@@ -23,7 +23,8 @@ export type FloatingLayerId =
     | 'year-review'
     | 'lyrics-rebuild'
     | 'song-match'
-    | 'section-why';
+    | 'section-why'
+    | 'lan-remote';
 
 type FloatingLayerState = {
     /** 当前唯一打开着的临时浮层；null 表示没有。 */

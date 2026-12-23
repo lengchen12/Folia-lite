@@ -51,6 +51,15 @@ export type RemoteControlCommand =
     | { type: 'next' }
     | { type: 'seek'; time: number }
     | { type: 'cycle-loop-mode' }
+    | { type: 'song-play'; songId: string; mode?: 'queue' | 'next' | 'now' }
+    | { type: 'playlist-play'; playlistId: string; mode: 'now' | 'queue' }
+    | { type: 'playlist-add-songs'; playlistId: string; songIds: string[] }
+    | { type: 'visualizer-set'; mode: string }
+    | { type: 'visualizer-background-set'; mode: string }
+    | { type: 'vocal-set'; on: boolean }
+    | { type: 'vocal-mode-set'; mode: RemoteControlVocalMode }
+    | { type: 'equalizer-set'; enabled?: boolean; preset?: string; gains?: number[] }
+    | { type: 'stem-mixer-set'; enabled?: boolean; preset?: string; gains?: number[] }
     | { type: 'resize-main-window'; width: number; height: number }
     | { type: 'set-main-window-border-visible'; visible: boolean }
     | { type: 'set-main-window-click-through'; enabled: boolean }
@@ -65,6 +74,69 @@ export type RemoteControlCommand =
     | { type: 'toggle-like' }
     | { type: 'add-to-playlist' }
     | RemoteQueueCommand;
+
+export interface RemoteControlPlaylistSummary {
+    id: string;
+    name: string;
+    trackCount: number;
+    writable: boolean;
+}
+
+export interface RemoteControlVisualizerOption {
+    id: string;
+    label: string;
+}
+
+export interface RemoteControlVisualizerState {
+    mode: string;
+    backgroundMode: string | null;
+    modes: RemoteControlVisualizerOption[];
+    backgrounds: RemoteControlVisualizerOption[];
+}
+
+export type RemoteControlVocalReason = 'automix' | 'external' | 'noGpu' | 'tooSlow' | null;
+export type RemoteControlVocalMode = 'original' | 'accompaniment' | 'vocals';
+
+export interface RemoteControlVocalState {
+    /** True while the stem mixer is actively playing the karaoke preset (vocals gain at 0). */
+    muted: boolean;
+    /** 播放器三态：原始（原样输出）、伴奏（去人声）、清唱（只留人声）。 */
+    mode: RemoteControlVocalMode;
+    /** Device capability is present (no real blocker); HiFi route is not a blocker, the switch moves the song to Web. */
+    available: boolean;
+    reason: RemoteControlVocalReason;
+    phase: string | null;
+    progress?: number | null;
+    /** Current playback route, for the phone's "switching to Web / back to HiFi" state. */
+    route: 'web' | 'hifi';
+}
+
+export interface RemoteControlThemeState {
+    isDaylight: boolean;
+    backgroundColor: string;
+    primaryColor: string;
+    accentColor: string;
+    secondaryColor: string;
+}
+
+export interface RemoteControlEqualizerState {
+    enabled: boolean;
+    available: boolean;
+    gains: number[];
+    preset: string;
+    presets: string[];
+}
+
+export interface RemoteControlStemMixerState {
+    enabled: boolean;
+    available: boolean;
+    gains: number[];
+    preset: string;
+    presets: string[];
+    blockedReason: RemoteControlVocalReason;
+    phase: string | null;
+    route: 'web' | 'hifi';
+}
 
 export interface RemoteControlSnapshot {
     hasTrack: boolean;
@@ -115,4 +187,11 @@ export interface RemoteControlSnapshot {
     queue?: readonly RemoteQueueItem[];
     /** Key of the song the player holds (during an AutoMix blend the incoming one; `trackKey` is the audible one). */
     queuePlayingKey?: string | null;
+    /** Non-hidden playlists, newest snapshot first; capped by the LAN hub. */
+    playlists?: readonly RemoteControlPlaylistSummary[];
+    visualizer?: RemoteControlVisualizerState;
+    vocal?: RemoteControlVocalState;
+    theme?: RemoteControlThemeState;
+    equalizer?: RemoteControlEqualizerState;
+    stemMixer?: RemoteControlStemMixerState;
 }

@@ -15,7 +15,10 @@ import {
 import { stemMixerBlock } from '../../../services/stemMixer/stemMixerAvailability';
 import { useStemExportStore } from '../../../stores/useStemExportStore';
 import { STEM_VOCAL_PERCENTS, normalizeStemVocalPercent, type StemVocalPercent } from '../../../services/stemMixer/stemExport';
-import { toggleStemMixerWithRoute } from '../../hifi/toggleStemMixerWithRoute';
+import {
+    applyStemMixerPreset,
+    setStemMixerEnabledWithRoute,
+} from '../../hifi/toggleStemMixerWithRoute';
 import { useAudioSettingsStore } from '../../../stores/useAudioSettingsStore';
 import { usePlaybackStore } from '../../../stores/usePlaybackStore';
 import { useHifiSettingsStore } from '../../../stores/useHifiSettingsStore';
@@ -65,7 +68,6 @@ const StemMixerSection: React.FC<StemMixerSectionProps> = ({ isHifiRoute, isExte
     const status = useStemMixerStore(state => state.stemMixerStatus);
     const setGain = useStemMixerStore(state => state.handleSetStemMixerGain);
     const commitGains = useStemMixerStore(state => state.handleCommitStemMixerGains);
-    const applyPreset = useStemMixerStore(state => state.handleApplyStemMixerPreset);
     const automixEnabled = useAutomixSettingsStore(state => state.automixEnabled);
     // 全局用 Web 引擎时分轨开关必须开着、也不许关：分轨只在 Web 上存在。
     const hifiSettingOn = useHifiSettingsStore(state => state.enabled);
@@ -234,7 +236,7 @@ const StemMixerSection: React.FC<StemMixerSectionProps> = ({ isHifiRoute, isExte
                         type="button"
                         aria-pressed={chosen === preset}
                         className={`${CHIP_CLASS} ${chosen === preset ? CHIP_CHOSEN : CHIP_IDLE}`}
-                        onClick={() => applyPreset(preset)}
+                        onClick={() => applyStemMixerPreset(preset)}
                     >
                         {t(`ui.stemMixer.preset.${preset}`)}
                     </button>
@@ -288,7 +290,7 @@ const StemMixerSection: React.FC<StemMixerSectionProps> = ({ isHifiRoute, isExte
                             onChange={next => {
                                 if (forcedOn) return;
                                 setRouteNote(null);
-                                if (toggleStemMixerWithRoute(next) === 'swap-failed') {
+                                if (setStemMixerEnabledWithRoute(next) === 'swap-failed') {
                                     setRouteNote(t('ui.stemMixer.swapFailed'));
                                 }
                             }}

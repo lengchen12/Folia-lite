@@ -22,6 +22,9 @@ type LanRemoteStatus = {
     addresses: Array<{ address: string; iface: string }>;
     error: { code: string; detail?: string } | null;
     clients: number;
+    pin: string | null;
+    onlineCount: number;
+    idleTimeoutMinutes: number;
 };
 
 type LanRemoteHub = {
@@ -30,6 +33,8 @@ type LanRemoteHub = {
     setEnabled: (enabled: boolean) => Promise<LanRemoteStatus>;
     getStatus: () => LanRemoteStatus;
     regenerateToken: () => Promise<LanRemoteStatus>;
+    setPin: (pin: string) => Promise<LanRemoteStatus>;
+    disconnectAll: () => Promise<LanRemoteStatus>;
     notifySnapshot: (snapshot: unknown) => void;
     shutdown: () => Promise<void>;
 };
@@ -93,6 +98,51 @@ const baseSnapshot = () => ({
     canLike: true,
     songRating: 4,
     trackTransition: { kind: 'blend' },
+    playlists: [
+        { id: 'pl-1', name: 'My Mix', trackCount: 3, writable: true, extra: 'drop' },
+        { id: 'favorite', name: 'Liked', trackCount: 7, writable: false },
+    ],
+    visualizer: {
+        mode: 'bars',
+        backgroundMode: 'latent',
+        modes: [{ id: 'bars', label: 'Bars' }],
+        backgrounds: [{ id: 'latent', label: 'Latent' }],
+    },
+    vocal: {
+        muted: true,
+        available: true,
+        reason: null,
+        phase: 'ready',
+        progress: null,
+        route: 'web',
+    },
+    theme: {
+        isDaylight: false,
+        backgroundColor: '#09090b',
+        primaryColor: 'rgb(244, 244, 245)',
+        accentColor: '#6ea8ff',
+        secondaryColor: '#71717a',
+        extra: 'drop',
+    },
+    equalizer: {
+        enabled: true,
+        available: true,
+        gains: [0, 1, 2, 3, 4, 5, 6, 7, 8, 9],
+        preset: 'lofi',
+        presets: ['flat', 'lofi', 'custom1'],
+        extra: 'drop',
+    },
+    stemMixer: {
+        enabled: false,
+        available: true,
+        gains: [1, 1, 1, 0.5],
+        preset: 'custom',
+        presets: ['reset', 'karaoke', 'vocals'],
+        blockedReason: null,
+        phase: 'off',
+        route: 'web',
+        extra: 'drop',
+    },
     lyrics: {
         lines: [{
             fullText: 'Hello',
@@ -178,6 +228,8 @@ const startHub = async (options: {
     snapshot?: unknown;
     mainWindow?: MainWindowStub;
     sendCoverRequest?: (key: string) => Promise<unknown>;
+    sendQueryRequest?: (payload: unknown) => Promise<unknown> | unknown;
+    queryTimeoutMs?: number;
     port?: number;
 } = {}) => {
     const store = options.store ?? createStore();
@@ -187,6 +239,8 @@ const startHub = async (options: {
         getMainWindow: () => mainWindow,
         snapshotProvider: () => options.snapshot ?? null,
         sendCoverRequest: options.sendCoverRequest,
+        sendQueryRequest: options.sendQueryRequest,
+        ...(options.queryTimeoutMs !== undefined ? { queryTimeoutMs: options.queryTimeoutMs } : {}),
         ...(options.port !== undefined ? { port: options.port } : {}),
     });
     const status = await hub.setEnabled(true);
@@ -233,6 +287,25 @@ const sseClient = (port: number, token: string) => new Promise<{
     });
     req.on('error', reject);
 });
+
+let connectCounter = 0;
+const connectSession = async (port: number, mainToken: string, deviceId?: string): Promise<string> => {
+    connectCounter += 1;
+    const res = await request(port, '/api/connect', {
+        method: 'POST',
+        headers: {
+            Host: `127.0.0.1:${port}`,
+            'X-Folia-Token': mainToken,
+            'Content-Type': 'application/json',
+        },
+        body: JSON.stringify({ deviceId: deviceId ?? `test-device-${connectCounter}` }),
+    });
+    expect(res.status).toBe(200);
+    const json = res.json() as { ok: boolean; sessionToken: string };
+    expect(json.ok).toBe(true);
+    expect(json.sessionToken).toMatch(/^[A-Za-z0-9_-]{43}$/);
+    return json.sessionToken;
+};
 
 const getFreePort = () => new Promise<number>((resolve, reject) => {
     const server = net.createServer();
@@ -330,14 +403,14 @@ describe('LAN remote hub', () => {
         }
         const health = await request(port, '/api/health', { headers: { Host: host } });
         expect(health.status).toBe(200);
-        expect(health.json()).toEqual({ ok: true });
+        expect(health.json()).toEqual({ ok: true, online: 0 });
     });
 
     it('requires the token for every API route and returns only whitelisted snapshot fields', async () => {
         const snapshot = baseSnapshot();
         const { status } = await startHub({ snapshot });
         const port = status.port;
-        const token = status.token as string;
+        const token = await connectSession(port, status.token as string);
         const host = `127.0.0.1:${port}`;
 
         expect((await request(port, '/api/snapshot', { headers: { Host: host } })).status).toBe(401);
@@ -373,22 +446,63 @@ describe('LAN remote hub', () => {
             clockRevision: 4,
             trackTransition: null,
             queue: [{ key: 'track-1', title: 'Song', artist: 'Artist', tag: null }],
-            lyrics: {
-                lines: [{
-                    fullText: 'Hello',
-                    translation: '你好',
-                    romanization: 'ni hao',
-                    startTime: 0,
-                    endTime: 2,
-                }],
+            playlists: [
+                { id: 'pl-1', name: 'My Mix', trackCount: 3, writable: true },
+                { id: 'favorite', name: 'Liked', trackCount: 7, writable: false },
+            ],
+            visualizer: {
+                mode: 'bars',
+                backgroundMode: 'latent',
+                modes: [{ id: 'bars', label: 'Bars' }],
+                backgrounds: [{ id: 'latent', label: 'Latent' }],
+            },
+            vocal: {
+                muted: true,
+                available: true,
+                reason: null,
+                phase: 'ready',
+                progress: null,
+                route: 'web',
+            },
+            theme: {
+                isDaylight: false,
+                backgroundColor: '#09090b',
+                primaryColor: 'rgb(244, 244, 245)',
+                accentColor: '#6ea8ff',
+                secondaryColor: '#71717a',
+            },
+            equalizer: {
+                enabled: true,
+                available: true,
+                gains: [0, 1, 2, 3, 4, 5, 6, 7, 8, 9],
+                preset: 'lofi',
+                presets: ['flat', 'lofi', 'custom1'],
+            },
+            stemMixer: {
+                enabled: false,
+                available: true,
+                gains: [1, 1, 1, 0.5],
+                preset: 'custom',
+                presets: ['reset', 'karaoke', 'vocals'],
+                blockedReason: null,
+                phase: 'off',
+                route: 'web',
             },
         });
+        expect(json).not.toHaveProperty('lyrics');
         expect(json).not.toHaveProperty('mainWindowClickThroughEnabled');
         expect(json).not.toHaveProperty('exportState');
         expect(json).not.toHaveProperty('playerChromeVisibilityMode');
+        expect(json).not.toHaveProperty('isLiked');
+        expect(json).not.toHaveProperty('canLike');
+        expect(json).not.toHaveProperty('songRating');
         expect((json.queue as Array<Record<string, unknown>>)[0]).not.toHaveProperty('duration');
         expect((json.queue as Array<Record<string, unknown>>)[0]).not.toHaveProperty('coverUrl');
-        expect((json.lyrics as { lines: Array<Record<string, unknown>> }).lines[0]).not.toHaveProperty('words');
+        expect((json.playlists as Array<Record<string, unknown>>)[0]).toEqual({
+            id: 'pl-1', name: 'My Mix', trackCount: 3, writable: true,
+        });
+        expect((json.visualizer as Record<string, unknown>).modes).toEqual([{ id: 'bars', label: 'Bars' }]);
+        expect(json.vocal).toEqual({ muted: true, mode: 'original', available: true, reason: null, phase: 'ready', progress: null, route: 'web' });
     });
 
     it('rejects invalid Host headers, wrong ports and cross-origin requests', async () => {
@@ -408,7 +522,8 @@ describe('LAN remote hub', () => {
         const snapshot = baseSnapshot();
         const { hub, status } = await startHub({ snapshot });
         const port = status.port;
-        const token = status.token as string;
+        const mainToken = status.token as string;
+        const token = await connectSession(port, mainToken);
 
         const client = await sseClient(port, token);
         expect(client.res.statusCode).toBe(200);
@@ -422,28 +537,36 @@ describe('LAN remote hub', () => {
 
         const rotated = await hub.regenerateToken();
         await client.closed;
-        expect(rotated.token).not.toBe(token);
+        expect(rotated.token).not.toBe(mainToken);
         expect((await request(port, `/api/snapshot?t=${token}`, { headers: { Host: `127.0.0.1:${port}` } })).status).toBe(401);
-        expect((await request(port, `/api/snapshot?t=${rotated.token}`, { headers: { Host: `127.0.0.1:${port}` } })).status).toBe(200);
+        const nextToken = await connectSession(port, rotated.token as string);
+        expect((await request(port, `/api/snapshot?t=${nextToken}`, { headers: { Host: `127.0.0.1:${port}` } })).status).toBe(200);
     });
 
-    it('caps concurrent SSE clients at eight', async () => {
+    it('caps concurrent SSE clients at sixteen', async () => {
         const { status } = await startHub({ snapshot: baseSnapshot() });
         const port = status.port;
-        const token = status.token as string;
-        const clients = await Promise.all(Array.from({ length: 8 }, () => sseClient(port, token)));
+        const mainToken = status.token as string;
+        const tokens = await Promise.all(Array.from({ length: 16 }, () => connectSession(port, mainToken)));
+        const clients = await Promise.all(tokens.map(token => sseClient(port, token)));
         await Promise.all(clients.map(client => client.waitFor('event: snapshot')));
 
-        const extra = await request(port, `/api/events?t=${token}`, { headers: { Host: `127.0.0.1:${port}` } });
+        const extraToken = await connectSession(port, mainToken);
+        const extra = await request(port, `/api/events?t=${extraToken}`, { headers: { Host: `127.0.0.1:${port}` } });
         expect(extra.status).toBe(503);
         expect(extra.json()).toEqual({ error: 'too-many-clients' });
+
+        // Reconnecting the same session must replace its old stream instead of hitting the cap.
+        const replacement = await sseClient(port, tokens[0]);
+        expect(replacement.res.statusCode).toBe(200);
+        await replacement.waitFor('event: snapshot');
     });
 
     it('forwards whitelisted commands, clamps seek, and rejects everything else', async () => {
         const snapshot = baseSnapshot();
         const { mainWindow, status } = await startHub({ snapshot });
         const port = status.port;
-        const token = status.token as string;
+        const token = await connectSession(port, status.token as string);
         const host = `127.0.0.1:${port}`;
         const post = (body: unknown, headers: Record<string, string> = {}) => request(port, '/api/command', {
             method: 'POST',
@@ -506,7 +629,7 @@ describe('LAN remote hub', () => {
             });
             const res2 = await request(s2.port, '/api/command', {
                 method: 'POST',
-                headers: { Host: `127.0.0.1:${s2.port}`, 'X-Folia-Token': s2.token as string, 'Content-Type': 'application/json' },
+                headers: { Host: `127.0.0.1:${s2.port}`, 'X-Folia-Token': await connectSession(s2.port, s2.token as string), 'Content-Type': 'application/json' },
                 body: JSON.stringify({ type: 'play-pause' }),
             });
             expect(res2.status).toBe(200);
@@ -517,10 +640,288 @@ describe('LAN remote hub', () => {
         expect(noWindow).toBe(true);
     });
 
+    it('forwards the KTV commands with normalized payloads and rejects malformed ones', async () => {
+        const { mainWindow, status } = await startHub({ snapshot: baseSnapshot() });
+        const port = status.port;
+        const token = await connectSession(port, status.token as string);
+        const host = `127.0.0.1:${port}`;
+        const post = (body: unknown) => request(port, '/api/command', {
+            method: 'POST',
+            headers: {
+                Host: host,
+                'X-Folia-Token': token,
+                'Content-Type': 'application/json',
+            },
+            body: JSON.stringify(body),
+        });
+
+        const accepted = [
+            [{ type: 'song-play', songId: 'local-1' }, { type: 'song-play', songId: 'local-1', mode: 'queue' }],
+            [{ type: 'song-play', songId: 'local-1', mode: 'next' }, { type: 'song-play', songId: 'local-1', mode: 'next' }],
+            [{ type: 'song-play', songId: 'local-1', mode: 'now', extra: true }, { type: 'song-play', songId: 'local-1', mode: 'now' }],
+            [{ type: 'playlist-play', playlistId: 'pl-1', mode: 'now' }, { type: 'playlist-play', playlistId: 'pl-1', mode: 'now' }],
+            [{ type: 'playlist-play', playlistId: 'pl-1', mode: 'queue' }, { type: 'playlist-play', playlistId: 'pl-1', mode: 'queue' }],
+            [
+                { type: 'playlist-add-songs', playlistId: 'pl-1', songIds: ['s1', 's2'] },
+                { type: 'playlist-add-songs', playlistId: 'pl-1', songIds: ['s1', 's2'] },
+            ],
+            [{ type: 'visualizer-set', mode: 'bars' }, { type: 'visualizer-set', mode: 'bars' }],
+            [{ type: 'visualizer-background-set', mode: 'latent' }, { type: 'visualizer-background-set', mode: 'latent' }],
+            [{ type: 'vocal-set', on: true }, { type: 'vocal-set', on: true }],
+            [{ type: 'vocal-set', on: false }, { type: 'vocal-set', on: false }],
+            [{ type: 'vocal-mode-set', mode: 'original' }, { type: 'vocal-mode-set', mode: 'original' }],
+            [{ type: 'vocal-mode-set', mode: 'accompaniment' }, { type: 'vocal-mode-set', mode: 'accompaniment' }],
+            [{ type: 'vocal-mode-set', mode: 'vocals' }, { type: 'vocal-mode-set', mode: 'vocals' }],
+            [
+                { type: 'equalizer-set', preset: 'lofi', enabled: true },
+                { type: 'equalizer-set', preset: 'lofi', enabled: true },
+            ],
+            [
+                { type: 'stem-mixer-set', gains: [0.5, 1, 1.25, 0] },
+                { type: 'stem-mixer-set', gains: [0.5, 1, 1.25, 0] },
+            ],
+        ] as const;
+        for (const [sent, forwarded] of accepted) {
+            const res = await post(sent);
+            expect(res.status, JSON.stringify(sent)).toBe(200);
+            expect(mainWindow.webContents.send).toHaveBeenLastCalledWith('remote-control-command', forwarded);
+        }
+        // The command limiter is 20/s; keep the malformed-command batch out of the accepted batch's window.
+        await new Promise(resolve => setTimeout(resolve, 1100));
+
+        const rejected = [
+            { type: 'song-play' },
+            { type: 'song-play', songId: '' },
+            { type: 'song-play', songId: 's'.repeat(101) },
+            { type: 'song-play', songId: 's1', mode: 'replace' },
+            { type: 'playlist-play', playlistId: 'pl-1', mode: 'next' },
+            { type: 'playlist-play', playlistId: 'bad id', mode: 'now' },
+            { type: 'playlist-add-songs', playlistId: 'pl-1', songIds: [] },
+            { type: 'playlist-add-songs', playlistId: 'pl-1', songIds: Array.from({ length: 51 }, (_, i) => `s${i}`) },
+            { type: 'playlist-add-songs', playlistId: 'pl-1', songIds: [1] },
+            { type: 'visualizer-set', mode: 'Bars' },
+            { type: 'visualizer-set', mode: 'a'.repeat(41) },
+            { type: 'visualizer-background-set', mode: '' },
+            { type: 'vocal-set', on: 1 },
+            { type: 'vocal-set' },
+            { type: 'equalizer-set' },
+            { type: 'equalizer-set', gains: [0, 1] },
+            { type: 'stem-mixer-set', preset: 'bad preset' },
+            { type: 'stem-mixer-set', enabled: 'yes' },
+            { type: 'toggle-like' },
+        ];
+        const sentBefore = mainWindow.webContents.send.mock.calls.length;
+        for (const command of rejected) {
+            const res = await post(command);
+            expect(res.status, JSON.stringify(command)).toBe(400);
+            expect(res.json()).toEqual({ error: 'invalid-command' });
+        }
+        await new Promise(resolve => setTimeout(resolve, 1100));
+        for (const command of [
+            { type: 'vocal-mode-set' },
+            { type: 'vocal-mode-set', mode: 'karaoke' },
+        ]) {
+            const res = await post(command);
+            expect(res.status, JSON.stringify(command)).toBe(400);
+            expect(res.json()).toEqual({ error: 'invalid-command' });
+        }
+        expect(mainWindow.webContents.send).toHaveBeenCalledTimes(sentBefore);
+    });
+
+    it('answers search and playlist queries through the responder with strict validation', async () => {
+        const sendQueryRequest = vi.fn();
+        const tracks = Array.from({ length: 45 }, (_, index) => ({
+            songId: `s${index}`,
+            key: `local:s${index}`,
+            title: `Title ${index}`,
+            artist: 'Artist',
+            album: 'Album',
+            durationMs: 120000,
+            coverUrl: 'https://example.com/cover.jpg',
+            extra: 'drop',
+        }));
+        sendQueryRequest.mockImplementation(async (payload: { kind: string }) => (
+            payload.kind === 'search'
+                ? {
+                    requestId: 'ignored',
+                    ok: true,
+                    kind: 'search',
+                    query: 'hello',
+                    tracks,
+                    total: 45,
+                    truncated: false,
+                }
+                : {
+                    requestId: 'ignored',
+                    ok: true,
+                    kind: 'playlist',
+                    playlist: {
+                        id: 'pl-1',
+                        name: 'My Mix',
+                        total: 2,
+                        truncated: false,
+                        tracks: tracks.slice(0, 2),
+                    },
+                }
+        ));
+        const { status } = await startHub({ snapshot: baseSnapshot(), sendQueryRequest });
+        const port = status.port;
+        const token = await connectSession(port, status.token as string);
+        const host = `127.0.0.1:${port}`;
+        const query = (search: string) => request(port, `/api/query?t=${token}&${search}`, { headers: { Host: host } });
+
+        expect((await request(port, '/api/query?kind=search&q=hello', { headers: { Host: host } })).status).toBe(401);
+
+        const searchRes = await query('kind=search&q=hello');
+        expect(searchRes.status).toBe(200);
+        expect(sendQueryRequest).toHaveBeenLastCalledWith({ kind: 'search', query: 'hello' });
+        const searchJson = searchRes.json() as Record<string, unknown>;
+        expect(searchJson).toMatchObject({
+            ok: true,
+            kind: 'search',
+            query: 'hello',
+            total: 45,
+            truncated: true,
+        });
+        const searchTracks = searchJson.tracks as Array<Record<string, unknown>>;
+        expect(searchTracks).toHaveLength(40);
+        expect(searchTracks[0]).toEqual({
+            songId: 's0',
+            key: 'local:s0',
+            title: 'Title 0',
+            artist: 'Artist',
+            album: 'Album',
+            durationMs: 120000,
+            coverUrl: `/api/cover?key=${encodeURIComponent('local:s0')}&t=${token}`,
+        });
+        expect(searchTracks[0]).not.toHaveProperty('extra');
+
+        const playlistRes = await query('kind=playlist&id=pl-1');
+        expect(playlistRes.status).toBe(200);
+        expect(sendQueryRequest).toHaveBeenLastCalledWith({ kind: 'playlist', playlistId: 'pl-1' });
+        expect(playlistRes.json()).toMatchObject({
+            ok: true,
+            kind: 'playlist',
+            playlist: {
+                id: 'pl-1',
+                name: 'My Mix',
+                total: 2,
+                truncated: false,
+                tracks: [{
+                    songId: 's0',
+                    key: 'local:s0',
+                    coverUrl: `/api/cover?key=${encodeURIComponent('local:s0')}&t=${token}`,
+                }, { songId: 's1' }],
+            },
+        });
+
+        for (const bad of [
+            'kind=search',
+            'kind=search&q=',
+            `kind=search&q=${'x'.repeat(65)}`,
+            'kind=playlist',
+            'kind=playlist&id=bad%20id',
+            'kind=other',
+        ]) {
+            const res = await query(bad);
+            expect(res.status, bad).toBe(400);
+            expect(res.json()).toEqual({ ok: false, error: 'invalid' });
+        }
+        expect(sendQueryRequest).toHaveBeenCalledTimes(2);
+
+        const method = await request(port, `/api/query?t=${token}&kind=search&q=a`, {
+            method: 'POST',
+            headers: { Host: host },
+        });
+        expect(method.status).toBe(405);
+    });
+
+    it('maps query failures and enforces query rate and concurrency limits', async () => {
+        const sendQueryRequest = vi.fn();
+        const { status } = await startHub({
+            snapshot: baseSnapshot(),
+            sendQueryRequest,
+            queryTimeoutMs: 30,
+        });
+        const port = status.port;
+        const token = await connectSession(port, status.token as string);
+        const host = `127.0.0.1:${port}`;
+        const query = (search: string) => request(port, `/api/query?t=${token}&${search}`, { headers: { Host: host } });
+
+        sendQueryRequest.mockResolvedValueOnce({ ok: false, error: 'not-found' });
+        expect((await query('kind=playlist&id=missing')).status).toBe(404);
+        sendQueryRequest.mockResolvedValueOnce({ ok: false, error: 'invalid' });
+        expect((await query('kind=search&q=hello')).status).toBe(400);
+        sendQueryRequest.mockResolvedValueOnce({ ok: false, error: 'bogus' });
+        expect((await query('kind=search&q=hello')).status).toBe(503);
+        sendQueryRequest.mockResolvedValueOnce({ ok: true, kind: 'search', tracks: [], total: 0, truncated: false });
+        expect((await query('kind=search&q=hello')).status).toBe(200);
+        sendQueryRequest.mockRejectedValueOnce(new Error('renderer gone'));
+        expect((await query('kind=search&q=hello')).status).toBe(503);
+
+        // Query rate limit: ten requests per second per IP.
+        sendQueryRequest.mockResolvedValue({ ok: true, kind: 'search', tracks: [], total: 0, truncated: false });
+        const limited = await startHub({
+            snapshot: baseSnapshot(),
+            sendQueryRequest,
+            queryTimeoutMs: 1000,
+        });
+        const limitedSession = await connectSession(limited.status.port, limited.status.token as string);
+        const limitedQuery = (search: string) => request(
+            limited.status.port,
+            `/api/query?t=${limitedSession}&${search}`,
+            { headers: { Host: `127.0.0.1:${limited.status.port}` } },
+        );
+        for (let index = 0; index < 10; index += 1) {
+            expect((await limitedQuery('kind=search&q=a')).status).toBe(200);
+        }
+        const tooMany = await limitedQuery('kind=search&q=a');
+        expect(tooMany.status).toBe(429);
+        expect(tooMany.headers['retry-after']).toBe('1');
+        expect(tooMany.json()).toEqual({ ok: false, error: 'too-many-requests' });
+
+        // Timeout and at most two in-flight queries.
+        const release: Array<() => void> = [];
+        const pendingSend = vi.fn()
+            .mockImplementationOnce(() => new Promise((resolve) => { release.push(() => resolve({ ok: true, kind: 'search', tracks: [], total: 0, truncated: false })); }))
+            .mockImplementationOnce(() => new Promise((resolve) => { release.push(() => resolve({ ok: true, kind: 'search', tracks: [], total: 0, truncated: false })); }));
+        const inflight = await startHub({
+            snapshot: baseSnapshot(),
+            sendQueryRequest: pendingSend,
+            queryTimeoutMs: 1000,
+        });
+        const inflightSession = await connectSession(inflight.status.port, inflight.status.token as string);
+        const inflightQuery = () => request(
+            inflight.status.port,
+            `/api/query?t=${inflightSession}&kind=search&q=a`,
+            { headers: { Host: `127.0.0.1:${inflight.status.port}` } },
+        );
+        const first = inflightQuery();
+        const second = inflightQuery();
+        await vi.waitFor(() => expect(pendingSend).toHaveBeenCalledTimes(2));
+        const third = await inflightQuery();
+        expect(third.status).toBe(429);
+        for (const done of release.splice(0)) done();
+        expect((await first).status).toBe(200);
+        expect((await second).status).toBe(200);
+
+        const timedOut = vi.fn().mockImplementation(() => new Promise(() => {}));
+        const slow = await startHub({ snapshot: baseSnapshot(), sendQueryRequest: timedOut, queryTimeoutMs: 20 });
+        const slowSession = await connectSession(slow.status.port, slow.status.token as string);
+        const slowRes = await request(
+            slow.status.port,
+            `/api/query?t=${slowSession}&kind=search&q=a`,
+            { headers: { Host: `127.0.0.1:${slow.status.port}` } },
+        );
+        expect(slowRes.status).toBe(504);
+        expect(slowRes.json()).toEqual({ ok: false, error: 'timeout' });
+        expect((await query('kind=other')).status).toBe(400);
+    });
+
     it('rate-limits commands and repeated auth failures per IP', async () => {
         const { mainWindow, status } = await startHub({ snapshot: baseSnapshot() });
         const port = status.port;
-        const token = status.token as string;
+        const token = await connectSession(port, status.token as string);
         const host = `127.0.0.1:${port}`;
         const command = () => request(port, '/api/command', {
             method: 'POST',
@@ -556,7 +957,7 @@ describe('LAN remote hub', () => {
             },
         });
         const port = status.port;
-        const token = status.token as string;
+        const token = await connectSession(port, status.token as string);
         const host = `127.0.0.1:${port}`;
         const cover = (key: string, withToken = true) => request(
             port,

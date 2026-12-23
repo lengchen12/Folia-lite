@@ -3,6 +3,7 @@ import { PlayerState, type SongResult } from '../../src/types';
 import {
     buildPlaybackSyncBridgeModel,
     buildRemoteControlSnapshotFromPlaybackSyncBridge,
+    buildRemoteVocalState,
     buildTaskbarControlsFromPlaybackSyncBridge,
 } from '../../src/utils/playbackSyncBridge';
 import { getPlaybackSongKey } from '../../src/utils/appPlaybackGuards';
@@ -189,6 +190,116 @@ describe('playbackSyncBridge', () => {
 
         expect(model.currentIndex).toBe(1);
         expect(model.canGoPrevious).toBe(true);
+    });
+});
+
+describe('playbackSyncBridge KTV fields', () => {
+    const baseModel = () => buildPlaybackSyncBridgeModel({
+        activePlaybackContext: 'main',
+        currentSong: makeSong(2, 'Current Song'),
+        playQueue: [makeSong(2, 'Current Song')],
+        currentTimeSec: 0,
+        durationSec: 180,
+        playerState: PlayerState.PLAYING,
+        coverUrl: null,
+        effectiveLoopMode: 'off',
+        playMode: 'list-play',
+        controlsDisabled: false,
+        transparentModeEnabled: false,
+        mainWindowClickThroughEnabled: false,
+        mainWindowBorderVisible: true,
+        playerChromeHidden: false,
+        exportState,
+        isDaylight: true,
+        isLiked: false,
+        sampledAt: 1,
+    });
+
+    it('omits KTV fields when the caller supplies none', () => {
+        const snapshot = buildRemoteControlSnapshotFromPlaybackSyncBridge(baseModel(), {
+            playerChromeVisibilityMode: 'auto-hide',
+            subtitleContentMode: 'translation',
+        });
+        expect(snapshot).not.toHaveProperty('playlists');
+        expect(snapshot).not.toHaveProperty('visualizer');
+        expect(snapshot).not.toHaveProperty('vocal');
+        expect(snapshot).not.toHaveProperty('theme');
+        expect(snapshot).not.toHaveProperty('equalizer');
+        expect(snapshot).not.toHaveProperty('stemMixer');
+    });
+
+    it('carries playlists, visualizer options, and vocal state through the snapshot', () => {
+        const playlists = [{ id: 'pl-1', name: 'Mix', trackCount: 2, writable: true }];
+        const visualizer = {
+            mode: 'bars',
+            backgroundMode: null,
+            modes: [{ id: 'bars', label: 'Bars' }],
+            backgrounds: [{ id: 'latent', label: 'Latent' }],
+        };
+        const vocal = buildRemoteVocalState({
+            active: true,
+            block: null,
+            gains: [1, 1, 1, 0],
+            mode: 'accompaniment',
+            phase: 'ready',
+            route: 'web',
+        });
+        const theme = {
+            isDaylight: true,
+            backgroundColor: '#f5f5f4',
+            primaryColor: '#1c1917',
+            accentColor: '#ea580c',
+            secondaryColor: '#44403c',
+        };
+        const equalizer = {
+            enabled: true,
+            available: true,
+            gains: [0, 1, 2, 3, 4, 5, 6, 7, 8, 9],
+            preset: 'lofi',
+            presets: ['flat', 'lofi'],
+        };
+        const stemMixer = {
+            enabled: true,
+            available: true,
+            gains: [1, 1, 1, 0] as number[],
+            preset: 'karaoke',
+            presets: ['reset', 'karaoke', 'vocals'],
+            blockedReason: null,
+            phase: 'ready',
+            route: 'web' as const,
+        };
+        expect(buildRemoteControlSnapshotFromPlaybackSyncBridge(baseModel(), {
+            playerChromeVisibilityMode: 'auto-hide',
+            subtitleContentMode: 'translation',
+            playlists,
+            visualizer,
+            vocal,
+            theme,
+            equalizer,
+            stemMixer,
+        })).toMatchObject({
+            playlists,
+            visualizer,
+            vocal: { muted: true, mode: 'accompaniment', available: true, reason: null, route: 'web' },
+            theme,
+            equalizer,
+            stemMixer,
+        });
+    });
+
+    it('derives muted and reason from the stem mixer state', () => {
+        expect(buildRemoteVocalState({
+            active: true, block: null, gains: [1, 1, 1, 0.4], mode: 'original', phase: 'ready', route: 'web',
+        })).toEqual({ muted: false, mode: 'original', available: true, reason: null, phase: 'ready', progress: null, route: 'web' });
+        expect(buildRemoteVocalState({
+            active: false, block: 'automix', gains: [1, 1, 1, 0], mode: 'original', phase: 'idle', route: 'hifi',
+        })).toMatchObject({ muted: false, mode: 'original', available: false, reason: 'automix', route: 'hifi' });
+        expect(buildRemoteVocalState({
+            active: false, block: 'noGpu', gains: [1, 1, 1, 0], mode: 'vocals', phase: 'idle', route: 'web',
+        })).toMatchObject({ muted: false, available: false, reason: 'noGpu' });
+        expect(buildRemoteVocalState({
+            active: true, block: null, gains: [1, 1, 1, 0], mode: 'vocals', phase: 'ready', route: 'web',
+        })).toMatchObject({ muted: true, mode: 'vocals', available: true, reason: null });
     });
 });
 

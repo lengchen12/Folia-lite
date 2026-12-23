@@ -101,4 +101,9 @@ describe('stem mixer availability', () => {
         expect(availability.stemMixerBlock({ automix: false, hifi: false, external: true })).toBe('external');
         expect(availability.stemMixerBlock({ automix: false, hifi: false, external: false })).toBeNull();
     });
+
+    it('does not block the vocal switch on automix (the switch suspends it automatically)', () => {
+        expect(availability.stemMixerVocalBlock({ external: false })).toBeNull();
+        expect(availability.stemMixerVocalBlock({ external: true })).toBe('external');
+    });
 });

@@ -75,6 +75,8 @@ export const SETTINGS_ANCHOR_DEFINITIONS = {
     desktopTrayBehavior: { section: 'app' },
     // The Windows system media controls group (desktop/SystemMediaControlsGroup.tsx).
     systemMediaControls: { section: 'app' },
+    // The LAN remote phone page group (pages/LanRemoteGroup.tsx).
+    lanRemote: { section: 'app' },
 
     // pages/WallpaperPage
     wallpaperMode: { section: 'wallpaper' },

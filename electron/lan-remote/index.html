@@ -1,97 +1,186 @@
 <!doctype html>
 <html lang="zh-CN">
 <head>
-<meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-<meta name="theme-color" content="#111111">
-<title>局域网遥控</title>
-<link rel="stylesheet" href="/app.css">
-<script src="/app.js" defer></script>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="color-scheme" content="dark">
+  <meta id="themeColor" name="theme-color" content="#0d1017">
+  <title>Folia 遥控</title>
+  <link rel="stylesheet" href="app.css">
 </head>
 <body>
-<main class="app" id="app">
-    <div class="statusbar" id="connection" data-state="connecting" role="status" aria-live="polite">连接中…</div>
+  <div id="authHint" class="auth-hint" hidden>
+    <div class="auth-card">
+      <h1 id="authTitle">输入连接 PIN</h1>
+      <p id="authMessage">在电脑端的「设置 → 局域网遥控」里查看 6 位 PIN。</p>
+      <form id="pinForm" class="pin-form" novalidate>
+        <input
+          id="pinInput"
+          class="pin-input"
+          type="text"
+          inputmode="numeric"
+          pattern="[0-9]*"
+          maxlength="6"
+          autocomplete="one-time-code"
+          placeholder="6 位数字"
+          aria-label="连接 PIN"
+        >
+        <button id="pinSubmit" class="primary-button pin-submit" type="submit">连接</button>
+      </form>
+      <p id="pinError" class="pin-error" role="alert" hidden></p>
+      <p class="auth-tip">也可以扫描电脑端「设置 → 局域网遥控」里的二维码直接连接。</p>
+    </div>
+  </div>
 
-    <p class="notice" id="notice" hidden>请用手机扫描电脑端设置里的二维码打开本页</p>
+  <div id="player" class="app" hidden>
+    <header class="status-bar">
+      <span id="connectionDot" class="dot" aria-hidden="true"></span>
+      <span id="connectionStatus" class="status-text">连接中…</span>
+      <span id="onlineCount" class="status-text status-online" hidden></span>
+    </header>
 
-    <div id="player">
-        <section class="now">
-            <div class="cover-wrap">
-                <img id="cover" class="cover" alt="歌曲封面" hidden>
-                <div id="coverFallback" class="cover-fallback" aria-hidden="true">
-                    <svg viewBox="0 0 24 24" width="64" height="64" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round">
-                        <path d="M9 18V5l12-2v13"></path>
-                        <circle cx="6" cy="18" r="3"></circle>
-                        <circle cx="18" cy="16" r="3"></circle>
-                    </svg>
-                </div>
-            </div>
-            <div class="meta">
-                <div class="meta-text">
-                    <h1 id="title" class="title">未在播放</h1>
-                    <p id="artist" class="artist"></p>
-                </div>
-                <button id="likeBtn" class="btn-like" type="button" aria-label="喜欢" aria-pressed="false" title="喜欢">
-                    <svg viewBox="0 0 24 24" width="24" height="24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-                        <path d="M20.8 4.6a5.5 5.5 0 0 0-7.8 0L12 5.6l-1-1a5.5 5.5 0 0 0-7.8 7.8l1 1L12 21l7.8-7.6 1-1a5.5 5.5 0 0 0 0-7.8z"></path>
-                    </svg>
-                </button>
-            </div>
-        </section>
-
-        <section class="progress">
-            <input type="range" id="seek" min="0" max="1" step="1" value="0" aria-label="播放进度">
-            <div class="times">
-                <span id="timeCurrent">0:00</span>
-                <span id="timeTotal">0:00</span>
-            </div>
-        </section>
-
-        <section class="controls">
-            <div class="controls-primary">
-                <button id="prevBtn" class="btn-round" type="button" aria-label="上一首">
-                    <svg viewBox="0 0 24 24" width="26" height="26" fill="currentColor" aria-hidden="true">
-                        <path d="M6 6h2v12H6zM9.5 12l8.5 6V6z"></path>
-                    </svg>
-                </button>
-                <button id="playBtn" class="btn-round btn-play" type="button" aria-label="播放">
-                    <span id="playIcon">
-                        <svg viewBox="0 0 24 24" width="32" height="32" fill="currentColor" aria-hidden="true">
-                            <path d="M8 5v14l11-7z"></path>
-                        </svg>
-                    </span>
-                    <span id="pauseIcon" hidden>
-                        <svg viewBox="0 0 24 24" width="32" height="32" fill="currentColor" aria-hidden="true">
-                            <path d="M6 5h4v14H6zM14 5h4v14h-4z"></path>
-                        </svg>
-                    </span>
-                </button>
-                <button id="nextBtn" class="btn-round" type="button" aria-label="下一首">
-                    <svg viewBox="0 0 24 24" width="26" height="26" fill="currentColor" aria-hidden="true">
-                        <path d="M16 6h2v12h-2zM6 18l8.5-6L6 6z"></path>
-                    </svg>
-                </button>
-            </div>
-            <div class="controls-secondary">
-                <button id="loopBtn" class="btn-text" type="button">循环模式</button>
-                <button id="refreshBtn" class="btn-text" type="button">刷新连接</button>
-            </div>
-        </section>
-
-        <section class="lyrics" id="lyricsSection" hidden>
-            <div class="lyrics-lines" id="lyrics"></div>
-        </section>
-
-        <details class="queue" id="queueDetails">
-            <summary id="queueSummary">播放队列（0）</summary>
-            <div class="queue-list" id="queueList"></div>
-            <p class="queue-empty" id="queueEmpty" hidden>播放队列为空</p>
-        </details>
-
-        <p class="footer">局域网遥控 · 仅在同一网络内可用</p>
+    <div id="noticeBar" class="notice-bar" role="status" hidden>
+      <span id="noticeText">无法连接电脑端，请确认页面保持打开</span>
+      <button id="noticeRetry" class="text-button" type="button" hidden>重试</button>
     </div>
 
-    <div id="toast" class="toast" role="alert" hidden></div>
-</main>
+    <section id="miniBar" class="mini-bar" aria-label="播放控制">
+      <div class="mini-top">
+        <div class="cover-box">
+          <img id="cover" alt="" hidden>
+          <span id="coverPlaceholder" class="cover-placeholder" aria-hidden="true"></span>
+        </div>
+        <div class="mini-meta">
+          <div id="title" class="mini-title">未在播放</div>
+          <div id="artist" class="mini-artist"></div>
+        </div>
+      </div>
+
+      <div class="seek-row">
+        <span id="timeCurrent" class="time">0:00</span>
+        <input id="seek" class="seek" type="range" min="0" max="0" step="0.1" value="0" aria-label="播放进度">
+        <span id="timeTotal" class="time">0:00</span>
+      </div>
+
+      <div class="controls">
+        <button id="prevButton" class="icon-button" type="button" aria-label="上一首"></button>
+        <button id="playButton" class="play-button" type="button" aria-label="播放"></button>
+        <button id="nextButton" class="icon-button" type="button" aria-label="下一首"></button>
+        <button id="loopButton" class="pill-button" type="button" aria-label="播放模式">列表循环</button>
+        <button id="refreshButton" class="icon-button" type="button" aria-label="刷新"></button>
+      </div>
+      <div id="vocalModes" class="vocal-modes" role="radiogroup" aria-label="人声模式">
+        <button class="vocal-mode" type="button" role="radio" aria-checked="true" data-vocal-mode="original">原始</button>
+        <button class="vocal-mode" type="button" role="radio" aria-checked="false" data-vocal-mode="accompaniment">伴奏</button>
+        <button class="vocal-mode" type="button" role="radio" aria-checked="false" data-vocal-mode="vocals">清唱</button>
+      </div>
+      <div id="vocalHint" class="vocal-status" aria-live="polite"></div>
+    </section>
+
+    <nav id="tabs" class="tabs" aria-label="功能页签">
+      <button class="tab is-active" type="button" data-tab="search" aria-current="page">
+        <svg class="tab-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="m21 21-4.3-4.3"/></svg>
+        <span class="tab-label">点歌</span>
+      </button>
+      <button class="tab" type="button" data-tab="playlists">
+        <svg class="tab-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 6h11"/><path d="M3 12h9"/><path d="M3 18h7"/><path d="M17 15V5l4-1v10"/><circle cx="15" cy="17" r="2"/></svg>
+        <span class="tab-label">歌单</span>
+      </button>
+      <button class="tab" type="button" data-tab="queue">
+        <svg class="tab-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M8 6h13"/><path d="M8 12h13"/><path d="M8 18h13"/><path d="M3 6h.01"/><path d="M3 12h.01"/><path d="M3 18h.01"/></svg>
+        <span class="tab-label">队列</span>
+      </button>
+      <button class="tab" type="button" data-tab="stage">
+        <svg class="tab-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3v3"/><path d="M12 18v3"/><path d="M3 12h3"/><path d="M18 12h3"/><circle cx="12" cy="12" r="4"/></svg>
+        <span class="tab-label">舞台</span>
+      </button>
+      <button class="tab" type="button" data-tab="tune">
+        <svg class="tab-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 6h10"/><path d="M18 6h2"/><circle cx="16" cy="6" r="2"/><path d="M4 12h2"/><path d="M10 12h10"/><circle cx="8" cy="12" r="2"/><path d="M4 18h10"/><path d="M18 18h2"/><circle cx="16" cy="18" r="2"/></svg>
+        <span class="tab-label">调音</span>
+      </button>
+    </nav>
+
+    <main class="panels">
+      <section id="panel-search" class="panel" data-panel="search" aria-label="点歌">
+        <form id="searchForm" class="search-form" role="search">
+          <input id="searchInput" type="search" placeholder="搜索歌名或歌手" autocomplete="off" enterkeyhint="search" aria-label="搜索歌名或歌手">
+          <select id="searchSort" class="search-sort" aria-label="搜索结果排序">
+            <option value="default">默认排序</option>
+            <option value="title">按歌名</option>
+            <option value="artist">按歌手</option>
+            <option value="duration">按时长</option>
+          </select>
+          <button id="searchSubmit" type="submit" class="primary-button">搜索</button>
+        </form>
+        <div id="searchState" class="empty-state">输入歌名或歌手，点「点歌」排队</div>
+        <div id="searchResults" class="list" role="list"></div>
+      </section>
+
+      <section id="panel-playlists" class="panel" data-panel="playlists" aria-label="歌单" hidden>
+        <div id="playlistsState" class="empty-state">加载中…</div>
+        <div id="playlistsList" class="list" role="list"></div>
+      </section>
+
+      <section id="panel-queue" class="panel" data-panel="queue" aria-label="播放队列" hidden>
+        <div id="queueState" class="empty-state">队列为空</div>
+        <div id="queueList" class="list" role="list"></div>
+      </section>
+
+      <section id="panel-stage" class="panel" data-panel="stage" aria-label="舞台" hidden>
+        <div class="stage-block">
+          <h2 class="stage-title">可视化样式</h2>
+          <div id="visualizerCurrent" class="stage-current">—</div>
+          <div id="visualizerModes" class="chips" role="group" aria-label="可视化样式"></div>
+        </div>
+        <div class="stage-block">
+          <h2 class="stage-title">背景</h2>
+          <div id="visualizerBackgrounds" class="chips" role="group" aria-label="背景"></div>
+        </div>
+      </section>
+
+      <section id="panel-tune" class="panel" data-panel="tune" aria-label="调音" hidden>
+        <div class="tune-stack">
+          <div class="stage-block tune-card">
+            <div class="tune-head">
+              <h2 class="stage-title">分轨调音</h2>
+            </div>
+            <div id="stemMixerState" class="tune-note"></div>
+            <div id="stemMixerSliders" class="tune-sliders"></div>
+          </div>
+
+          <div class="stage-block tune-card">
+            <div class="tune-head">
+              <h2 class="stage-title">均衡器</h2>
+            </div>
+            <div id="equalizerState" class="tune-note"></div>
+            <div id="equalizerPresets" class="chips" role="group" aria-label="音效预设"></div>
+            <div id="equalizerBands" class="eq-bands"></div>
+          </div>
+        </div>
+      </section>
+    </main>
+  </div>
+
+  <div id="toast" class="toast" role="status" aria-live="polite" hidden></div>
+
+  <div id="actionSheet" class="sheet" hidden>
+    <div class="sheet-backdrop" data-close-sheet="action"></div>
+    <div class="sheet-panel" role="dialog" aria-modal="true" aria-labelledby="sheetTitle">
+      <div id="sheetTitle" class="sheet-title"></div>
+      <div id="sheetActions" class="sheet-actions"></div>
+      <button type="button" class="sheet-cancel" data-close-sheet="action">取消</button>
+    </div>
+  </div>
+
+  <div id="playlistSheet" class="sheet" hidden>
+    <div class="sheet-backdrop" data-close-sheet="playlist"></div>
+    <div class="sheet-panel" role="dialog" aria-modal="true" aria-labelledby="playlistSheetTitle">
+      <div id="playlistSheetTitle" class="sheet-title">加入歌单</div>
+      <div id="playlistPicker" class="sheet-actions"></div>
+      <button type="button" class="sheet-cancel" data-close-sheet="playlist">取消</button>
+    </div>
+  </div>
+
+  <script src="app.js" defer></script>
 </body>
 </html>

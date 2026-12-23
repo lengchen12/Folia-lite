@@ -27,7 +27,7 @@ const beforeQuitNames = [
     'wallpaperDisplaysChangedTimer', 'clearTimeout', 'stopMainWindowClickThroughUnlockHoverMonitor',
     'clearPendingWindowPlaybackHandoffRequests', 'mainWindow', 'voiceInputPauseMonitor',
     'displaySleepBlocker', 'windowsWallpaper', 'localAppServer', 'hifiBridge', 'lyricApi',
-    'clearPendingLanRemoteCoverRequests', 'lanRemoteHub',
+    'clearPendingLanRemoteCoverRequests', 'clearPendingLanRemoteQueryRequests', 'lanRemoteHub',
 ];
 
 const willQuitNames = [
@@ -81,6 +81,7 @@ describe('main.cjs: clean quit', () => {
             stopMainWindowClickThroughUnlockHoverMonitor: mocks.stopMainWindowClickThroughUnlockHoverMonitor,
             clearPendingWindowPlaybackHandoffRequests: mocks.clearPendingWindowPlaybackHandoffRequests,
             clearPendingLanRemoteCoverRequests: vi.fn(),
+            clearPendingLanRemoteQueryRequests: vi.fn(),
             mainWindow: { __unresponsivePrompt: { abort: mocks.abort } },
             voiceInputPauseMonitor: { stop: mocks.syncStop },
             displaySleepBlocker: { stop: mocks.detachStopper },
@@ -108,6 +109,7 @@ describe('main.cjs: clean quit', () => {
         expect((deps.hifiBridge as { stop: ReturnType<typeof vi.fn> }).stop).toHaveBeenCalledTimes(1);
         expect((deps.lyricApi as { stop: ReturnType<typeof vi.fn> }).stop).toHaveBeenCalledTimes(1);
         expect((deps.clearPendingLanRemoteCoverRequests as ReturnType<typeof vi.fn>)).toHaveBeenCalledTimes(1);
+        expect((deps.clearPendingLanRemoteQueryRequests as ReturnType<typeof vi.fn>)).toHaveBeenCalledTimes(1);
         expect((deps.lanRemoteHub as { shutdown: ReturnType<typeof vi.fn> }).shutdown).toHaveBeenCalledTimes(1);
     });
 

@@ -64,11 +64,13 @@
 默认关闭；用户在主窗口设置页显式打开后，主进程 `electron/lanRemoteServer.cjs` 才在独立端口
 `LAN_REMOTE_PORT = 32110` 上做入站监听（`0.0.0.0`，不绑定也不修改 `127.0.0.1:3000`，不服务 `dist/`，
 不新增渲染 origin）。只服务手机页三个静态文件（`electron/lan-remote/{index.html,app.js,app.css}`）
-与同源、token（`X-Folia-Token` / `?t=`）鉴权的白名单 JSON API；无 CORS 头，严格 Host/Origin/
+与同源、token（`X-Folia-Token` / SSE `?t=`）鉴权的白名单 JSON API；无 CORS 头，严格 Host/Origin/
 Content-Type 检查、限流与连接数上限。token 由主进程独占存于 electron-store（`lan_remote_token`），
-`save-settings` 拒写 `lan_remote_enabled` / `lan_remote_token`；默认生成、可手动轮换，关闭或退出即释放端口。
+`save-settings` 拒写 `lan_remote_enabled` / `lan_remote_token` / `lan_remote_pin`；默认生成、可手动轮换，关闭或退出即释放端口。
+手机也可用设置页展示的 6 位 PIN 经 `POST /api/connect` 换取每设备会话 token（PIN 配对只交换 token，仍只入站、不出网），之后所有 API/SSE 只认会话 token；会话 15 分钟闲置回收，SSE 上限 16。
 手机页无任何外部资源，封面经主窗口 IPC 取本机图后由 hub 同源代理。静态检查见
 `tools/check-release-layout.mjs` 与 `tools/check-offline.mjs` 白名单；其余文件仍不得出现非回环监听绑定。
+hub 的查询/命令白名单可扩展，仍只入站、同源 token 鉴权（2026-12-23 KTV 查询与点歌/舞台命令沿用此例外）。
 
 ### D2 · 数据根：dev 也改到 `<repo>/data`，一次性迁移 `data/dev`
 

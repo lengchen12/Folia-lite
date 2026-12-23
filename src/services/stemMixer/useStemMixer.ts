@@ -7,7 +7,6 @@ import { getPlaybackAnalysisTarget } from '../playbackRecovery/representationReg
 import { usePlaybackStore } from '../../stores/usePlaybackStore';
 import { useAutomixSettingsStore } from '../../stores/useAutomixSettingsStore';
 import { useStemMixerStore, type StemMixerStatus } from '../../stores/useStemMixerStore';
-import { useHifiSettingsStore } from '../../stores/useHifiSettingsStore';
 import { useStemExportStore } from '../../stores/useStemExportStore';
 import { createStemMixerPlayer, type StemMixerPlayer } from './stemMixerPlayer';
 import { stemMixerBlock } from './stemMixerAvailability';
@@ -61,9 +60,7 @@ interface UseStemMixerParams {
 const rangeAt = (covered: ReadonlyArray<readonly [number, number]>, at: number) => covered.find(([a, b]) => a <= at && at < b) ?? null;
 
 export function useStemMixer({ audioRef, audioContextRef, getActiveChain, hifiBlocked, externalBlocked }: UseStemMixerParams): void {
-    // 全局引擎是 Web 时分轨必须跑：那种组合下没有别的播放路径能改样本。
-    const engineOnHifi = useHifiSettingsStore(state => state.enabled);
-    const enabled = useStemMixerStore(state => state.stemMixerEnabled) || !engineOnHifi;
+    const enabled = useStemMixerStore(state => state.stemMixerEnabled);
     const automix = useAutomixSettingsStore(state => state.automixEnabled);
     const audioSrc = usePlaybackStore(state => state.audioSrc);
     const song = usePlaybackStore(state => state.currentSong);

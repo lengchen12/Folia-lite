@@ -16,8 +16,19 @@ const LAN_REMOTE_PORT = 32110;
 const LAN_REMOTE_HOST = '0.0.0.0';
 const LAN_REMOTE_ENABLED_KEY = 'lan_remote_enabled';
 const LAN_REMOTE_TOKEN_KEY = 'lan_remote_token';
+const LAN_REMOTE_PIN_KEY = 'lan_remote_pin';
+const PIN_LENGTH = 6;
+const PIN_PATTERN = /^\d{6}$/;
 const MAX_BODY_BYTES = 4 * 1024;
-const MAX_SSE_CLIENTS = 8;
+const MAX_SSE_CLIENTS = 16;
+const MAX_SESSIONS = 32;
+const SESSION_IDLE_TIMEOUT_MS = 15 * 60 * 1000;
+const SESSION_SWEEP_INTERVAL_MS = 30 * 1000;
+const ONLINE_WINDOW_MS = 30 * 1000;
+const CONNECT_FAILURE_LIMIT = 5;
+const CONNECT_FAILURE_WINDOW_MS = 60 * 1000;
+const CONNECT_GLOBAL_FAILURE_LIMIT = 10;
+const CONNECT_COOLDOWN_MS = 30 * 1000;
 const SSE_PING_MS = 15000;
 const SNAPSHOT_THROTTLE_MS = 250;
 const MAX_COVER_BYTES = 512 * 1024;
@@ -27,6 +38,13 @@ const COMMAND_RATE_LIMIT = 20;
 const AUTH_FAILURE_LIMIT = 30;
 const AUTH_FAILURE_WINDOW_MS = 60 * 1000;
 const COMMAND_WINDOW_MS = 1000;
+const QUERY_RATE_LIMIT = 10;
+const QUERY_WINDOW_MS = 1000;
+const MAX_INFLIGHT_QUERIES = 2;
+const QUERY_TIMEOUT_MS = 3000;
+const MAX_QUERY_TRACKS = 40;
+const MAX_PLAYLIST_TRACKS = 100;
+const MAX_PLAYLIST_SUMMARIES = 100;
 const MAX_QUEUE_KEY_LENGTH = 256;
 const ALLOWED_COVER_MIME = new Set(['image/jpeg', 'image/png', 'image/webp']);
 
@@ -47,32 +65,23 @@ const STATIC_FILES = new Map([
 ]);
 
 const SIMPLE_COMMANDS = new Set([
-    'play-pause', 'play', 'pause', 'previous', 'next', 'cycle-loop-mode', 'toggle-like',
+    'play-pause', 'play', 'pause', 'previous', 'next', 'cycle-loop-mode',
 ]);
 const QUEUE_COMMANDS = new Set([
     'queue-play', 'queue-play-next', 'queue-move-to-end', 'queue-remove',
 ]);
 
 const generateToken = () => crypto.randomBytes(32).toString('base64url');
+const generatePin = () => String(crypto.randomInt(0, 1000000)).padStart(PIN_LENGTH, '0');
 const isPlainObject = (value) => Boolean(value) && typeof value === 'object' && !Array.isArray(value);
 
 const safeString = (value) => (typeof value === 'string' ? value : null);
 const safeNumber = (value, fallback = 0) => (typeof value === 'number' && Number.isFinite(value) ? value : fallback);
-
-function filterLyrics(lyrics) {
-    if (!isPlainObject(lyrics) || !Array.isArray(lyrics.lines)) {
-        return null;
-    }
-    return {
-        lines: lyrics.lines.filter(isPlainObject).map((line) => ({
-            fullText: safeString(line.fullText) ?? '',
-            translation: safeString(line.translation),
-            romanization: safeString(line.romanization),
-            startTime: safeNumber(line.startTime),
-            endTime: safeNumber(line.endTime),
-        })),
-    };
-}
+const isValidIdString = (value, maxLength = 100) => (
+    typeof value === 'string' && value.length >= 1 && value.length <= maxLength
+    && !/[\s\u0000-\u001f\u007f]/.test(value)
+);
+const VISUALIZER_MODE_PATTERN = /^[a-z0-9-]{1,40}$/;
 
 function filterQueue(queue) {
     if (!Array.isArray(queue)) {
@@ -84,6 +93,155 @@ function filterQueue(queue) {
         artist: safeString(item.artist) ?? '',
         tag: safeString(item.tag),
     }));
+}
+
+function filterPlaylists(playlists) {
+    if (!Array.isArray(playlists)) {
+        return [];
+    }
+    return playlists
+        .filter(isPlainObject)
+        .slice(0, MAX_PLAYLIST_SUMMARIES)
+        .map((playlist) => ({
+            id: safeString(playlist.id) ?? '',
+            name: safeString(playlist.name) ?? '',
+            trackCount: Math.max(0, Math.floor(safeNumber(playlist.trackCount))),
+            writable: Boolean(playlist.writable),
+        }));
+}
+
+function filterVisualizerOptions(options) {
+    if (!Array.isArray(options)) {
+        return [];
+    }
+    return options
+        .filter(isPlainObject)
+        .slice(0, MAX_PLAYLIST_SUMMARIES)
+        .map((option) => ({
+            id: safeString(option.id) ?? '',
+            label: safeString(option.label) ?? '',
+        }));
+}
+
+function filterVisualizer(visualizer) {
+    if (!isPlainObject(visualizer)) {
+        return null;
+    }
+    return {
+        mode: safeString(visualizer.mode),
+        backgroundMode: safeString(visualizer.backgroundMode),
+        modes: filterVisualizerOptions(visualizer.modes),
+        backgrounds: filterVisualizerOptions(visualizer.backgrounds),
+    };
+}
+
+function filterVocal(vocal) {
+    if (!isPlainObject(vocal)) {
+        return null;
+    }
+    return {
+        muted: Boolean(vocal.muted),
+        mode: ['original', 'accompaniment', 'vocals'].includes(vocal.mode) ? vocal.mode : 'original',
+        available: Boolean(vocal.available),
+        reason: safeString(vocal.reason),
+        phase: safeString(vocal.phase),
+        progress: typeof vocal.progress === 'number' && Number.isFinite(vocal.progress) ? vocal.progress : null,
+        route: vocal.route === 'hifi' ? 'hifi' : 'web',
+    };
+}
+
+const safeCssColor = (value, fallback) => (
+    typeof value === 'string' && value.length <= 64
+    && /^(#[0-9a-f]{3,8}|rgba?\(\s*[\d.%,\s]+\)|hsla?\(\s*[\d.%,\s]+\))$/i.test(value)
+        ? value
+        : fallback
+);
+const safeLabelList = (values, maxLength = 16) => (
+    Array.isArray(values)
+        ? values.filter(value => typeof value === 'string' && /^[a-z0-9-]{1,24}$/.test(value)).slice(0, maxLength)
+        : []
+);
+const safeFiniteArray = (values, length, min, max) => (
+    Array.isArray(values) && values.length === length && values.every(value => (
+        typeof value === 'number' && Number.isFinite(value) && value >= min && value <= max
+    ))
+        ? [...values]
+        : null
+);
+
+function filterTheme(theme) {
+    if (!isPlainObject(theme)) {
+        return null;
+    }
+    return {
+        isDaylight: Boolean(theme.isDaylight),
+        backgroundColor: safeCssColor(theme.backgroundColor, '#09090b'),
+        primaryColor: safeCssColor(theme.primaryColor, '#f4f4f5'),
+        accentColor: safeCssColor(theme.accentColor, '#f4f4f5'),
+        secondaryColor: safeCssColor(theme.secondaryColor, '#71717a'),
+    };
+}
+
+function filterEqualizer(equalizer) {
+    if (!isPlainObject(equalizer)) {
+        return null;
+    }
+    return {
+        enabled: Boolean(equalizer.enabled),
+        available: Boolean(equalizer.available),
+        gains: safeFiniteArray(equalizer.gains, 10, -12, 12) ?? new Array(10).fill(0),
+        preset: safeString(equalizer.preset) ?? 'flat',
+        presets: safeLabelList(equalizer.presets),
+    };
+}
+
+function filterStemMixer(stemMixer) {
+    if (!isPlainObject(stemMixer)) {
+        return null;
+    }
+    const blockedReason = ['automix', 'external', 'noGpu', 'tooSlow'].includes(stemMixer.blockedReason)
+        ? stemMixer.blockedReason
+        : null;
+    return {
+        enabled: Boolean(stemMixer.enabled),
+        available: Boolean(stemMixer.available),
+        gains: safeFiniteArray(stemMixer.gains, 4, 0, 2) ?? [1, 1, 1, 1],
+        preset: safeString(stemMixer.preset) ?? 'reset',
+        presets: safeLabelList(stemMixer.presets),
+        blockedReason,
+        phase: safeString(stemMixer.phase),
+        route: stemMixer.route === 'hifi' ? 'hifi' : 'web',
+    };
+}
+
+function filterQueryTracks(tracks, limit, activeToken, running) {
+    if (!Array.isArray(tracks)) {
+        return [];
+    }
+    const result = [];
+    for (const item of tracks) {
+        if (result.length >= limit) {
+            break;
+        }
+        if (!isPlainObject(item)) {
+            continue;
+        }
+        const songId = safeString(item.songId);
+        const key = safeString(item.key);
+        if (!songId || !key || key.length > MAX_QUEUE_KEY_LENGTH) {
+            continue;
+        }
+        result.push({
+            songId,
+            key,
+            title: safeString(item.title) ?? '',
+            artist: safeString(item.artist) ?? '',
+            album: safeString(item.album) ?? '',
+            durationMs: Math.max(0, safeNumber(item.durationMs)),
+            coverUrl: running && activeToken ? `/api/cover?key=${encodeURIComponent(key)}&t=${encodeURIComponent(activeToken)}` : null,
+        });
+    }
+    return result;
 }
 
 function normalizeIp(remoteAddress) {
@@ -144,7 +302,12 @@ function createLanRemoteHub(options = {}) {
         host = LAN_REMOTE_HOST,
         snapshotProvider,
         sendCoverRequest,
+        sendQueryRequest,
+        queryTimeoutMs = QUERY_TIMEOUT_MS,
         staticDir = path.join(__dirname, 'lan-remote'),
+        idleTimeoutMs = SESSION_IDLE_TIMEOUT_MS,
+        sweepIntervalMs = SESSION_SWEEP_INTERVAL_MS,
+        onlineWindowMs = ONLINE_WINDOW_MS,
     } = options;
 
     if (!store || typeof store.get !== 'function' || typeof store.set !== 'function') {
@@ -156,15 +319,24 @@ function createLanRemoteHub(options = {}) {
     let server = null;
     let actualPort = port;
     let token = null;
+    let pin = null;
     let error = null;
     let lastSnapshot = null;
     let pendingSnapshotTimer = null;
     let nextPushAt = 0;
     let pingTimer = null;
+    let sweepTimer = null;
     let nextSseId = 1;
     const sseClients = new Map();
+    const sessions = new Map();
+    const sessionsById = new Map();
+    const connectFailures = new Map();
+    let connectGlobalFailures = 0;
+    let connectCooldownUntil = 0;
     const authFailures = new Map();
     const commandHits = new Map();
+    const queryHits = new Map();
+    let inflightQueryCount = 0;
     const coverCache = new Map();
     let coverCacheBytes = 0;
     const coverInFlight = new Map();
@@ -210,6 +382,9 @@ function createLanRemoteHub(options = {}) {
             token: enabled ? token : null,
             error: error ? { ...error } : null,
             clients: sseClients.size,
+            pin: enabled ? (pin || readStoredPin()) : null,
+            onlineCount: countOnlineSessions(),
+            idleTimeoutMinutes: Math.round(idleTimeoutMs / 60000),
         };
         return status;
     };
@@ -224,10 +399,165 @@ function createLanRemoteHub(options = {}) {
         return typeof stored === 'string' && stored.length > 0 ? stored : null;
     };
 
+    const readStoredPin = () => {
+        const stored = store.get(LAN_REMOTE_PIN_KEY);
+        return typeof stored === 'string' && PIN_PATTERN.test(stored) ? stored : null;
+    };
+
     const rotateToken = () => {
         token = generateToken();
         store.set(LAN_REMOTE_TOKEN_KEY, token);
         return token;
+    };
+
+    const rotatePin = () => {
+        pin = generatePin();
+        store.set(LAN_REMOTE_PIN_KEY, pin);
+        return pin;
+    };
+
+    const ensurePin = () => {
+        if (!pin) {
+            pin = readStoredPin() || rotatePin();
+        }
+        return pin;
+    };
+
+    const touchActive = (session) => {
+        const now = Date.now();
+        session.lastActiveAt = now;
+        session.lastSeenAt = now;
+    };
+
+    const countOnlineSessions = () => {
+        const now = Date.now();
+        let count = 0;
+        for (const session of sessions.values()) {
+            if (session.sse || now - session.lastSeenAt <= onlineWindowMs) {
+                count += 1;
+            }
+        }
+        return count;
+    };
+
+    const writeKickedEvent = (client, reason) => {
+        if (!client || !client.res) {
+            return;
+        }
+        try {
+            if (!client.res.writableEnded && !client.res.destroyed) {
+                client.res.write(`event: kicked\ndata: ${JSON.stringify({ reason })}\n\n`);
+            }
+        } catch { /* connection already gone */ }
+    };
+
+    const kickSseClient = (client, reason) => {
+        if (!client) {
+            return;
+        }
+        sseClients.delete(client.id);
+        writeKickedEvent(client, reason);
+        try {
+            client.res.end();
+        } catch { /* ignore */ }
+    };
+
+    const kickSession = (session, reason) => {
+        if (!session) {
+            return;
+        }
+        const client = session.sse;
+        session.sse = null;
+        if (client) {
+            kickSseClient(client, reason);
+        }
+        sessions.delete(session.sessionId);
+        if (session.deviceId && sessionsById.get(session.deviceId) === session) {
+            sessionsById.delete(session.deviceId);
+        }
+    };
+
+    const clearAllSessions = (reason) => {
+        for (const session of [...sessions.values()]) {
+            kickSession(session, reason);
+        }
+        sessions.clear();
+        sessionsById.clear();
+    };
+
+    const createSession = (deviceId) => {
+        const now = Date.now();
+        if (deviceId) {
+            const existing = sessionsById.get(deviceId);
+            if (existing) {
+                touchActive(existing);
+                return existing;
+            }
+        }
+        while (sessions.size >= MAX_SESSIONS) {
+            let oldest = null;
+            for (const session of sessions.values()) {
+                if (!oldest || session.lastActiveAt < oldest.lastActiveAt) {
+                    oldest = session;
+                }
+            }
+            if (!oldest) {
+                break;
+            }
+            kickSession(oldest, 'limit');
+        }
+        const session = {
+            sessionId: crypto.randomUUID(),
+            token: generateToken(),
+            deviceId: deviceId || crypto.randomUUID(),
+            lastActiveAt: now,
+            lastSeenAt: now,
+            sse: null,
+        };
+        sessions.set(session.sessionId, session);
+        sessionsById.set(session.deviceId, session);
+        return session;
+    };
+
+    const findSessionByToken = (candidate) => {
+        if (typeof candidate !== 'string' || candidate.length === 0) {
+            return null;
+        }
+        for (const session of sessions.values()) {
+            if (constantTimeEquals(candidate, session.token)) {
+                return session;
+            }
+        }
+        return null;
+    };
+
+    const sweepSessions = () => {
+        const now = Date.now();
+        for (const session of [...sessions.values()]) {
+            if (now - session.lastActiveAt > idleTimeoutMs) {
+                kickSession(session, 'idle');
+            }
+        }
+    };
+
+    const ensureSweepTimer = () => {
+        if (sweepTimer) {
+            return;
+        }
+        const interval = Number.isFinite(sweepIntervalMs) && sweepIntervalMs > 0
+            ? sweepIntervalMs
+            : SESSION_SWEEP_INTERVAL_MS;
+        sweepTimer = setInterval(sweepSessions, interval);
+        if (typeof sweepTimer.unref === 'function') {
+            sweepTimer.unref();
+        }
+    };
+
+    const stopSweepTimer = () => {
+        if (sweepTimer) {
+            clearInterval(sweepTimer);
+            sweepTimer = null;
+        }
     };
 
     const sendJson = (res, statusCode, payload, extraHeaders = {}) => {
@@ -248,14 +578,14 @@ function createLanRemoteHub(options = {}) {
         sendJson(res, statusCode, { error: code }, extraHeaders);
     };
 
-    const buildPublicSnapshot = (raw) => {
+    const buildPublicSnapshot = (raw, session) => {
         if (!isPlainObject(raw)) {
             return null;
         }
         const trackKey = safeString(raw.trackKey);
         let coverUrl = null;
-        if (trackKey && typeof raw.coverUrl === 'string' && raw.coverUrl.length > 0 && running && token) {
-            coverUrl = `/api/cover?key=${encodeURIComponent(trackKey)}&t=${encodeURIComponent(token)}`;
+        if (trackKey && typeof raw.coverUrl === 'string' && raw.coverUrl.length > 0 && running && session) {
+            coverUrl = `/api/cover?key=${encodeURIComponent(trackKey)}&t=${encodeURIComponent(session.token)}`;
         }
         const snapshot = {
             hasTrack: Boolean(raw.hasTrack),
@@ -274,17 +604,19 @@ function createLanRemoteHub(options = {}) {
             prevTrackTitle: safeString(raw.prevTrackTitle),
             nextTrackTitle: safeString(raw.nextTrackTitle),
             nextTrackKey: safeString(raw.nextTrackKey),
-            isLiked: Boolean(raw.isLiked),
-            canLike: Boolean(raw.canLike),
-            songRating: typeof raw.songRating === 'number' && Number.isFinite(raw.songRating) ? raw.songRating : null,
             // The phone page does not animate transitions; expose only the simplified field.
             trackTransition: null,
-            lyrics: filterLyrics(raw.lyrics),
             lyricOffsetMs: safeNumber(raw.lyricOffsetMs),
             subtitleContentMode: safeString(raw.subtitleContentMode),
             queuePlayingKey: raw.queuePlayingKey === undefined ? null : safeString(raw.queuePlayingKey),
             updatedAt: safeNumber(raw.updatedAt),
             clockRevision: safeNumber(raw.clockRevision),
+            playlists: filterPlaylists(raw.playlists),
+            visualizer: filterVisualizer(raw.visualizer),
+            vocal: filterVocal(raw.vocal),
+            theme: filterTheme(raw.theme),
+            equalizer: filterEqualizer(raw.equalizer),
+            stemMixer: filterStemMixer(raw.stemMixer),
         };
         if (raw.queue !== undefined) {
             const queue = filterQueue(raw.queue);
@@ -308,7 +640,7 @@ function createLanRemoteHub(options = {}) {
             return;
         }
         try {
-            const snapshot = buildPublicSnapshot(rawSnapshot);
+            const snapshot = buildPublicSnapshot(rawSnapshot, client.session);
             client.res.write(`event: snapshot\ndata: ${JSON.stringify(snapshot)}\n\n`);
         } catch {
             // A broken client is dropped on close; never let one connection break the hub.
@@ -478,8 +810,12 @@ function createLanRemoteHub(options = {}) {
         if (!candidate && allowQuery) {
             candidate = url.searchParams.get('t');
         }
-        if (enabled && running && token && constantTimeEquals(candidate, token)) {
-            return { ok: true };
+        if (enabled && running) {
+            const session = findSessionByToken(candidate);
+            if (session) {
+                session.lastSeenAt = Date.now();
+                return { ok: true, session };
+            }
         }
         const hits = authFailures.get(ip) || [];
         hits.push(Date.now());
@@ -490,14 +826,14 @@ function createLanRemoteHub(options = {}) {
     const requireAuth = (req, res, url, allowQuery) => {
         const result = checkAuth(req, url, allowQuery);
         if (result.ok) {
-            return true;
+            return result.session;
         }
         if (result.rateLimited) {
             sendError(res, 429, 'too-many-auth-failures', { 'Retry-After': '60' });
         } else {
             sendError(res, 401, 'unauthorized');
         }
-        return false;
+        return null;
     };
 
     const serveStatic = (res, pathname) => {
@@ -622,6 +958,8 @@ function createLanRemoteHub(options = {}) {
             'Content-Type': entry.mime,
             'Content-Length': entry.bytes.length,
             'Cross-Origin-Resource-Policy': 'same-origin',
+            'Cache-Control': 'no-store',
+            'Pragma': 'no-cache',
         });
         res.end(entry.bytes);
     };
@@ -631,11 +969,12 @@ function createLanRemoteHub(options = {}) {
             sendError(res, 405, 'method-not-allowed', { Allow: 'GET' });
             return;
         }
-        if (!requireAuth(req, res, url, true)) {
+        const session = requireAuth(req, res, url, true);
+        if (!session) {
             return;
         }
         const raw = typeof snapshotProvider === 'function' ? snapshotProvider() : lastSnapshot;
-        sendJson(res, 200, buildPublicSnapshot(raw));
+        sendJson(res, 200, buildPublicSnapshot(raw, session));
     };
 
     const handleEvents = (req, res, url) => {
@@ -643,8 +982,17 @@ function createLanRemoteHub(options = {}) {
             sendError(res, 405, 'method-not-allowed', { Allow: 'GET' });
             return;
         }
-        if (!requireAuth(req, res, url, true)) {
+        const session = requireAuth(req, res, url, true);
+        if (!session) {
             return;
+        }
+        if (session.sse) {
+            const previous = session.sse;
+            session.sse = null;
+            sseClients.delete(previous.id);
+            try {
+                previous.res.end();
+            } catch { /* ignore */ }
         }
         if (sseClients.size >= MAX_SSE_CLIENTS) {
             sendError(res, 503, 'too-many-clients', { 'Retry-After': '5' });
@@ -660,11 +1008,15 @@ function createLanRemoteHub(options = {}) {
             res.flushHeaders();
         }
         const id = nextSseId++;
-        const client = { id, res };
+        const client = { id, res, session };
         sseClients.set(id, client);
+        session.sse = client;
         const cleanup = () => {
             if (sseClients.delete(id)) {
                 // No-op: map deletion is the resource release.
+            }
+            if (session.sse === client) {
+                session.sse = null;
             }
             if (sseClients.size === 0 && pingTimer) {
                 clearInterval(pingTimer);
@@ -707,7 +1059,218 @@ function createLanRemoteHub(options = {}) {
             }
             return { type, key: raw.key, index: raw.index };
         }
+        if (type === 'song-play') {
+            if (!isValidIdString(raw.songId)) {
+                return null;
+            }
+            const mode = raw.mode === undefined ? 'queue' : raw.mode;
+            if (mode !== 'queue' && mode !== 'next' && mode !== 'now') {
+                return null;
+            }
+            return { type, songId: raw.songId, mode };
+        }
+        if (type === 'playlist-play') {
+            if (!isValidIdString(raw.playlistId)) {
+                return null;
+            }
+            if (raw.mode !== 'now' && raw.mode !== 'queue') {
+                return null;
+            }
+            return { type, playlistId: raw.playlistId, mode: raw.mode };
+        }
+        if (type === 'playlist-add-songs') {
+            if (!isValidIdString(raw.playlistId)) {
+                return null;
+            }
+            if (!Array.isArray(raw.songIds) || raw.songIds.length < 1 || raw.songIds.length > 50) {
+                return null;
+            }
+            if (!raw.songIds.every((songId) => isValidIdString(songId))) {
+                return null;
+            }
+            return { type, playlistId: raw.playlistId, songIds: [...raw.songIds] };
+        }
+        if (type === 'visualizer-set' || type === 'visualizer-background-set') {
+            if (typeof raw.mode !== 'string' || !VISUALIZER_MODE_PATTERN.test(raw.mode)) {
+                return null;
+            }
+            return { type, mode: raw.mode };
+        }
+        if (type === 'vocal-set') {
+            if (typeof raw.on !== 'boolean') {
+                return null;
+            }
+            return { type, on: raw.on };
+        }
+        if (type === 'vocal-mode-set') {
+            if (!['original', 'accompaniment', 'vocals'].includes(raw.mode)) {
+                return null;
+            }
+            return { type, mode: raw.mode };
+        }
+        if (type === 'equalizer-set') {
+            const command = { type };
+            if (raw.enabled !== undefined) {
+                if (typeof raw.enabled !== 'boolean') return null;
+                command.enabled = raw.enabled;
+            }
+            if (raw.preset !== undefined) {
+                if (typeof raw.preset !== 'string' || !/^[a-z0-9-]{1,24}$/.test(raw.preset)) return null;
+                command.preset = raw.preset;
+            }
+            if (raw.gains !== undefined) {
+                const gains = safeFiniteArray(raw.gains, 10, -12, 12);
+                if (!gains) return null;
+                command.gains = gains;
+            }
+            return Object.keys(command).length > 1 ? command : null;
+        }
+        if (type === 'stem-mixer-set') {
+            const command = { type };
+            if (raw.enabled !== undefined) {
+                if (typeof raw.enabled !== 'boolean') return null;
+                command.enabled = raw.enabled;
+            }
+            if (raw.preset !== undefined) {
+                if (typeof raw.preset !== 'string' || !/^[a-z0-9-]{1,24}$/.test(raw.preset)) return null;
+                command.preset = raw.preset;
+            }
+            if (raw.gains !== undefined) {
+                const gains = safeFiniteArray(raw.gains, 4, 0, 2);
+                if (!gains) return null;
+                command.gains = gains;
+            }
+            return Object.keys(command).length > 1 ? command : null;
+        }
         return null;
+    };
+
+    const queryErrorStatus = (error) => {
+        if (error === 'invalid') return 400;
+        if (error === 'not-found') return 404;
+        if (error === 'timeout') return 504;
+        return 503;
+    };
+
+    const sendQueryError = (res, statusCode, error, extraHeaders = {}) => {
+        sendJson(res, statusCode, { ok: false, error }, extraHeaders);
+    };
+
+    const handleQuery = async (req, res, url) => {
+        if (req.method !== 'GET') {
+            sendError(res, 405, 'method-not-allowed', { Allow: 'GET' });
+            req.resume();
+            return;
+        }
+        const session = requireAuth(req, res, url, true);
+        if (!session) {
+            req.resume();
+            return;
+        }
+        touchActive(session);
+        const ip = normalizeIp(req.socket?.remoteAddress);
+        const hits = pruneMap(queryHits, ip, QUERY_WINDOW_MS);
+        if (hits.length >= QUERY_RATE_LIMIT || inflightQueryCount >= MAX_INFLIGHT_QUERIES) {
+            sendQueryError(res, 429, 'too-many-requests', { 'Retry-After': '1' });
+            return;
+        }
+        hits.push(Date.now());
+        queryHits.set(ip, hits);
+
+        const kind = url.searchParams.get('kind');
+        let payload;
+        let requestedQuery = '';
+        let requestedPlaylistId = '';
+        if (kind === 'search') {
+            requestedQuery = (url.searchParams.get('q') || '').trim();
+            if (requestedQuery.length < 1 || requestedQuery.length > 64) {
+                sendQueryError(res, 400, 'invalid');
+                return;
+            }
+            payload = { kind: 'search', query: requestedQuery };
+        } else if (kind === 'playlist') {
+            requestedPlaylistId = url.searchParams.get('id') || '';
+            if (!/^[A-Za-z0-9:_-]{1,100}$/.test(requestedPlaylistId)) {
+                sendQueryError(res, 400, 'invalid');
+                return;
+            }
+            payload = { kind: 'playlist', playlistId: requestedPlaylistId };
+        } else {
+            sendQueryError(res, 400, 'invalid');
+            return;
+        }
+
+        if (typeof sendQueryRequest !== 'function') {
+            sendQueryError(res, 503, 'unavailable');
+            return;
+        }
+        inflightQueryCount += 1;
+        let timeout = null;
+        try {
+            let timer;
+            const timeoutPromise = new Promise((resolve) => {
+                timer = setTimeout(() => resolve({ ok: false, error: 'timeout' }), queryTimeoutMs);
+                timeout = timer;
+            });
+            let reply;
+            try {
+                reply = await Promise.race([
+                    Promise.resolve(sendQueryRequest(payload)).catch(() => ({ ok: false, error: 'unavailable' })),
+                    timeoutPromise,
+                ]);
+            } finally {
+                clearTimeout(timer);
+            }
+            if (!isPlainObject(reply)) {
+                sendQueryError(res, 503, 'unavailable');
+                return;
+            }
+            if (reply.ok !== true) {
+                const error = typeof reply.error === 'string' && ['invalid', 'not-found', 'timeout', 'unavailable'].includes(reply.error)
+                    ? reply.error
+                    : 'unavailable';
+                sendQueryError(res, queryErrorStatus(error), error);
+                return;
+            }
+            if (kind === 'search' && reply.kind === 'search') {
+                const tracks = filterQueryTracks(reply.tracks, MAX_QUERY_TRACKS, session.token, running);
+                const total = Math.max(tracks.length, Math.floor(safeNumber(reply.total, tracks.length)));
+                sendJson(res, 200, {
+                    ok: true,
+                    kind: 'search',
+                    query: requestedQuery,
+                    tracks,
+                    total,
+                    truncated: Boolean(reply.truncated) || total > tracks.length,
+                });
+                return;
+            }
+            if (kind === 'playlist' && reply.kind === 'playlist' && isPlainObject(reply.playlist)) {
+                const playlist = reply.playlist;
+                const tracks = filterQueryTracks(playlist.tracks, MAX_PLAYLIST_TRACKS, session.token, running);
+                const total = Math.max(tracks.length, Math.floor(safeNumber(playlist.total, tracks.length)));
+                sendJson(res, 200, {
+                    ok: true,
+                    kind: 'playlist',
+                    playlist: {
+                        id: safeString(playlist.id) ?? requestedPlaylistId,
+                        name: safeString(playlist.name) ?? '',
+                        total,
+                        truncated: Boolean(playlist.truncated) || total > tracks.length,
+                        tracks,
+                    },
+                });
+                return;
+            }
+            sendQueryError(res, 503, 'unavailable');
+        } finally {
+            if (timeout) {
+                clearTimeout(timeout);
+            }
+            if (inflightQueryCount > 0) {
+                inflightQueryCount -= 1;
+            }
+        }
     };
 
     const handleCommand = async (req, res, url) => {
@@ -716,10 +1279,12 @@ function createLanRemoteHub(options = {}) {
             req.resume();
             return;
         }
-        if (!requireAuth(req, res, url, false)) {
+        const session = requireAuth(req, res, url, false);
+        if (!session) {
             req.resume();
             return;
         }
+        touchActive(session);
         const contentType = typeof req.headers['content-type'] === 'string'
             ? req.headers['content-type'].toLowerCase()
             : '';
@@ -770,6 +1335,83 @@ function createLanRemoteHub(options = {}) {
         sendJson(res, 200, { ok: true });
     };
 
+    const handleConnect = async (req, res) => {
+        if (req.method !== 'POST') {
+            sendError(res, 405, 'method-not-allowed', { Allow: 'POST' });
+            req.resume();
+            return;
+        }
+        const contentType = typeof req.headers['content-type'] === 'string'
+            ? req.headers['content-type'].toLowerCase()
+            : '';
+        if (!contentType.startsWith('application/json')) {
+            sendError(res, 415, 'unsupported-media-type');
+            req.resume();
+            return;
+        }
+        const bodyResult = await readBody(req, MAX_BODY_BYTES);
+        if (bodyResult.tooLarge) {
+            sendError(res, 413, 'payload-too-large');
+            return;
+        }
+        if (!bodyResult.body) {
+            sendError(res, 400, 'bad-request');
+            return;
+        }
+        let parsed;
+        try {
+            parsed = JSON.parse(bodyResult.body.toString('utf8'));
+        } catch {
+            sendError(res, 400, 'invalid-json');
+            return;
+        }
+        if (!isPlainObject(parsed)) {
+            sendError(res, 400, 'bad-request');
+            return;
+        }
+        if (!enabled || !running) {
+            sendError(res, 503, 'unavailable');
+            return;
+        }
+        const deviceId = isValidIdString(parsed.deviceId, 100) ? parsed.deviceId : null;
+        const header = req.headers['x-folia-token'];
+        let mainCandidate = Array.isArray(header) ? header[0] : header;
+        if (token && constantTimeEquals(mainCandidate, token)) {
+            const session = createSession(deviceId);
+            sendJson(res, 200, { ok: true, sessionToken: session.token, sessionId: session.sessionId });
+            return;
+        }
+        const now = Date.now();
+        const ip = normalizeIp(req.socket?.remoteAddress);
+        if (now < connectCooldownUntil) {
+            const retryAfter = Math.max(1, Math.ceil((connectCooldownUntil - now) / 1000));
+            sendError(res, 429, 'too-many-requests', { 'Retry-After': String(retryAfter) });
+            return;
+        }
+        const failures = pruneMap(connectFailures, ip, CONNECT_FAILURE_WINDOW_MS);
+        if (failures.length >= CONNECT_FAILURE_LIMIT) {
+            sendError(res, 429, 'too-many-requests', { 'Retry-After': '60' });
+            return;
+        }
+        const candidatePin = typeof parsed.pin === 'string' ? parsed.pin : '';
+        if (!PIN_PATTERN.test(candidatePin) || !constantTimeEquals(candidatePin, ensurePin())) {
+            failures.push(now);
+            connectFailures.set(ip, failures);
+            connectGlobalFailures += 1;
+            if (connectGlobalFailures >= CONNECT_GLOBAL_FAILURE_LIMIT) {
+                connectCooldownUntil = now + CONNECT_COOLDOWN_MS;
+                connectGlobalFailures = 0;
+            }
+            sendError(res, 401, 'unauthorized');
+            return;
+        }
+        connectFailures.delete(ip);
+        connectGlobalFailures = 0;
+        connectCooldownUntil = 0;
+        const session = createSession(deviceId);
+        sendJson(res, 200, { ok: true, sessionToken: session.token, sessionId: session.sessionId });
+    };
+
     const handleRequest = async (req, res) => {
         try {
             if (!checkHost(req)) {
@@ -813,7 +1455,11 @@ function createLanRemoteHub(options = {}) {
                     req.resume();
                     return;
                 }
-                sendJson(res, 200, { ok: true });
+                sendJson(res, 200, { ok: true, online: countOnlineSessions() });
+                return;
+            }
+            if (url.pathname === '/api/connect') {
+                await handleConnect(req, res);
                 return;
             }
             if (url.pathname === '/api/snapshot') {
@@ -830,6 +1476,10 @@ function createLanRemoteHub(options = {}) {
             }
             if (url.pathname === '/api/cover') {
                 await handleCover(req, res, url);
+                return;
+            }
+            if (url.pathname === '/api/query') {
+                await handleQuery(req, res, url);
                 return;
             }
             if (url.pathname.startsWith('/api/')) {
@@ -868,11 +1518,20 @@ function createLanRemoteHub(options = {}) {
         const closingServer = server;
         server = null;
         error = null;
+        stopSweepTimer();
+        destroySseClients();
+        sessions.clear();
+        sessionsById.clear();
         coverInFlight.clear();
         coverCache.clear();
         coverCacheBytes = 0;
         authFailures.clear();
         commandHits.clear();
+        queryHits.clear();
+        connectFailures.clear();
+        connectGlobalFailures = 0;
+        connectCooldownUntil = 0;
+        inflightQueryCount = 0;
         await closeServer(closingServer);
     };
 
@@ -920,6 +1579,7 @@ function createLanRemoteHub(options = {}) {
                 actualPort = address.port;
             }
             running = true;
+            ensureSweepTimer();
             if (listAddresses().length === 0) {
                 error = { code: 'no-network' };
             }
@@ -938,6 +1598,7 @@ function createLanRemoteHub(options = {}) {
             const stored = readStoredToken();
             token = stored || rotateToken();
         }
+        ensurePin();
         await startServer();
         return getStatus();
     };
@@ -956,9 +1617,11 @@ function createLanRemoteHub(options = {}) {
             enabled = true;
             if (!wasEnabled) {
                 rotateToken();
+                clearAllSessions('rotated');
             } else if (!token) {
                 token = readStoredToken() || rotateToken();
             }
+            ensurePin();
             if (!running) {
                 await startServer();
             }
@@ -972,12 +1635,34 @@ function createLanRemoteHub(options = {}) {
 
     const regenerateToken = async () => {
         rotateToken();
+        rotatePin();
+        connectFailures.clear();
+        connectGlobalFailures = 0;
+        connectCooldownUntil = 0;
+        clearAllSessions('rotated');
         if (running) {
             destroySseClients();
         }
         if (enabled && !running) {
             await startServer();
         }
+        return getStatus();
+    };
+
+    const setPin = async (nextPin) => {
+        if (typeof nextPin !== 'string' || !PIN_PATTERN.test(nextPin)) {
+            throw new Error('invalid-pin');
+        }
+        pin = nextPin;
+        store.set(LAN_REMOTE_PIN_KEY, pin);
+        connectFailures.clear();
+        connectGlobalFailures = 0;
+        connectCooldownUntil = 0;
+        return getStatus();
+    };
+
+    const disconnectAll = async () => {
+        clearAllSessions('disconnected');
         return getStatus();
     };
 
@@ -992,6 +1677,8 @@ function createLanRemoteHub(options = {}) {
         setEnabled,
         getStatus,
         regenerateToken,
+        setPin,
+        disconnectAll,
         notifySnapshot,
         shutdown,
     };

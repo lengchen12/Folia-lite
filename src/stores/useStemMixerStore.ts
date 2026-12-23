@@ -27,6 +27,7 @@ export type StemMixerGains = readonly [number, number, number, number];
 export const DEFAULT_STEM_MIXER_GAINS: StemMixerGains = [1, 1, 1, 1];
 
 export type StemMixerPreset = 'reset' | 'karaoke' | 'vocals';
+export type StemMixerVocalMode = 'original' | 'accompaniment' | 'vocals';
 export const STEM_MIXER_PRESETS: Record<StemMixerPreset, StemMixerGains> = {
     reset: DEFAULT_STEM_MIXER_GAINS,
     karaoke: [1, 1, 1, 0],
@@ -71,9 +72,11 @@ const readStoredGains = (): StemMixerGains => {
 
 export type StemMixerState = {
     stemMixerEnabled: boolean;
+    stemMixerVocalMode: StemMixerVocalMode;
     stemMixerGains: StemMixerGains;
     stemMixerStatus: StemMixerStatus;
     handleToggleStemMixer: (enable: boolean) => void;
+    handleSetStemMixerVocalMode: (mode: StemMixerVocalMode) => void;
     /** 拖动中：立刻听到，不存；松手时 `handleCommitStemMixerGains` 存下。 */
     handleSetStemMixerGain: (stem: StemMixerStem, value: number) => void;
     handleCommitStemMixerGains: () => void;
@@ -85,9 +88,16 @@ const writeGains = (gains: StemMixerGains) => setStoredString(STEM_MIXER_GAINS_K
 
 export const useStemMixerStore = create<StemMixerState>((set, get) => ({
     stemMixerEnabled: false,
+    stemMixerVocalMode: 'original',
     stemMixerGains: readStoredGains(),
     stemMixerStatus: { phase: 'off' },
-    handleToggleStemMixer: (enable) => set({ stemMixerEnabled: enable }),
+    handleToggleStemMixer: (enable) => set((state) => ({
+        stemMixerEnabled: enable,
+        stemMixerVocalMode: !enable
+            ? 'original'
+            : state.stemMixerVocalMode === 'original' ? 'accompaniment' : state.stemMixerVocalMode,
+    })),
+    handleSetStemMixerVocalMode: (mode) => set({ stemMixerVocalMode: mode }),
     handleSetStemMixerGain: (stem, value) => {
         const index = STEM_MIXER_STEMS.indexOf(stem);
         if (index < 0) return;
@@ -99,7 +109,14 @@ export const useStemMixerStore = create<StemMixerState>((set, get) => ({
     handleApplyStemMixerPreset: (preset) => {
         const next = STEM_MIXER_PRESETS[preset];
         writeGains(next);
-        set({ stemMixerGains: next });
+        set((state) => ({
+            stemMixerGains: next,
+            stemMixerVocalMode: preset === 'vocals'
+                ? 'vocals'
+                : preset === 'karaoke'
+                    ? 'accompaniment'
+                    : state.stemMixerEnabled ? 'accompaniment' : 'original',
+        }));
     },
     setStemMixerStatus: (status) => {
         const before = get().stemMixerStatus;

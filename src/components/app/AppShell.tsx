@@ -1,7 +1,7 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { motion } from 'framer-motion';
-import { Wallpaper } from 'lucide-react';
+import { Smartphone, Wallpaper } from 'lucide-react';
 import type { Theme } from '../../types';
 import { SettingsKitThemeContext } from '../modal/settings/kit/kitTheme';
 import { SheetLayerContext } from '../shared/Sheet';
@@ -14,7 +14,7 @@ import { usePlayerChromeSettingsStore } from '../../stores/usePlayerChromeSettin
 import {
     CLICK_THROUGH_MEDIA_CONTROLS_GAP,
     CLICK_THROUGH_UNLOCK_BUTTON_GAP,
-    CLICK_THROUGH_UNLOCK_BUTTON_WIDTH,
+    CLICK_THROUGH_TITLEBAR_ENTRIES_WIDTH,
     resolveWindowControlsAnchorStyle,
     resolveWindowControlsExtent,
 } from '../../utils/clickThroughUnlockHotspot';
@@ -34,6 +34,7 @@ type AppShellProps = {
     isMainWindowClickThroughEnabled: boolean;
     showTitlebarWallpaperEntry: boolean;
     onEnterWallpaperMode: () => void;
+    onOpenLanRemote?: () => void;
     onClickThroughTransportAction: (action: TransportButtonAction) => void;
     isDaylight: boolean;
     theme: Theme;
@@ -62,6 +63,7 @@ const AppShell: React.FC<AppShellProps> = ({
     isMainWindowClickThroughEnabled,
     showTitlebarWallpaperEntry,
     onEnterWallpaperMode,
+    onOpenLanRemote,
     onClickThroughTransportAction,
     isDaylight,
     theme,
@@ -87,7 +89,14 @@ const AppShell: React.FC<AppShellProps> = ({
     });
     const titlebarEdge = leftControls ? 'left' : 'right';
     const titlebarButtonOffset = windowControlsExtent + CLICK_THROUGH_UNLOCK_BUTTON_GAP;
-    const clickThroughMediaOffset = titlebarButtonOffset + CLICK_THROUGH_UNLOCK_BUTTON_WIDTH + CLICK_THROUGH_MEDIA_CONTROLS_GAP;
+    const clickThroughMediaOffset = titlebarButtonOffset + CLICK_THROUGH_TITLEBAR_ENTRIES_WIDTH + CLICK_THROUGH_MEDIA_CONTROLS_GAP;
+    const titlebarEntryVisibilityClass = showTitlebarWallpaperEntry
+        ? 'click-through-interactive pointer-events-auto opacity-100 translate-y-0'
+        : 'pointer-events-none opacity-0 -translate-y-1';
+    const titlebarEntryToneClass = isDaylight
+        ? 'border-black/[0.06] bg-white/40 text-zinc-700 hover:bg-white/80 hover:text-zinc-900 shadow-[0_4px_12px_rgba(0,0,0,0.04)]'
+        : 'border-white/15 bg-transparent text-white/75 hover:bg-black/20 hover:text-white';
+    const titlebarEntryClassName = `flex h-7 w-7 items-center justify-center rounded-full border shadow-[0_8px_24px_rgba(0,0,0,0.28)] backdrop-blur-md transition-all duration-200 ${titlebarEntryVisibilityClass} ${titlebarEntryToneClass}`;
 
     useEffect(() => {
         if (!useCustomWindowRadius || !window.electron?.isWindowMaximized) {
@@ -211,29 +220,32 @@ const AppShell: React.FC<AppShellProps> = ({
                     <div className="relative h-full">
                         <TitlebarDragZone active={usesCustomWindowChrome} />
                         <div
-                            className="pointer-events-auto absolute top-0 z-20 h-full flex items-center"
+                            className="pointer-events-auto absolute top-0 z-20 h-full flex items-center gap-[6px]"
                             style={{ WebkitAppRegion: 'no-drag', [titlebarEdge]: titlebarButtonOffset } as React.CSSProperties}
                         >
+                            {onOpenLanRemote && (
+                                <button
+                                    type="button"
+                                    aria-label={t('remote.lanRemoteEntry')}
+                                    title={t('remote.lanRemoteEntry')}
+                                    onClick={onOpenLanRemote}
+                                    className={titlebarEntryClassName}
+                                >
+                                    <Smartphone size={14} />
+                                </button>
+                            )}
                             <button
                                 type="button"
                                 aria-label={t('remote.enterWallpaperMode')}
                                 title={t('remote.enterWallpaperMode')}
                                 onClick={onEnterWallpaperMode}
-                                className={`flex h-7 w-7 items-center justify-center rounded-full border shadow-[0_8px_24px_rgba(0,0,0,0.28)] backdrop-blur-md transition-all duration-200 ${
-                                    showTitlebarWallpaperEntry
-                                        ? 'click-through-interactive pointer-events-auto opacity-100 translate-y-0'
-                                        : 'pointer-events-none opacity-0 -translate-y-1'
-                                } ${
-                                    isDaylight
-                                        ? 'border-black/[0.06] bg-white/40 text-zinc-700 hover:bg-white/80 hover:text-zinc-900 shadow-[0_4px_12px_rgba(0,0,0,0.04)]'
-                                        : 'border-white/15 bg-transparent text-white/75 hover:bg-black/20 hover:text-white'
-                                }`}
+                                className={titlebarEntryClassName}
                             >
                                 <Wallpaper size={14} />
                             </button>
                         </div>
                         {/* 点击穿透时窗口按钮都藏了，切歌按钮放在壁纸入口的左边，跟它一起出现（#471）。
-                            右缘离入口 6px：入口离右边 180px/224px、宽 28px，这组宽 86px（位置由 resolveWindowControlsExtent 算）。
+                            右缘离两个入口 6px：入口组离右边 180px/224px、宽 62px，这组宽 86px（位置由 resolveWindowControlsExtent 算）。
                             不放入口右边：那样热区要伸到离右边 84px，压住下面窗口的最小化/最大化按钮。 */}
                         <div
                             className="pointer-events-none absolute top-0 z-20 h-full flex items-center"

@@ -47,12 +47,30 @@ const errorTextKey = (error: LanRemoteError): string => {
     return 'options.lanRemoteErrNoNetwork';
 };
 
-export const LanRemoteGroup: React.FC = () => {
+const formatPin = (pin: string): string => pin.replace(/(\d{3})(?=\d)/, '$1 ');
+const onlyDigits = (value: string, maxLength: number): string => value.replace(/\D/g, '').slice(0, maxLength);
+const PIN_SAVED_MS = 3000;
+
+type LanRemoteGroupProps = {
+    /** 嵌进专用浮窗时不重复画分组标题（外层已经有同名标题）。 */
+    bare?: boolean;
+};
+
+export const LanRemoteGroup: React.FC<LanRemoteGroupProps> = ({ bare = false }) => {
     const { t } = useTranslation();
     const [status, setStatus] = useState<LanRemoteStatus | null>(null);
     const [pending, setPending] = useState(false);
     const [selectedAddress, setSelectedAddress] = useState('');
     const [rotated, setRotated] = useState(false);
+    const [pinDraft, setPinDraft] = useState('');
+    const [pinEditing, setPinEditing] = useState(false);
+    const [pinSaving, setPinSaving] = useState(false);
+    const [pinSaved, setPinSaved] = useState(false);
+    const [pinError, setPinError] = useState<string | null>(null);
+    const [disconnecting, setDisconnecting] = useState(false);
+    const [disconnected, setDisconnected] = useState(false);
+    const [copiedBareUrl, setCopiedBareUrl] = useState(false);
+    const pinInputRef = useRef<HTMLInputElement>(null);
     const mountedRef = useRef(true);
 
     const applyStatus = useCallback((next: LanRemoteStatus | null | undefined) => {
@@ -109,6 +127,45 @@ export const LanRemoteGroup: React.FC = () => {
         return () => window.clearTimeout(timer);
     }, [rotated]);
 
+    useEffect(() => {
+        if (!pinSaved) {
+            return undefined;
+        }
+        const timer = window.setTimeout(() => {
+            if (mountedRef.current) {
+                setPinSaved(false);
+            }
+        }, PIN_SAVED_MS);
+        return () => window.clearTimeout(timer);
+    }, [pinSaved]);
+
+    useEffect(() => {
+        if (!disconnected) {
+            return undefined;
+        }
+        const timer = window.setTimeout(() => {
+            if (mountedRef.current) {
+                setDisconnected(false);
+            }
+        }, PIN_SAVED_MS);
+        return () => window.clearTimeout(timer);
+    }, [disconnected]);
+
+    const statusPin = typeof status?.pin === 'string' && /^\d{6}$/.test(status.pin) ? status.pin : '';
+
+    useEffect(() => {
+        if (!pinEditing) {
+            setPinDraft(statusPin);
+        }
+    }, [pinEditing, statusPin]);
+
+    useEffect(() => {
+        if (pinEditing) {
+            pinInputRef.current?.focus();
+            pinInputRef.current?.select();
+        }
+    }, [pinEditing]);
+
     const addresses = useMemo(() => orderAddresses(status?.addresses ?? []), [status?.addresses]);
 
     useEffect(() => {
@@ -128,6 +185,16 @@ export const LanRemoteGroup: React.FC = () => {
     const remoteUrl = selected && status?.token
         ? (status.urls.find(url => url.startsWith(`http://${selected.address}:${status.port}/`))
             ?? `http://${selected.address}:${status.port}/#t=${status.token}`)
+        : null;
+    const baseUrl = selected && status?.port
+        ? `http://${selected.address}:${status.port}/`
+        : null;
+    const bareUrl = status?.running ? baseUrl : null;
+    const statusLabel = status?.running
+        ? t('options.lanRemoteRunning', { port: status.port })
+        : t('options.lanRemoteStopped');
+    const onlineCount = typeof status?.onlineCount === 'number' && Number.isFinite(status.onlineCount)
+        ? Math.max(0, Math.round(status.onlineCount))
         : null;
 
     const handleToggle = async (next: boolean) => {
@@ -172,85 +239,294 @@ export const LanRemoteGroup: React.FC = () => {
         }
     };
 
+    const handleStartEditPin = () => {
+        setPinError(null);
+        setPinSaved(false);
+        setPinDraft(statusPin);
+        setPinEditing(true);
+    };
+
+    const handleCancelEditPin = () => {
+        setPinError(null);
+        setPinDraft(statusPin);
+        setPinEditing(false);
+    };
+
+    const handleSavePin = async () => {
+        if (pinSaving) {
+            return;
+        }
+        if (!/^\d{6}$/.test(pinDraft)) {
+            setPinError(t('options.lanRemotePinInvalid'));
+            return;
+        }
+        setPinSaving(true);
+        setPinError(null);
+        try {
+            const api = window.electron;
+            if (typeof api?.setLanRemotePin === 'function') {
+                applyStatus(await api.setLanRemotePin(pinDraft));
+                if (mountedRef.current) {
+                    setPinEditing(false);
+                    setPinSaved(true);
+                }
+            } else {
+                setPinEditing(false);
+            }
+        } catch {
+            if (mountedRef.current) {
+                setPinError(t('options.lanRemotePinInvalid'));
+            }
+            await refreshStatus();
+        } finally {
+            if (mountedRef.current) {
+                setPinSaving(false);
+            }
+        }
+    };
+
+    const handleDisconnectAll = async () => {
+        if (disconnecting) {
+            return;
+        }
+        const api = window.electron;
+        if (typeof api?.disconnectLanRemoteDevices !== 'function') {
+            return;
+        }
+        setDisconnecting(true);
+        try {
+            applyStatus(await api.disconnectLanRemoteDevices());
+            if (mountedRef.current) {
+                setDisconnected(true);
+            }
+        } catch {
+            await refreshStatus();
+        } finally {
+            if (mountedRef.current) {
+                setDisconnecting(false);
+            }
+        }
+    };
+
+    const handleCopyBareUrl = async () => {
+        if (!bareUrl) {
+            return;
+        }
+        try {
+            await navigator.clipboard.writeText(bareUrl);
+            if (mountedRef.current) {
+                setCopiedBareUrl(true);
+                window.setTimeout(() => {
+                    if (mountedRef.current) {
+                        setCopiedBareUrl(false);
+                    }
+                }, PIN_SAVED_MS);
+            }
+        } catch {
+            // Clipboard may be unavailable; the address is still visible and selectable.
+        }
+    };
+
     const error = status?.error ?? null;
     const errorMessage = error
         ? t(errorTextKey(error), { detail: error.detail ?? '' })
         : null;
 
     return (
-        <Group def={REMOTE}>
+        <Group def={REMOTE} bare={bare}>
             <Row option={O.enabled} hint={t('options.lanRemoteEnabledDesc')}>
                 <Toggle checked={enabled} onChange={next => void handleToggle(next)} disabled={pending} />
             </Row>
             {enabled && (
                 <>
-                    <Row label={t('options.lanRemoteStatus')}>
-                        <span
-                            role="status"
-                            className={`text-xs ${status?.running ? 'text-[color:var(--st-t1)]' : 'text-[color:var(--st-t2)]'}`}
-                        >
-                            {status?.running
-                                ? t('options.lanRemoteRunning', { port: status.port })
-                                : t('options.lanRemoteStopped')}
+                    <Row
+                        label={t('options.lanRemoteChooseAddress')}
+                        notice={errorMessage ? <span role="alert">{errorMessage}</span> : undefined}
+                        below={
+                            status?.running && addresses.length > 0 ? (
+                                <div className="flex flex-col items-start gap-2">
+                                    {addresses.length > 1 ? (
+                                        <Select
+                                            value={selected?.address ?? ''}
+                                            name={t('options.lanRemoteChooseAddress')}
+                                            options={addresses.map(entry => ({
+                                                value: entry.address,
+                                                label: entry.address,
+                                            }))}
+                                            onChange={setSelectedAddress}
+                                        />
+                                    ) : null}
+                                    {baseUrl && (
+                                        <div className="flex min-w-0 items-center gap-2">
+                                            <span
+                                                className="inline-block h-2 w-2 shrink-0 rounded-full"
+                                                style={{ backgroundColor: '#4cd7a4' }}
+                                                aria-hidden="true"
+                                            />
+                                            <code className="select-all break-all text-xs text-[color:var(--st-t1)]">
+                                                {baseUrl}
+                                            </code>
+                                            {bareUrl && (
+                                                <Button
+                                                    onClick={() => void handleCopyBareUrl()}
+                                                    aria-label={t('options.lanRemoteCopyAria', { url: bareUrl })}
+                                                >
+                                                    {copiedBareUrl ? t('options.lanRemoteCopied') : t('options.lanRemoteCopy')}
+                                                </Button>
+                                            )}
+                                        </div>
+                                    )}
+                                </div>
+                            ) : (
+                                <div className="flex min-w-0 items-center gap-2">
+                                    <span
+                                        className="inline-block h-2 w-2 shrink-0 rounded-full"
+                                        style={{ backgroundColor: '#ff7d7d' }}
+                                        aria-hidden="true"
+                                    />
+                                    {baseUrl ? (
+                                        <code className="select-all break-all text-xs text-[color:var(--st-t2)]">
+                                            {baseUrl}
+                                        </code>
+                                    ) : null}
+                                </div>
+                            )
+                        }
+                    >
+                        <span role="status" className="sr-only">
+                            {statusLabel}
                         </span>
                     </Row>
-                    {errorMessage && (
-                        <Row notice={<span role="alert">{errorMessage}</span>} />
-                    )}
-                    {status?.running && addresses.length > 0 && remoteUrl && (
+                    {status?.running && addresses.length > 0 && (
                         <>
-                            <Row label={t('options.lanRemoteChooseAddress')}>
-                                {addresses.length > 1 ? (
-                                    <Select
-                                        value={selected?.address ?? ''}
-                                        name={t('options.lanRemoteChooseAddress')}
-                                        options={addresses.map(entry => ({
-                                            value: entry.address,
-                                            label: t('options.lanRemoteAddressOption', { iface: entry.iface, address: entry.address }),
-                                        }))}
-                                        onChange={setSelectedAddress}
-                                    />
-                                ) : (
-                                    <span className="text-xs text-[color:var(--st-t2)]">
-                                        {t('options.lanRemoteAddressOption', { iface: selected?.iface ?? '', address: selected?.address ?? '' })}
-                                    </span>
-                                )}
-                            </Row>
-                            <Row
-                                label={t('options.lanRemoteScanHint')}
-                                hint={t('options.lanRemoteRegenerateDesc')}
-                                below={(
-                                    <div className="flex flex-col items-start gap-2">
-                                        <QrCode
-                                            value={remoteUrl}
-                                            size={208}
-                                            label={remoteUrl}
-                                            tooLongText={t('options.lanRemoteErrAddressTooLong')}
-                                        />
-                                        {rotated && (
-                                            <span role="status" className="text-xs text-[color:var(--st-t2)]">
-                                                {t('options.lanRemoteTokenRotated')}
-                                            </span>
+                            {statusPin && (
+                                <Row
+                                    label={t('options.lanRemotePin')}
+                                    hint={t('options.lanRemotePinDesc')}
+                                    below={(
+                                        <div className="flex flex-col items-start gap-2">
+                                            {pinSaved && (
+                                                <span role="status" className="text-xs text-[color:var(--st-t2)]">
+                                                    {t('options.lanRemotePinSaved')}
+                                                </span>
+                                            )}
+                                            {pinError && (
+                                                <span role="alert" className="text-xs text-[color:var(--st-t2)]">
+                                                    {pinError}
+                                                </span>
+                                            )}
+                                        </div>
+                                    )}
+                                >
+                                    {pinEditing ? (
+                                        <div className="flex items-center gap-2">
+                                            <input
+                                                ref={pinInputRef}
+                                                type="text"
+                                                inputMode="numeric"
+                                                autoComplete="off"
+                                                pattern="[0-9]*"
+                                                maxLength={6}
+                                                value={pinDraft}
+                                                onChange={event => {
+                                                    setPinDraft(onlyDigits(event.target.value, 6));
+                                                    setPinError(null);
+                                                }}
+                                                onKeyDown={event => {
+                                                    if (event.key === 'Enter') {
+                                                        event.preventDefault();
+                                                        void handleSavePin();
+                                                    } else if (event.key === 'Escape') {
+                                                        event.preventDefault();
+                                                        handleCancelEditPin();
+                                                    }
+                                                }}
+                                                aria-label={t('options.lanRemotePinInput')}
+                                                className="h-8 w-24 rounded-md border border-[color:var(--st-line)] bg-transparent px-2 font-mono text-base tracking-[0.18em] text-[color:var(--st-t1)] outline-none focus:border-[color:var(--st-accent)]"
+                                            />
+                                            <Button
+                                                onClick={() => void handleSavePin()}
+                                                disabled={pinSaving || pinDraft.length !== 6}
+                                            >
+                                                {t('options.lanRemotePinSave')}
+                                            </Button>
+                                            <Button onClick={handleCancelEditPin} disabled={pinSaving}>
+                                                {t('options.lanRemotePinCancel')}
+                                            </Button>
+                                        </div>
+                                    ) : (
+                                        <button
+                                            type="button"
+                                            onClick={handleStartEditPin}
+                                            aria-label={t('options.lanRemotePinAria', {
+                                                digits: statusPin.split('').join(' '),
+                                            })}
+                                            className="rounded-md border border-[color:var(--st-line)] px-3 py-1 font-mono text-base tracking-[0.18em] text-[color:var(--st-t1)] transition-colors hover:border-[color:var(--st-accent)]"
+                                        >
+                                            {formatPin(statusPin)}
+                                        </button>
+                                    )}
+                                </Row>
+                            )}
+                            {onlineCount !== null && (
+                                <Row
+                                    label={t('options.lanRemoteOnline', { count: onlineCount })}
+                                    hint={t('options.lanRemoteOnlineDesc')}
+                                    notice={disconnected ? (
+                                        <span role="status" className="text-xs text-[color:var(--st-t2)]">
+                                            {t('options.lanRemoteDisconnected')}
+                                        </span>
+                                    ) : undefined}
+                                >
+                                    <Button
+                                        onClick={() => void handleDisconnectAll()}
+                                        disabled={disconnecting}
+                                    >
+                                        {t('options.lanRemoteDisconnectAll')}
+                                    </Button>
+                                </Row>
+                            )}
+                            {remoteUrl && (
+                                <>
+                                    <Row
+                                        label={t('options.lanRemoteScanHint')}
+                                        hint={t('options.lanRemoteRegenerateDesc')}
+                                        below={(
+                                            <div className="flex flex-col items-start gap-2">
+                                                <QrCode
+                                                    value={remoteUrl}
+                                                    size={208}
+                                                    label={remoteUrl}
+                                                    tooLongText={t('options.lanRemoteErrAddressTooLong')}
+                                                />
+                                                {rotated && (
+                                                    <span role="status" className="text-xs text-[color:var(--st-t2)]">
+                                                        {t('options.lanRemoteTokenRotated')}
+                                                    </span>
+                                                )}
+                                            </div>
                                         )}
-                                    </div>
-                                )}
-                            >
-                                <Button onClick={() => void handleRegenerate()} disabled={pending}>
-                                    {t('options.lanRemoteRegenerate')}
-                                </Button>
-                            </Row>
-                            <details className="px-4 py-3">
-                                <summary className="cursor-pointer select-none text-sm leading-5 text-[color:var(--st-t1)]">
-                                    {t('options.lanRemoteTutorialTitle')}
-                                </summary>
-                                <ol className="mt-2 list-decimal space-y-1 pl-5 text-xs leading-[19px] text-[color:var(--st-t2)]">
-                                    <li>{t('options.lanRemoteTutorialStep1')}</li>
-                                    <li>{t('options.lanRemoteTutorialStep2')}</li>
-                                    <li>{t('options.lanRemoteTutorialStep3')}</li>
-                                    <li>{t('options.lanRemoteTutorialStep4')}</li>
-                                    <li>{t('options.lanRemoteTutorialStep5')}</li>
-                                </ol>
-                            </details>
+                                    >
+                                        <Button onClick={() => void handleRegenerate()} disabled={pending}>
+                                            {t('options.lanRemoteRegenerate')}
+                                        </Button>
+                                    </Row>
+                                    <details className="px-4 py-3">
+                                        <summary className="cursor-pointer select-none text-sm leading-5 text-[color:var(--st-t1)]">
+                                            {t('options.lanRemoteTutorialTitle')}
+                                        </summary>
+                                        <ol className="mt-2 list-decimal space-y-1 pl-5 text-xs leading-[19px] text-[color:var(--st-t2)]">
+                                            <li>{t('options.lanRemoteTutorialStep1')}</li>
+                                            <li>{t('options.lanRemoteTutorialStep2')}</li>
+                                            <li>{t('options.lanRemoteTutorialStep3')}</li>
+                                            <li>{t('options.lanRemoteTutorialStep4')}</li>
+                                            <li>{t('options.lanRemoteTutorialStep5')}</li>
+                                            <li>{t('options.lanRemoteTutorialStep6')}</li>
+                                            <li>{t('options.lanRemoteTutorialStep7')}</li>
+                                        </ol>
+                                    </details>
+                                </>
+                            )}
                         </>
                     )}
                 </>

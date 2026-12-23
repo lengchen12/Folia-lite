@@ -2,7 +2,18 @@
 
 import type { ModClearCacheResult, ModExportProgress, ModFfmpegStatus, ModLogEntry, ModMainCallStats, ModRpcMessage, ModRuntimeInfo, ModRuntimeSnapshot, ModSecretChange, ModStorageUsageResult } from './mods/types';
 import type { NativeSmtcArtwork, NativeSmtcCommand, NativeSmtcState, NativeSmtcStatus } from './components/systemMediaControls/nativeSmtcTypes';
-import type { LanRemoteCoverReply, LanRemoteCoverRequest, LanRemoteStatus } from './types/lanRemote';
+import type {
+  LanRemoteCoverReply,
+  LanRemoteCoverRequest,
+  LanRemoteQueryReply,
+  LanRemoteQueryRequest,
+  LanRemoteStatus,
+} from './types/lanRemote';
+import type {
+  RemoteControlEqualizerState,
+  RemoteControlStemMixerState,
+  RemoteControlThemeState,
+} from './types/remoteControl';
 
 declare global {
   const __COMMIT_HASH__: string;
@@ -298,6 +309,15 @@ declare global {
     | { type: 'next' }
     | { type: 'seek'; time: number }
     | { type: 'cycle-loop-mode' }
+    | { type: 'song-play'; songId: string; mode?: 'queue' | 'next' | 'now' }
+    | { type: 'playlist-play'; playlistId: string; mode: 'now' | 'queue' }
+    | { type: 'playlist-add-songs'; playlistId: string; songIds: string[] }
+    | { type: 'visualizer-set'; mode: string }
+    | { type: 'visualizer-background-set'; mode: string }
+    | { type: 'vocal-set'; on: boolean }
+    | { type: 'vocal-mode-set'; mode: import('./types/remoteControl').RemoteControlVocalMode }
+    | { type: 'equalizer-set'; enabled?: boolean; preset?: string; gains?: number[] }
+    | { type: 'stem-mixer-set'; enabled?: boolean; preset?: string; gains?: number[] }
     | { type: 'resize-main-window'; width: number; height: number }
     | { type: 'set-main-window-border-visible'; visible: boolean }
     | { type: 'set-main-window-click-through'; enabled: boolean }
@@ -384,6 +404,9 @@ declare global {
     updatedAt: number;
     queue?: readonly import('./types/remoteControl').RemoteQueueItem[];
     queuePlayingKey?: string | null;
+    theme?: RemoteControlThemeState;
+    equalizer?: RemoteControlEqualizerState;
+    stemMixer?: RemoteControlStemMixerState;
   }
 
   interface ElectronPlaybackSyncBridgeStatus {
@@ -918,10 +941,16 @@ declare global {
       getLanRemoteStatus: () => Promise<LanRemoteStatus>;
       setLanRemoteEnabled: (enabled: boolean) => Promise<LanRemoteStatus>;
       regenerateLanRemoteToken: () => Promise<LanRemoteStatus>;
+      setLanRemotePin: (pin: string) => Promise<LanRemoteStatus>;
+      disconnectLanRemoteDevices: () => Promise<LanRemoteStatus>;
       onLanRemoteCoverRequest: (
         callback: (request: LanRemoteCoverRequest) => void,
       ) => () => void;
       replyLanRemoteCover: (payload: LanRemoteCoverReply) => void;
+      onLanRemoteQueryRequest: (
+        callback: (request: LanRemoteQueryRequest) => void,
+      ) => () => void;
+      replyLanRemoteQuery: (payload: LanRemoteQueryReply) => void;
       /** Replaces the registered system-wide shortcuts. */
       setGlobalShortcuts: (accelerators: string[]) => Promise<{ results: Array<{ accelerator: string; registered: boolean }> }>;
       onGlobalShortcut: (callback: (accelerator: string) => void) => () => void;

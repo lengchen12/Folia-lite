@@ -1,9 +1,15 @@
-import React, { useCallback, useEffect, useRef, useState } from 'react';
-import { SlidersHorizontal, Volume1, Volume2, VolumeX } from 'lucide-react';
+import React, { useCallback, useEffect, useRef, useState, useSyncExternalStore } from 'react';
+import { Mic, MicOff, SlidersHorizontal, Volume1, Volume2, VolumeX } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
+import { modelsPresent, subscribeModelAvailability } from '../../services/analysis/modelAvailability';
+import { stemMixerDeviceBlock } from '../../services/stemMixer/stemMixerAvailability';
+import { useAutomixSettingsStore } from '../../stores/useAutomixSettingsStore';
 import { useHifiSettingsStore } from '../../stores/useHifiSettingsStore';
+import { STEM_MIXER_PRESETS, useStemMixerStore } from '../../stores/useStemMixerStore';
+import { setStemMixerVocalMode } from '../hifi/toggleStemMixerWithRoute';
 import { useIsHifiRoute } from '../hifi/useHifiSignalPath';
 import { PopoverSurface } from '../floating-base/PopoverSurface';
+import { useIsExternalPlayerRoute } from '../panelTab/ExternalPlayerNotice';
 import { formatVolumePercent, VOLUME_KEY_STEP, volumeRatioFromPointer } from './volumeTrack';
 
 // src/components/floating-player/CapsuleVolumeBar.tsx
@@ -39,9 +45,18 @@ const CapsuleVolumeBar: React.FC<CapsuleVolumeBarProps> = ({
 }) => {
     const { t } = useTranslation();
     const isHifiRoute = useIsHifiRoute();
+    const isExternalRoute = useIsExternalPlayerRoute();
     const hifiSoftwareVolume = useHifiSettingsStore(state => state.softwareVolume);
+    const hifiEngineEnabled = useHifiSettingsStore(state => state.enabled);
+    const stemMixerEnabled = useStemMixerStore(state => state.stemMixerEnabled);
+    const stemMixerGains = useStemMixerStore(state => state.stemMixerGains);
+    const stemMixerPhase = useStemMixerStore(state => state.stemMixerStatus.phase);
+    const automixEnabled = useAutomixSettingsStore(state => state.automixEnabled);
+    // 模型可用性由主进程异步检查（下载/解包完会更新），订阅一下才能让胶囊跟着重算。
+    useSyncExternalStore(subscribeModelAvailability, modelsPresent);
     // HiFi 没开软件音量时 mpv 固定 100%，响度在 DAC / 功放上：滑杆只显示实际输出（静音时 0%）。
     const isVolumeFixed = isHifiRoute && !hifiSoftwareVolume;
+    const [routeError, setRouteError] = useState<string | null>(null);
 
     const barRef = useRef<HTMLDivElement | null>(null);
     const trackRef = useRef<HTMLDivElement | null>(null);
@@ -172,6 +187,44 @@ const CapsuleVolumeBar: React.FC<CapsuleVolumeBarProps> = ({
 
     const Icon = isMuted || shownVolume === 0 ? VolumeX : shownVolume < 0.5 ? Volume1 : Volume2;
     const ratioPercent = `${Math.min(1, Math.max(0, shownVolume)) * 100}%`;
+    const stemActive = !hifiEngineEnabled || stemMixerEnabled;
+    const karaokeOn = stemActive
+        && STEM_MIXER_PRESETS.karaoke.every((gain, index) => gain === stemMixerGains[index]);
+    // HiFi 路线可以点（点了自动把这歌交给 Web 引擎），智能过渡会在开启分离时自动关掉；
+    // 只有设备不可用 / 外部播放器才是真阻塞。
+    const vocalBlock = stemMixerDeviceBlock() ?? (isExternalRoute ? 'external' : null);
+    // 已经在伴奏态时永远允许关掉：哪怕设备可用性后来变成 blocked，也不能把人声关死在伴奏里。
+    const vocalDisabled = !karaokeOn && vocalBlock !== null;
+    const vocalState = karaokeOn ? 'karaoke' : vocalBlock ? 'blocked' : 'original';
+    const vocalStatus = karaokeOn
+        ? (stemMixerPhase !== 'off' && stemMixerPhase !== 'blocked' && stemMixerPhase !== 'ready'
+            ? t(`ui.stemMixer.status.${stemMixerPhase}`)
+            : t('ui.stemMixer.preset.karaoke'))
+        : vocalBlock
+            ? t(`ui.stemMixer.block.${vocalBlock}`)
+            : '';
+    const vocalTitle = karaokeOn
+        ? (isHifiRoute ? t('ui.stemMixer.block.hifi') : t('ui.stemMixer.hint'))
+        : vocalBlock
+            ? t(`ui.stemMixer.block.${vocalBlock}`)
+            : isHifiRoute
+                ? t('ui.stemMixer.block.hifi')
+                : t('ui.stemMixer.hint');
+
+    const handleToggleVocals = (event: React.MouseEvent<HTMLButtonElement>) => {
+        event.stopPropagation();
+        // 只有从原唱切到伴奏需要设备可用；已经在伴奏态时必须允许关掉，不能被后来的阻塞卡死。
+        if (!karaokeOn && vocalBlock) {
+            return;
+        }
+        setRouteError(null);
+        const result = setStemMixerVocalMode(karaokeOn ? 'original' : 'accompaniment', {
+            external: isExternalRoute,
+        });
+        if (result === 'swap-failed') {
+            setRouteError(t('ui.stemMixer.swapFailed'));
+        }
+    };
 
     return (
         <PopoverSurface
@@ -249,6 +302,46 @@ const CapsuleVolumeBar: React.FC<CapsuleVolumeBarProps> = ({
                     </button>
                 )}
             </div>
+
+            <div className="flex items-center justify-between gap-2 border-t border-current/10 pt-1.5">
+                <button
+                    type="button"
+                    role="switch"
+                    aria-checked={!karaokeOn}
+                    aria-label={t('ui.stemMixer.stem.vocals')}
+                    data-capsule-volume-action="vocals"
+                    data-vocal-state={vocalState}
+                    title={vocalTitle}
+                    disabled={vocalDisabled}
+                    onClick={handleToggleVocals}
+                    className="group flex shrink-0 items-center gap-1.5 rounded-md text-xs transition-opacity disabled:cursor-not-allowed disabled:opacity-45"
+                >
+                    {karaokeOn
+                        ? <MicOff size={14} className="shrink-0 opacity-80" aria-hidden />
+                        : <Mic size={14} className="shrink-0 opacity-80" aria-hidden />}
+                    <span className="whitespace-nowrap">{t('ui.stemMixer.stem.vocals')}</span>
+                    <span
+                        aria-hidden
+                        className={`relative inline-flex h-4 w-7 shrink-0 items-center rounded-full border transition-opacity ${karaokeOn ? 'border-current opacity-45' : 'border-current opacity-90'}`}
+                    >
+                        <span className={`h-2.5 w-2.5 rounded-full bg-current transition-transform group-enabled:group-active:scale-110 ${karaokeOn ? 'translate-x-px' : 'translate-x-[13px]'}`} />
+                    </span>
+                </button>
+                {vocalStatus && (
+                    <span
+                        data-capsule-vocal-status
+                        title={vocalState === 'blocked' ? vocalStatus : undefined}
+                        className="min-w-0 flex-1 truncate text-right text-[11px] leading-4 opacity-65"
+                    >
+                        {vocalStatus}
+                    </span>
+                )}
+            </div>
+            {routeError && (
+                <p role="alert" data-capsule-vocal-error className="text-[11px] leading-4 text-[color:var(--st-err,#f87171)]">
+                    {routeError}
+                </p>
+            )}
 
         </PopoverSurface>
     );

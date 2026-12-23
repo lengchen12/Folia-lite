@@ -101,7 +101,7 @@ describe('LanRemoteGroup', () => {
         expect(toggle.disabled).toBe(false);
         expect(host.textContent).toContain('options.lanRemoteTitle');
         expect(host.textContent).toContain('options.lanRemoteEnabled');
-        expect(text()).not.toContain('options.lanRemoteStatus');
+        expect(text()).not.toContain('options.lanRemoteChooseAddress');
         expect(host.querySelector('svg[role="img"]')).toBeNull();
         expect(host.querySelector('details')).toBeNull();
         expect(buttonWithText('options.lanRemoteRegenerate')).toBeUndefined();
@@ -124,6 +124,10 @@ describe('LanRemoteGroup', () => {
         expect(switchOf().getAttribute('aria-checked')).toBe('true');
         const status = host.querySelector('[role="status"]');
         expect(status?.textContent).toContain('options.lanRemoteRunning:{"port":32110}');
+        expect(text()).toContain('options.lanRemoteChooseAddress');
+        expect(text()).not.toContain('options.lanRemoteAddressBare');
+        expect(text()).toContain(`http://${LAN_IP}:${PORT}/`);
+        expect(buttonWithText('options.lanRemoteCopy')).toBeDefined();
         const svg = host.querySelector('svg[role="img"]') as SVGSVGElement | null;
         expect(svg).not.toBeNull();
         expect(svg?.getAttribute('aria-label')).toBe(URL_OF(LAN_IP));
@@ -132,14 +136,14 @@ describe('LanRemoteGroup', () => {
 
         const details = host.querySelector('details');
         expect(details?.querySelector('summary')?.textContent).toContain('options.lanRemoteTutorialTitle');
-        expect(details?.querySelectorAll('li')).toHaveLength(5);
+        expect(details?.querySelectorAll('li')).toHaveLength(7);
 
         // Two adapters: the pick list opens with Wi-Fi before the virtual adapter.
         const trigger = host.querySelector('[role="combobox"]') as HTMLElement;
         await click(trigger);
         expect(optionsText()).toEqual([
-            'options.lanRemoteAddressOption:{"iface":"Wi-Fi","address":"192.168.1.20"}',
-            'options.lanRemoteAddressOption:{"iface":"vEthernet (WSL)","address":"172.20.0.1"}',
+            '192.168.1.20',
+            '172.20.0.1',
         ]);
         const second = [...document.querySelectorAll('[role="option"]')][1] as HTMLElement;
         await click(second);
@@ -157,7 +161,8 @@ describe('LanRemoteGroup', () => {
         await mount({ getLanRemoteStatus: vi.fn(async () => status) });
         expect(host.querySelector('[role="combobox"]')).toBeNull();
         expect((host.querySelector('svg[role="img"]') as SVGSVGElement).getAttribute('aria-label')).toBe(URL_OF('10.0.0.5'));
-        expect(host.textContent).toContain('options.lanRemoteAddressOption:{"iface":"Ethernet","address":"10.0.0.5"}');
+        expect(host.textContent).toContain('http://10.0.0.5:32110/');
+        expect(host.textContent).not.toContain('Ethernet ·');
 
         const single = statusOf({
             addresses: [{ address: LAN_IP, iface: 'Wi-Fi' }],
@@ -166,7 +171,10 @@ describe('LanRemoteGroup', () => {
         await unmount();
         await mount({ getLanRemoteStatus: vi.fn(async () => single) });
         expect(host.querySelector('[role="combobox"]')).toBeNull();
-        expect(host.textContent).toContain('options.lanRemoteAddressOption:{"iface":"Wi-Fi","address":"192.168.1.20"}');
+        expect(host.textContent).toContain('http://192.168.1.20:32110/');
+        expect(host.textContent).not.toContain('Wi-Fi ·');
+        const dot = host.querySelector('[aria-hidden="true"].rounded-full') as HTMLElement;
+        expect(dot.style.backgroundColor).toBe('rgb(76, 215, 164)');
     });
 
     it('regenerates the token, swaps the QR URL and clears the rotated notice after three seconds', async () => {
@@ -205,7 +213,7 @@ describe('LanRemoteGroup', () => {
         expect(switchOf().getAttribute('aria-checked')).toBe('false');
         expect(host.querySelector('svg[role="img"]')).toBeNull();
         expect(host.querySelector('details')).toBeNull();
-        expect(host.textContent).not.toContain('options.lanRemoteStatus');
+        expect(host.textContent).not.toContain('options.lanRemoteChooseAddress');
     });
 
     it.each([

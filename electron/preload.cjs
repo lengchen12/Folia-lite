@@ -300,12 +300,20 @@ contextBridge.exposeInMainWorld('electron', {
     getLanRemoteStatus: () => ipcRenderer.invoke('lan-remote-get-status'),
     setLanRemoteEnabled: (enabled) => ipcRenderer.invoke('lan-remote-set-enabled', enabled),
     regenerateLanRemoteToken: () => ipcRenderer.invoke('lan-remote-regenerate-token'),
+    setLanRemotePin: (pin) => ipcRenderer.invoke('lan-remote-set-pin', pin),
+    disconnectLanRemoteDevices: () => ipcRenderer.invoke('lan-remote-disconnect-all'),
     onLanRemoteCoverRequest: (callback) => {
         const listener = (_event, request) => callback(request);
         ipcRenderer.on('lan-remote-cover-request', listener);
         return () => ipcRenderer.removeListener('lan-remote-cover-request', listener);
     },
     replyLanRemoteCover: (payload) => ipcRenderer.send('lan-remote-cover-reply', payload),
+    onLanRemoteQueryRequest: (callback) => {
+      const listener = (_event, payload) => callback(payload);
+      ipcRenderer.on('lan-remote-query-request', listener);
+      return () => ipcRenderer.removeListener('lan-remote-query-request', listener);
+    },
+    replyLanRemoteQuery: (payload) => ipcRenderer.send('lan-remote-query-reply', payload),
     setGlobalShortcuts: (accelerators) => ipcRenderer.invoke('global-shortcuts-set', accelerators),
     onGlobalShortcut: (callback) => {
         const listener = (_event, accelerator) => callback(accelerator);
