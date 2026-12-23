@@ -32,6 +32,7 @@ import { normalizeRandomVisualizerBackgroundModes } from '../utils/randomVisuali
 import { getBackgroundSettingsSlices, getStoredVisualizerTunings } from '../components/visualizer/tuningRegistry';
 
 export type SetVisualizerModeOptions = { notify?: boolean; preserveRandom?: boolean };
+export type SetVisualizerBackgroundModeOptions = { preserveRandom?: boolean };
 
 type OwnSettingsState = {
     disableVisualizerVignette: boolean;
@@ -60,7 +61,7 @@ type OwnSettingsState = {
     handleToggleDisableVisualizerGeometricBackground: (disable: boolean) => void;
     handleSetBackgroundOpacity: (opacity: number) => void;
     handleSetVisualizerOpacity: (opacity: number) => void;
-    handleSetVisualizerBackgroundMode: (mode: VisualizerBackgroundMode) => void;
+    handleSetVisualizerBackgroundMode: (mode: VisualizerBackgroundMode, options?: SetVisualizerBackgroundModeOptions) => void;
     handleResetVisualizerBackgroundMode: () => void;
     handleSetVisualizerFrameRate: (frameRate: VisualizerFrameRate) => void;
     handleSetLyricRenderQuality: (patch: Partial<LyricRenderQuality>) => void;
@@ -176,17 +177,27 @@ export const useVisualizerSettingsStore = create<VisualizerSettingsState>((set, 
         }
         set({ visualizerOpacity: next });
     },
-    handleSetVisualizerBackgroundMode: (mode) => {
+    handleSetVisualizerBackgroundMode: (mode, options) => {
         if (typeof window !== 'undefined') {
             localStorage.setItem('visualizer_background_mode', mode);
         }
-        set({ visualizerBackgroundMode: mode });
+        if (!options?.preserveRandom && get().randomBackgroundModePerSong) {
+            setStoredBoolean('random_background_mode_per_song', false);
+            set({ visualizerBackgroundMode: mode, randomBackgroundModePerSong: false });
+        } else {
+            set({ visualizerBackgroundMode: mode });
+        }
     },
     handleResetVisualizerBackgroundMode: () => {
         if (typeof window !== 'undefined') {
             localStorage.removeItem('visualizer_background_mode');
         }
-        set({ visualizerBackgroundMode: null });
+        if (get().randomBackgroundModePerSong) {
+            setStoredBoolean('random_background_mode_per_song', false);
+            set({ visualizerBackgroundMode: null, randomBackgroundModePerSong: false });
+        } else {
+            set({ visualizerBackgroundMode: null });
+        }
     },
     handleSetVisualizerFrameRate: (frameRate) => {
         if (typeof window !== 'undefined') {

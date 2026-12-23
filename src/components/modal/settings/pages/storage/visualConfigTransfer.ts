@@ -185,7 +185,7 @@ export const applyImportedConfig = (config: any, keys: string[], theme: ConfigTh
     }
 
     if (has('visualizerBackgroundMode') && config.visualizerBackgroundMode) {
-        storeVisualizer.handleSetVisualizerBackgroundMode(config.visualizerBackgroundMode);
+        storeVisualizer.handleSetVisualizerBackgroundMode(config.visualizerBackgroundMode, { preserveRandom: true });
     }
     if (has('backgroundOpacity')) {
         storeVisualizer.handleSetBackgroundOpacity(config.backgroundOpacity);
