@@ -7,18 +7,27 @@ import { describe, expect, it, vi } from 'vitest';
 // to NaN and paints a black wedge across the frame. Guard the flip so it cannot be dropped.
 const glProgram = { defaultOptions: {} as { preferredFragmentPrecision?: string } };
 const installCompat = vi.fn();
+const moduleLoads = vi.hoisted(() => [] as string[]);
 
-vi.mock('pixi.js', () => ({ GlProgram: glProgram }));
+vi.mock('pixi.js', () => {
+    moduleLoads.push('pixi');
+    return { GlProgram: glProgram };
+});
+vi.mock('pixi.js/unsafe-eval', () => {
+    moduleLoads.push('unsafe-eval');
+    return {};
+});
 vi.mock('@/components/visualizer/pixi/pixiFilterPoolCompat', () => ({ installPixiFilterPoolCompat: installCompat }));
 
 describe('loadPixi', () => {
-    it('raises the fragment shader precision default to highp', async () => {
+    it('installs the non-eval polyfills first and raises the fragment shader precision default to highp', async () => {
         const { loadPixi } = await import('@/components/visualizer/pixi/loadPixi');
 
         expect(glProgram.defaultOptions.preferredFragmentPrecision).toBeUndefined();
 
         const pixi = await loadPixi();
 
+        expect(moduleLoads).toEqual(['unsafe-eval', 'pixi']);
         expect(glProgram.defaultOptions.preferredFragmentPrecision).toBe('highp');
         expect(pixi.GlProgram).toBe(glProgram);
         expect(installCompat).toHaveBeenCalledWith(pixi);

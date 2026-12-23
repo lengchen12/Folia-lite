@@ -32,6 +32,9 @@ type PixiModule = typeof import('pixi.js');
  * compiled sources, so a program built before the flip would keep its mediump variant.
  */
 export const loadPixi = async (): Promise<PixiModule> => {
+    // Production CSP forbids eval; Pixi's generated uniform/shader sync functions need its
+    // non-eval polyfills installed before any renderer is constructed.
+    await import('pixi.js/unsafe-eval');
     const pixi = await import('pixi.js');
     pixi.GlProgram.defaultOptions.preferredFragmentPrecision = 'highp';
     installPixiFilterPoolCompat(pixi);
