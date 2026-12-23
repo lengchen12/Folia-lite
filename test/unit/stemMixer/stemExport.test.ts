@@ -3,7 +3,9 @@ import { describe, expect, it } from 'vitest';
 import {
     buildWav,
     instrumentalFromChunk,
+    normalizeStemVocalPercent,
     STEM_EXPORT_SAMPLE_RATE,
+    STEM_VOCAL_PERCENTS,
     stemExportFileName,
 } from '../../../src/services/stemMixer/stemExport';
 
@@ -58,6 +60,15 @@ describe('instrumentalFromChunk', () => {
         const data = channels([1], [1], [0], [0]);
         expect(instrumentalFromChunk(data, 5, 5).length).toBe(0);
     });
+
+    it('keeps part of the separated vocals when a retention percent is chosen', () => {
+        // 原曲 16384、人声 8192（都按 ±2 满幅存）；保留一半人声 → 只减去 4096。
+        const half = channels([16384], [0], [8192], [0]);
+        expect(Array.from(instrumentalFromChunk(half, 0, 1, 50))).toEqual([24576, 0]);
+        // 100% 等于原曲，不作为档位提供；越界值夹到最高档 75%（只减掉 25% 人声）。
+        const full = channels([16384], [0], [8192], [0]);
+        expect(Array.from(instrumentalFromChunk(full, 0, 1, 100))).toEqual([28672, 0]);
+    });
 });
 
 describe('buildWav', () => {
@@ -91,5 +102,18 @@ describe('stemExportFileName', () => {
 
     it('falls back to a generic name when the title is empty', () => {
         expect(stemExportFileName('   ', 'instrumental')).toBe('instrumental - instrumental.wav');
+    });
+
+    it('uses the same canonical file name for the artist regardless of vocal retention', () => {
+        expect(stemExportFileName('红尘客栈', 'instrumental', { artist: '周杰伦' }))
+            .toBe('红尘客栈 - 周杰伦 - instrumental.wav');
+        expect(STEM_VOCAL_PERCENTS).toEqual([0, 25, 50, 75]);
+    });
+
+    it('normalizes vocal retention to the offered percentages without 100%', () => {
+        expect(normalizeStemVocalPercent(100)).toBe(75);
+        expect(normalizeStemVocalPercent(60)).toBe(50);
+        expect(normalizeStemVocalPercent(-5)).toBe(0);
+        expect(normalizeStemVocalPercent(Number.NaN)).toBe(0);
     });
 });

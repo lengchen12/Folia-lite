@@ -191,3 +191,12 @@ type AudioSectionProps = { isDaylight: boolean; active: boolean };
 - **独立于播放**：`src/services/stemMixer/stemBatch.ts` 直接读歌单与本地歌曲，逐首读字节、按 44.1 kHz 解码、用与分轨调音台相同的 `runStemPass` 分离人声并相减，最后复用单曲导出的 WAV 构建与 `saveStemArtifact` 落盘；不依赖当前歌曲、Web/HiFi 引擎或播放状态。
 - **界面**：`BatchInstrumentalSection` 选歌单后开始/取消/清空，显示整体进度与每首歌的状态；需要 htdemucs GPU 模型与可用 WebGPU，缺失时禁用开始并说明。运行中取消会在当前步骤停下并把剩余歌曲标为已取消。
 - **权限边界**：只读本地曲库、只写伴奏产物目录，不修改原文件；不联网。
+
+## 十三、2026-12-21：批量伴奏幂等、可读文件名与人声保留比例
+
+- **自动加载与切换**：`BatchInstrumentalSection` 载入歌单后默认选第一项，并通过 `previewStemBatch` 在歌单或人声比例变化时自动刷新行；正在进行的批次切换分区/重开面板后仍保留。
+- **已有成品识别（幂等）**：`save-stem-artifact` 固定写入 `userData/artifacts/stems/by-song/<sanitized songId>/歌名 - 歌手 - instrumental.wav`，同目录只保留一份 WAV（再次保存会删除同目录其他 `.wav`）；`list-stem-artifacts` 只读 IPC 返回每首歌的一份成品。批量列表只要有成品就标为 `existing` 并跳过分离；单首导出、批量生成和逐首「重新生成」都覆盖同一个文件，不再按比例区分文件名。旧版内容寻址的 `artifacts/stems/<aa>/<sha256>.wav` 会在启动、保存与列表时自动清掉；旧版带 `(vocals N%)` 后缀的文件会合并为一份（优先保留无后缀文件，否则取最新并改名）。
+- **人声保留比例**：`STEM_VOCAL_PERCENTS = [0, 25, 50, 75]`；分离结果按 `原曲 − 人声 × (1 − 保留比例)` 混成立体声 44.1 kHz 16-bit WAV。批量区用下拉选择；分轨调音台新增导出用的人声保留快捷档位，只影响导出，不改变实时试听的人声轨推子。100% 等于原曲，不提供。
+- **单首重新生成**：列表每行提供「重新生成」（不改动其他歌），只重跑该首并写回同名文件；批量开始按钮在全部已完成时禁用。
+- **体积与可复现性**：WAV 约 10 MB/分钟（10 分钟上限约 105 MB）；同输入模型的结果视为可复现，每首歌只保留一份成品，重复生成/不同比例都覆盖同一个文件，不会越积越多。
+- **字典与界面**：三语补充 `batchDescription/batchVocalVolume/batchVocalPercent/batchChecking/batchExisting/batchExistingHint/batchRegenerate` 与 `ui.stemMixer.vocalVolume/vocalPercent`；每行显示歌名、歌手与跳过/失败原因。

@@ -11,6 +11,7 @@ vi.mock('@/services/analysis/modelAvailability', () => ({
 }));
 
 const startStemBatch = vi.fn();
+const previewStemBatch = vi.hoisted(() => vi.fn().mockResolvedValue(undefined));
 const batchState = {
     running: false,
     cancelling: false,
@@ -25,6 +26,7 @@ vi.mock('@/services/stemMixer/stemBatch', () => ({
     cancelStemBatch: vi.fn(),
     canSeparateStemsForBatch: () => true,
     getStemBatchState: () => batchState,
+    previewStemBatch,
     resetStemBatch: vi.fn(),
     startStemBatch: (...args: unknown[]) => startStemBatch(...args),
     stemBatchAvailable: () => true,
@@ -43,6 +45,8 @@ describe('BatchInstrumentalSection', () => {
 
     beforeEach(async () => {
         (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
+        previewStemBatch.mockClear();
+        startStemBatch.mockClear();
         await i18n.changeLanguage('zh-CN');
         place = document.body.appendChild(document.createElement('div'));
         root = createRoot(place);
@@ -63,11 +67,13 @@ describe('BatchInstrumentalSection', () => {
 
         expect(place.textContent).toContain(i18n.t('audioWorkspace.batchTitle'));
         expect(place.textContent).toContain('Night drive');
+        expect(place.textContent).toContain(i18n.t('audioWorkspace.batchVocalVolume'));
+        expect(previewStemBatch).toHaveBeenCalledWith('p1', 0);
         const start = Array.from(place.querySelectorAll('button')).find(button => button.textContent?.includes(i18n.t('audioWorkspace.batchStart')));
         expect(start).toBeDefined();
         expect(start?.disabled).toBe(false);
         act(() => { start?.dispatchEvent(new MouseEvent('click', { bubbles: true })); });
-        expect(startStemBatch).toHaveBeenCalledWith('p1');
+        expect(startStemBatch).toHaveBeenCalledWith('p1', 0);
     });
 
     it('explains an empty library instead of offering a start button', async () => {

@@ -14,6 +14,7 @@ import {
 } from '../../../stores/useStemMixerStore';
 import { stemMixerBlock } from '../../../services/stemMixer/stemMixerAvailability';
 import { useStemExportStore } from '../../../stores/useStemExportStore';
+import { STEM_VOCAL_PERCENTS, normalizeStemVocalPercent, type StemVocalPercent } from '../../../services/stemMixer/stemExport';
 import { currentHifiRouteSwap } from '../../hifi/hifiRouteTransport';
 import { useAudioSettingsStore } from '../../../stores/useAudioSettingsStore';
 import { usePlaybackStore } from '../../../stores/usePlaybackStore';
@@ -112,8 +113,11 @@ const StemMixerSection: React.FC<StemMixerSectionProps> = ({ isHifiRoute, isExte
     const exportPath = useStemExportStore(state => state.filePath);
     const exportFailure = useStemExportStore(state => state.failure);
     const currentSong = usePlaybackStore(state => state.currentSong);
+    // 导出时保留多少人声是独立选项：默认 0（纯伴奏），不跟播放时的「人声」推子绑定。
+    const [vocalExportPercent, setVocalExportPercent] = useState<StemVocalPercent>(0);
     const canStartExport = live && status.phase === 'ready' && Boolean(currentSong?.durationMs);
     const exportRatio = exportDuration > 0 ? Math.min(1, exportCovered / exportDuration) : 0;
+    const exporting = exportPhase === 'recording' || exportPhase === 'saving';
 
     // 放到尾就收尾写盘（多等一会儿，让最后一块和余下的分离一起进来）。
     useEffect(() => {
@@ -180,6 +184,9 @@ const StemMixerSection: React.FC<StemMixerSectionProps> = ({ isHifiRoute, isExte
                                 String(currentSong.id),
                                 currentSong.name || '',
                                 Math.round((currentSong.durationMs / 1000) * 44100),
+                                ((currentSong.artists as typeof currentSong.artists | undefined) ?? [])
+                                    .map(artist => artist.name).filter(Boolean).join(' / '),
+                                vocalExportPercent,
                             );
                         }}
                     >
@@ -235,6 +242,21 @@ const StemMixerSection: React.FC<StemMixerSectionProps> = ({ isHifiRoute, isExte
                         onClick={() => applyPreset(preset)}
                     >
                         {t(`ui.stemMixer.preset.${preset}`)}
+                    </button>
+                ))}
+            </div>
+            <div className="flex flex-wrap items-center gap-1.5 px-4 pb-3.5">
+                <span className="mr-1 text-xs text-[color:var(--st-t2)]">{t('ui.stemMixer.vocalVolume')}</span>
+                {STEM_VOCAL_PERCENTS.map(percent => (
+                    <button
+                        key={percent}
+                        type="button"
+                        aria-pressed={vocalExportPercent === percent}
+                        disabled={exporting}
+                        className={`${CHIP_CLASS} ${vocalExportPercent === percent ? CHIP_CHOSEN : CHIP_IDLE} disabled:cursor-not-allowed disabled:opacity-40`}
+                        onClick={() => setVocalExportPercent(normalizeStemVocalPercent(percent))}
+                    >
+                        {t('ui.stemMixer.vocalPercent', { percent })}
                     </button>
                 ))}
             </div>

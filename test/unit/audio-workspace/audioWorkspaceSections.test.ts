@@ -177,7 +177,7 @@ describe('the audio-workbench sections', () => {
         const exportButton = buttonNamed(i18n.t('ui.stemMixer.export.start'));
         expect(exportButton.disabled).toBe(false);
         press(exportButton);
-        expect(start).toHaveBeenCalledWith('42', 'Song', Math.round((SONG.durationMs / 1000) * 44100));
+        expect(start).toHaveBeenCalledWith('42', 'Song', Math.round((SONG.durationMs / 1000) * 44100), '', 0);
 
         act(() => useStemMixerStore.setState({ stemMixerStatus: { phase: 'waiting' } }));
         const waitingButton = buttonNamed(i18n.t('ui.stemMixer.export.start'));
@@ -192,6 +192,27 @@ describe('the audio-workbench sections', () => {
         const blockedButton = buttonNamed(i18n.t('ui.stemMixer.export.start'));
         expect(blockedButton.disabled).toBe(true);
         expect(place.textContent).toContain(i18n.t('ui.stemMixer.export.needsLive'));
+    });
+
+    it('passes the chosen export vocal-retention chip into the instrumental without moving the live vocal fader', () => {
+        const start = vi.fn();
+        act(() => {
+            useHifiSettingsStore.setState({ enabled: false });
+            useStemMixerStore.setState({ stemMixerEnabled: true, stemMixerStatus: { phase: 'ready' }, stemMixerGains: [1, 1, 1, 1] });
+            usePlaybackStore.setState({ currentSong: SONG as never });
+            useStemExportStore.setState({ start });
+        });
+        draw(React.createElement(StemMixerSection, { isHifiRoute: false, isExternalRoute: false }));
+
+        expect(buttonNamed(i18n.t('ui.stemMixer.vocalPercent', { percent: 0 })).getAttribute('aria-pressed')).toBe('true');
+        expect(Array.from(place.querySelectorAll('button')).some(button => button.textContent === i18n.t('ui.stemMixer.vocalPercent', { percent: 100 }))).toBe(false);
+        const chip = buttonNamed(i18n.t('ui.stemMixer.vocalPercent', { percent: 25 }));
+        press(chip);
+        expect(chip.getAttribute('aria-pressed')).toBe('true');
+        expect(useStemMixerStore.getState().stemMixerGains[3]).toBe(1);
+
+        press(buttonNamed(i18n.t('ui.stemMixer.export.start')));
+        expect(start).toHaveBeenCalledWith('42', 'Song', Math.round((SONG.durationMs / 1000) * 44100), '', 25);
     });
 
     it('renders the settings output group in the output section and follows the shared HiFi switch', () => {

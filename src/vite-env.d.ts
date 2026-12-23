@@ -843,8 +843,10 @@ declare global {
       }) => Promise<{ opening?: string; pages?: Record<string, string>; essay?: string; provider?: string }>;
       listArtistPhotos: (entityId: string) => Promise<Array<{ entityId: string; fileName: string }>>;
       cleanArtistPhotos: (known: string[]) => Promise<{ removed: number }>;
-      /** 「导出伴奏」：把混好的 WAV 字节写进 userData/artifacts/stems（内容寻址）。 */
-      saveStemArtifact: (data: ArrayBuffer, fileName: string) => Promise<{ path: string; bytes: number } | null>;
+      /** 「导出伴奏 / 批量生成伴奏」：把混好的 WAV 字节写进 userData/artifacts/stems/by-song/<songId>。 */
+      saveStemArtifact: (data: ArrayBuffer, fileName: string, songId?: string) => Promise<{ path: string; bytes: number } | null>;
+      /** 按歌列出已经生成的伴奏 WAV（只读，用于跳过已有 / 重新生成）。 */
+      listStemArtifacts: (songIds: string[]) => Promise<Record<string, Array<{ path: string; name: string; bytes: number }>>>;
       /** 「重构歌词」的批次日志：追加到 userData/artifacts/lyrics-rebuild-log.jsonl。 */
       appendLyricsRebuildLog?: (entries: unknown[]) => Promise<string | null>;
       /** 在文件管理器中显示一个 artifacts 里的文件；不在 artifacts 里返回 false。 */

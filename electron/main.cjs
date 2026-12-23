@@ -4825,18 +4825,25 @@ ipcMain.handle('artist-photo-download', firstParty('artist-photo-download', asyn
   return { ...written, sourceUrl, credit };
 }));
 
-// 「导出伴奏」：渲染层把已经混好的 WAV 字节交上来，这里只管落盘——内容寻址（同名内容不写两遍）、
-// 路径固定在 userData/artifacts/stems 下，不接受调用方给任意路径。
-ipcMain.handle('save-stem-artifact', firstParty('save-stem-artifact', async (_event, data, fileName) => {
-  const bytes = Buffer.from(data);
-  const hash = crypto.createHash('sha256').update(bytes).digest('hex');
-  const directory = path.join(app.getPath('userData'), 'artifacts', 'stems', hash.slice(0, 2));
-  await fs.promises.mkdir(directory, { recursive: true });
-  const extension = path.extname(String(fileName || '')) || '.wav';
-  const filePath = path.join(directory, `${hash}${extension}`);
-  await fs.promises.writeFile(filePath, bytes);
-  return { path: filePath, bytes: bytes.length };
-}));
+// 「导出伴奏 / 批量生成伴奏」：渲染层把已经混好的 WAV 字节交上来，这里只管落盘。
+// 每首歌一个目录、一个固定名字的 WAV；文件名是可读的「歌名 - 歌手 - instrumental.wav」，
+// 不接受调用方给任意路径。每首歌只保留一份伴奏（不论人声保留比例），再次导出/重新生成都覆盖它。
+// 旧版按内容哈希写到 artifacts/stems/<aa>/<sha256>.wav，启动与读写时清掉。
+const {
+  saveStemArtifact,
+  listStemArtifacts,
+  cleanupLegacyStemArtifacts,
+} = require('./stemArtifacts.cjs');
+const stemArtifactsPath = () => path.join(app.getPath('userData'), 'artifacts', 'stems');
+ipcMain.handle('save-stem-artifact', firstParty('save-stem-artifact', async (_event, data, fileName, songId) => (
+  saveStemArtifact(stemArtifactsPath(), data, fileName, songId)
+)));
+ipcMain.handle('list-stem-artifacts', firstParty('list-stem-artifacts', async (_event, songIds) => (
+  listStemArtifacts(stemArtifactsPath(), songIds)
+)));
+app.whenReady().then(() => cleanupLegacyStemArtifacts(stemArtifactsPath())).catch((error) => {
+  console.warn('[Stems] could not clean up legacy instrumentals', error?.message || error);
+});
 
 // 「重构歌词」的批次日志：追加到 userData/artifacts/lyrics-rebuild-log.jsonl，路径由主进程定。
 // 它不属于 `logs` 目录（是产物），但同样只增不减，所以按 2 MB 轮转、只留 3 份。

@@ -3,6 +3,7 @@ import { create } from 'zustand';
 import {
     buildWav,
     instrumentalFromChunk,
+    normalizeStemVocalPercent,
     STEM_EXPORT_MAX_SAMPLES,
     stemExportFileName,
 } from '../services/stemMixer/stemExport';
@@ -21,12 +22,15 @@ export type StemExportState = {
     phase: 'idle' | 'recording' | 'saving' | 'done' | 'failed';
     songId: string | null;
     title: string;
+    artist: string;
+    /** 导出时保留的人声百分比：0 为纯伴奏，25/50/75 为带对应比例人声。 */
+    vocalPercent: number;
     /** 已攒到的采样数（立体声帧）。 */
     coveredSamples: number;
     durationSamples: number;
     filePath: string | null;
     failure: StemExportFailure | null;
-    start: (songId: string, title: string, durationSamples: number) => void;
+    start: (songId: string, title: string, durationSamples: number, artist?: string, vocalPercent?: number) => void;
     append: (from: number, to: number, data: Int16Array[]) => void;
     finish: () => Promise<void>;
     cancel: () => void;
@@ -38,21 +42,23 @@ let pieces: Int16Array[] = [];
 /** 已经收下的采样数（等于下一块应有的起点）。 */
 let covered = 0;
 
-const reset = (): Pick<StemExportState, 'phase' | 'songId' | 'title' | 'coveredSamples' | 'durationSamples' | 'filePath' | 'failure'> => {
+const reset = (): Pick<StemExportState, 'phase' | 'songId' | 'title' | 'artist' | 'vocalPercent' | 'coveredSamples' | 'durationSamples' | 'filePath' | 'failure'> => {
     pieces = [];
     covered = 0;
-    return { phase: 'idle', songId: null, title: '', coveredSamples: 0, durationSamples: 0, filePath: null, failure: null };
+    return { phase: 'idle', songId: null, title: '', artist: '', vocalPercent: 0, coveredSamples: 0, durationSamples: 0, filePath: null, failure: null };
 };
 
 export const useStemExportStore = create<StemExportState>((set, get) => ({
     ...reset(),
-    start: (songId, title, durationSamples) => {
+    start: (songId, title, durationSamples, artist = '', vocalPercent = 0) => {
         pieces = [];
         covered = 0;
         set({
             phase: 'recording',
             songId,
             title,
+            artist,
+            vocalPercent: normalizeStemVocalPercent(vocalPercent),
             coveredSamples: 0,
             durationSamples: Math.max(0, durationSamples),
             filePath: null,
@@ -68,7 +74,7 @@ export const useStemExportStore = create<StemExportState>((set, get) => ({
             set({ phase: 'failed', failure: 'gap', coveredSamples: covered });
             return;
         }
-        const next = instrumentalFromChunk(data, from, to);
+        const next = instrumentalFromChunk(data, from, to, state.vocalPercent);
         if (covered + next.length / 2 > STEM_EXPORT_MAX_SAMPLES) {
             pieces = [];
             set({ phase: 'failed', failure: 'tooLong', coveredSamples: covered });
@@ -95,7 +101,11 @@ export const useStemExportStore = create<StemExportState>((set, get) => ({
         pieces = [];
         try {
             const wav = buildWav(total);
-            const saved = await window.electron?.saveStemArtifact(wav, stemExportFileName(state.title, 'instrumental'));
+            const saved = await window.electron?.saveStemArtifact(
+                wav,
+                stemExportFileName(state.title, 'instrumental', { artist: state.artist }),
+                state.songId ?? undefined,
+            );
             if (!saved?.path) throw new Error('no path');
             set({ phase: 'done', filePath: saved.path, failure: null });
         } catch (error) {

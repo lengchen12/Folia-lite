@@ -12,6 +12,7 @@ const mocks = vi.hoisted(() => ({
     modelsPresent: vi.fn(),
     gpuStemsUsable: vi.fn(),
     saveStemArtifact: vi.fn(),
+    listStemArtifacts: vi.fn(),
 }));
 
 vi.mock('@/services/localPlaylistService', () => ({ getLocalPlaylists: mocks.getLocalPlaylists }));
@@ -36,6 +37,8 @@ vi.mock('@/services/analysis/modelAvailability', () => ({ modelsPresent: mocks.m
 import {
     cancelStemBatch,
     getStemBatchState,
+    previewStemBatch,
+    regenerateStemBatchSong,
     resetStemBatch,
     startStemBatch,
     stereoInstrumental,
@@ -64,8 +67,9 @@ describe('batch instrumental generation', () => {
         resetStemBatch();
         Object.defineProperty(globalThis, 'window', {
             configurable: true,
-            value: { electron: { saveStemArtifact: mocks.saveStemArtifact } },
+            value: { electron: { saveStemArtifact: mocks.saveStemArtifact, listStemArtifacts: mocks.listStemArtifacts } },
         });
+        mocks.listStemArtifacts.mockResolvedValue({});
         mocks.getLocalPlaylists.mockResolvedValue([
             { id: 'p1', name: 'Night drive', songIds: ['s1', 'missing', 's2'] },
         ]);
@@ -101,6 +105,70 @@ describe('batch instrumental generation', () => {
             -32767, Math.round(-0.2 * 32767),
             0, 0,
         ]);
+    });
+
+    it('keeps the requested share of the vocals and clamps 100% to the highest offered share', () => {
+        const half = stereoInstrumental(
+            Float32Array.from([0.5]),
+            Float32Array.from([0.4]),
+            Float32Array.from([0.2]),
+            Float32Array.from([0.1]),
+            50,
+        );
+        expect(Array.from(half)).toEqual([Math.round(0.4 * 32767), Math.round(0.35 * 32767)]);
+        const full = stereoInstrumental(
+            Float32Array.from([0.5]),
+            Float32Array.from([0.4]),
+            Float32Array.from([0.2]),
+            Float32Array.from([0.1]),
+            100,
+        );
+        expect(Array.from(full)).toEqual([Math.round(0.45 * 32767), Math.round(0.375 * 32767)]);
+    });
+
+    it('skips songs that already have any accompaniment file, and allows regenerating one row', async () => {
+        mocks.listStemArtifacts.mockResolvedValue({
+            s1: [
+                { path: 'D:/old-25.wav', name: 'Song s1 - instrumental (vocals 25%).wav', bytes: 10 },
+                { path: 'D:/old-50.wav', name: 'Song s1 - instrumental (vocals 50%).wav', bytes: 10 },
+            ],
+        });
+
+        await startStemBatch('p1', 50);
+
+        let state = getStemBatchState();
+        expect(mocks.listStemArtifacts).toHaveBeenCalledWith(['s1', 's2']);
+        expect(state.vocalPercent).toBe(50);
+        expect(state.total).toBe(2);
+        expect(state.completed).toBe(2);
+        expect(state.rows.map(row => row.outcome)).toEqual(['existing', 'skipped', 'done']);
+        expect(state.rows[0].outputPath).toBe('D:/old-25.wav');
+        expect(mocks.runStemPass).toHaveBeenCalledTimes(1);
+        expect(mocks.saveStemArtifact).toHaveBeenCalledTimes(1);
+        expect(String(mocks.saveStemArtifact.mock.calls[0][1])).toBe('Song s2 - instrumental.wav');
+        expect(mocks.saveStemArtifact.mock.calls[0][2]).toBe('s2');
+
+        await regenerateStemBatchSong('s1');
+        state = getStemBatchState();
+        expect(mocks.runStemPass).toHaveBeenCalledTimes(2);
+        expect(mocks.saveStemArtifact).toHaveBeenCalledTimes(2);
+        expect(String(mocks.saveStemArtifact.mock.calls[1][1])).toBe('Song s1 - instrumental.wav');
+        expect(state.rows[0].outcome).toBe('done');
+        expect(state.rows[0].outputPath).toBe('D:/artifacts/instrumental.wav');
+    });
+
+    it('previews an existing canonical file without starting separation', async () => {
+        mocks.listStemArtifacts.mockResolvedValue({
+            s1: [{ path: 'D:/done.wav', name: 'Song s1 - instrumental.wav', bytes: 10 }],
+        });
+        await previewStemBatch('p1', 75);
+        const state = getStemBatchState();
+        expect(state.running).toBe(false);
+        expect(state.loading).toBe(false);
+        expect(state.total).toBe(2);
+        expect(state.completed).toBe(1);
+        expect(state.rows.map(row => row.outcome)).toEqual(['existing', 'skipped', 'pending']);
+        expect(mocks.runStemPass).not.toHaveBeenCalled();
     });
 
     it('processes a playlist in order, skips missing songs, and records the saved output', async () => {

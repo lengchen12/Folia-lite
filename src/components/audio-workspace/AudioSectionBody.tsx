@@ -18,12 +18,12 @@ const AudioSectionBody: React.FC = () => {
         ? <ListeningSection active />
         : section === 'loudness'
             ? <LoudnessSection />
-        : section === 'remix'
-            ? <RemixSection active />
-            : section === 'flow'
-                ? <FlowSection active />
-                : section === 'inspect'
-                    ? <InspectSection active />
+            : section === 'remix'
+                ? <RemixSection active />
+                : section === 'flow'
+                    ? <FlowSection active />
+                    : section === 'inspect'
+                        ? <InspectSection active />
                         : section === 'output'
                             ? <OutputSection active />
                             : <BatchInstrumentalSection />;

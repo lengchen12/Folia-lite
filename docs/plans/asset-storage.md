@@ -88,7 +88,7 @@ local_artifacts: 'id, kind'   // id = 'sha256:<hex>'，kind = 'cover' | 'lyrics'
 |---|---|---|---|---|
 | `cover` | `artifacts/cover/<aa>/` | `.bin` + `.<size>.jpg` | 原图（内容寻址、多首共享）+ 512/1024 缩略图 | **已实现**（`local_artifacts`, schema 1.0） |
 | `lyrics` | `artifacts/lyrics/<aa>/` | `.fia` / `.lrc` / `.ttml` … | 侧车原件的归档副本；将来「对齐引擎生成」的逐字歌词也落这里 | 表已建，写入未接（现读侧车原文件） |
-| `stems` | `artifacts/stems/<aa>/` | `.flac` | 单文件纯伴奏（drums+bass+other 相加）；2026-11-18 把容器定为 FLAC（无损用户将来要拿它当 mpv 外挂音轨） | 表已建，生成随 M3-05 的 K6 接上 |
+| `stems` | `artifacts/stems/by-song/<songId>/`（旧版 `artifacts/stems/<aa>/` 自动清理） | `.wav` | 单曲/批量导出伴奏（原曲 − 人声 × (1 − 人声保留比例)）；44.1 kHz 立体声 16-bit；每首歌只保留一份 `歌名 - 歌手 - instrumental.wav`，再次导出/重新生成覆盖 | **已实现**（2026-12-01 单曲导出；2026-12-21 改可读命名、按歌曲目录幂等并单文件覆盖） |
 | `karaoke-take` | `artifacts/karaoke/<aa>/` | `.opus` | K 歌模式录下的**人声干声**（若做「录制并回放」） | **仅占位**，K 歌不是当前目标 |
 | `karaoke-mix` | `artifacts/karaoke/<aa>/` | `.opus` | 人声 + 伴奏混好的成品（导出用） | **仅占位**，可由前两者现算，默认不落盘 |
 | `export` | `artifacts/export/` | 任意 | 用户主动导出的东西（歌词包、主题包、备份 zip） | **仅占位**，导出默认让用户选目录，不落这里 |

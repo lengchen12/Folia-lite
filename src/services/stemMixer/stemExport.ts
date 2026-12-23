@@ -13,6 +13,18 @@ const SCALE = 2 / 32767;
 /** 攒在内存里的上限：10 分钟立体声 16-bit 约 105 MB。 */
 export const STEM_EXPORT_MAX_SECONDS = 10 * 60;
 export const STEM_EXPORT_MAX_SAMPLES = STEM_EXPORT_MAX_SECONDS * STEM_EXPORT_SAMPLE_RATE;
+/** 伴奏可选的人声保留比例（百分比）；100% 等于原曲，对伴奏没有意义，不提供。 */
+export const STEM_VOCAL_PERCENTS = [0, 25, 50, 75] as const;
+export type StemVocalPercent = (typeof STEM_VOCAL_PERCENTS)[number];
+export const normalizeStemVocalPercent = (value: unknown): StemVocalPercent => {
+    const numeric = typeof value === 'number' && Number.isFinite(value) ? value : 0;
+    const clamped = Math.min(STEM_VOCAL_PERCENTS[STEM_VOCAL_PERCENTS.length - 1], Math.max(0, numeric));
+    let closest: StemVocalPercent = 0;
+    for (const option of STEM_VOCAL_PERCENTS) {
+        if (Math.abs(option - clamped) < Math.abs(closest - clamped)) closest = option;
+    }
+    return closest;
+};
 
 /**
  * 一块 [from, to) 的「伴奏」：立体声、交错（L R L R …）。
@@ -20,7 +32,7 @@ export const STEM_EXPORT_MAX_SAMPLES = STEM_EXPORT_MAX_SECONDS * STEM_EXPORT_SAM
  * 原曲和人声都是 ±2 满幅存的 Int16，差值落在 ±2 之内；WAV 是 ±1 满幅，超出就削顶（分离出的
  * 人声里偶有越界，宁可削这一点也不要让播放器把整段读成噪声）。
  */
-export const instrumentalFromChunk = (data: Int16Array[], from: number, to: number): Int16Array => {
+export const instrumentalFromChunk = (data: Int16Array[], from: number, to: number, vocalPercent = 0): Int16Array => {
     const count = Math.max(0, to - from);
     const out = new Int16Array(count * 2);
     const originalLeft = data[0];
@@ -28,11 +40,13 @@ export const instrumentalFromChunk = (data: Int16Array[], from: number, to: numb
     const vocalsLeft = data[6];
     const vocalsRight = data[7];
     if (data.length < 8) return out;
+    const keepVocal = Math.min(STEM_VOCAL_PERCENTS[STEM_VOCAL_PERCENTS.length - 1], Math.max(0, vocalPercent)) / 100;
+    const removeVocal = 1 - keepVocal;
     for (let index = 0; index < count; index += 1) {
         for (let channel = 0; channel < 2; channel += 1) {
             const original = channel === 0 ? originalLeft[index] : originalRight[index];
             const vocals = channel === 0 ? vocalsLeft[index] : vocalsRight[index];
-            const value = (original - vocals) * SCALE;
+            const value = (original - vocals * removeVocal) * SCALE;
             const clamped = value > 1 ? 1 : value < -1 ? -1 : value;
             out[index * 2 + channel] = Math.round(clamped * 32767);
         }
@@ -68,12 +82,21 @@ export const buildWav = (interleaved: Int16Array, sampleRate = STEM_EXPORT_SAMPL
     return buffer;
 };
 
-/** 文件名里不能留的东西换成下划线；留空就退回一个通用名。 */
-export const stemExportFileName = (title: string, suffix: string): string => {
-    const cleaned = title
-        .replace(/[\\/:*?"<>|]/g, '_')
-        .replace(/\s+/g, ' ')
-        .trim()
-        .slice(0, 60);
-    return `${cleaned || 'instrumental'} - ${suffix}.wav`;
+const cleanFilePart = (text: string, maxLength: number): string => (text || '')
+    .replace(/[\\/:*?"<>|]/g, '_')
+    .replace(/\s+/g, ' ')
+    .trim()
+    .slice(0, maxLength)
+    .replace(/[. ]+$/g, '');
+
+export interface StemExportNameOptions {
+    artist?: string;
+}
+
+/** 文件名：`歌名 - 歌手 - instrumental.wav`（歌手为空时省略）；每首歌只保留这一份。 */
+export const stemExportFileName = (title: string, suffix: string, options: StemExportNameOptions = {}): string => {
+    const cleaned = cleanFilePart(title, 60);
+    const cleanedSuffix = cleanFilePart(suffix, 40) || 'instrumental';
+    const artist = cleanFilePart(options.artist ?? '', 40);
+    return `${cleaned || 'instrumental'}${artist ? ` - ${artist}` : ''} - ${cleanedSuffix}.wav`;
 };
