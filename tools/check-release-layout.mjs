@@ -50,6 +50,39 @@ if (!read('electron/main.cjs').includes("require('./dataVersion.cjs')")) {
     fail('electron/main.cjs 没有做数据版本检查（契约 I4 / D4）');
 }
 
+// I2·例外：局域网遥控页（2026-12-21）。独立端口 32110、默认关闭、只做入站；唯一允许非回环监听的文件。
+if (!read('electron/main.cjs').includes("require('./lanRemoteServer.cjs')")) {
+    fail('electron/main.cjs 没有挂 electron/lanRemoteServer.cjs（契约 I2·例外）');
+}
+const lanRemoteHub = read('electron/lanRemoteServer.cjs');
+for (const pattern of [/\bdist\b/u, /distDir/u, /localAppServer/u, /appOrigin/u]) {
+    if (pattern.test(lanRemoteHub)) {
+        fail('electron/lanRemoteServer.cjs 引用了桌面页面服务（dist/localAppServer/appOrigin）：遥控页只能服务自己的静态三文件');
+        break;
+    }
+}
+const LAN_REMOTE_HUB = 'electron/lanRemoteServer.cjs';
+function scanLanBindings(directory) {
+    for (const entry of fs.readdirSync(path.join(REPO, directory), { withFileTypes: true })) {
+        const relative = `${directory}/${entry.name}`.replace(/\\/gu, '/');
+        if (entry.isDirectory()) {
+            if (entry.name === 'node_modules' || entry.name === 'dist' || entry.name === 'release') continue;
+            scanLanBindings(relative);
+            continue;
+        }
+        if (!/\.(cjs|mjs|js|ts|tsx|jsx)$/u.test(entry.name) || relative === LAN_REMOTE_HUB) continue;
+        if (relative.startsWith('electron/lan-remote/')) continue;
+        const text = read(relative);
+        const wildcardBind = /\.listen\s*\([^)\n]*['"`](?:0\.0\.0\.0|::)['"`]/u.test(text)
+            || /(?:host|HOST)\s*[:=]\s*['"`](?:0\.0\.0\.0|::)['"`]/u.test(text);
+        if (wildcardBind || /os\.networkInterfaces\s*\(/u.test(text)) {
+            fail(`${relative} 出现非回环监听绑定：只有 electron/lanRemoteServer.cjs 可以（契约 I2·例外）`);
+        }
+    }
+}
+scanLanBindings('electron');
+scanLanBindings('src');
+
 // R1：数据目录只由 portable.cjs 决定。
 for (const relative of fs.readdirSync(path.join(REPO, 'electron'))) {
     if (!relative.endsWith('.cjs') || relative === 'portable.cjs') continue;

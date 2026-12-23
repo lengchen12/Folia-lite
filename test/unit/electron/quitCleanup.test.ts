@@ -27,6 +27,7 @@ const beforeQuitNames = [
     'wallpaperDisplaysChangedTimer', 'clearTimeout', 'stopMainWindowClickThroughUnlockHoverMonitor',
     'clearPendingWindowPlaybackHandoffRequests', 'mainWindow', 'voiceInputPauseMonitor',
     'displaySleepBlocker', 'windowsWallpaper', 'localAppServer', 'hifiBridge', 'lyricApi',
+    'clearPendingLanRemoteCoverRequests', 'lanRemoteHub',
 ];
 
 const willQuitNames = [
@@ -79,6 +80,7 @@ describe('main.cjs: clean quit', () => {
             clearTimeout: mocks.clearTimeout,
             stopMainWindowClickThroughUnlockHoverMonitor: mocks.stopMainWindowClickThroughUnlockHoverMonitor,
             clearPendingWindowPlaybackHandoffRequests: mocks.clearPendingWindowPlaybackHandoffRequests,
+            clearPendingLanRemoteCoverRequests: vi.fn(),
             mainWindow: { __unresponsivePrompt: { abort: mocks.abort } },
             voiceInputPauseMonitor: { stop: mocks.syncStop },
             displaySleepBlocker: { stop: mocks.detachStopper },
@@ -86,6 +88,7 @@ describe('main.cjs: clean quit', () => {
             localAppServer: { stop: mocks.localStop },
             hifiBridge: { stop: mocks.bridgeStop },
             lyricApi: { stop: mocks.lyricStop },
+            lanRemoteHub: { shutdown: vi.fn(() => Promise.resolve()) },
         };
         compile(beforeQuitBody, beforeQuitNames)();
 
@@ -104,6 +107,8 @@ describe('main.cjs: clean quit', () => {
         expect((deps.localAppServer as { stop: ReturnType<typeof vi.fn> }).stop).toHaveBeenCalledTimes(1);
         expect((deps.hifiBridge as { stop: ReturnType<typeof vi.fn> }).stop).toHaveBeenCalledTimes(1);
         expect((deps.lyricApi as { stop: ReturnType<typeof vi.fn> }).stop).toHaveBeenCalledTimes(1);
+        expect((deps.clearPendingLanRemoteCoverRequests as ReturnType<typeof vi.fn>)).toHaveBeenCalledTimes(1);
+        expect((deps.lanRemoteHub as { shutdown: ReturnType<typeof vi.fn> }).shutdown).toHaveBeenCalledTimes(1);
     });
 
     it('will-quit disposes shortcuts, stops mpv and spectrum, clears pids and destroys the tray', () => {

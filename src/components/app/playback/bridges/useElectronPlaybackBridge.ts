@@ -12,6 +12,7 @@ import { buildRemoteQueueItems, isRemoteQueueCommand } from './remoteQueueFeed';
 import { runTransportButtonAction } from './useTransportCommandRefs';
 import i18n from '../../../../i18n/config';
 import { useStableActionSurface } from '../../../../hooks/useStableCallbacks';
+import { useLanRemoteCoverResponder } from '../../../../hooks/useLanRemoteCoverResponder';
 import { selectDisplayCoverUrl, selectDisplayDuration, selectDisplayLyrics, selectDisplayPlayerState, selectDisplaySong, usePlaybackStore } from '../../../../stores/usePlaybackStore';
 import { useAppChromeStore } from '../../../../stores/useAppChromeStore';
 import { useThemeSettingsStore } from '../../../../stores/useThemeSettingsStore';
@@ -77,6 +78,7 @@ type UseElectronPlaybackBridgeOptions = {
 
 const emptyPlaybackSyncBridgeStatus = (): ElectronPlaybackSyncBridgeStatus => ({
     remoteControlOpen: false,
+    lanRemoteEnabled: false,
 });
 
 export const useElectronPlaybackBridge = ({
@@ -129,6 +131,7 @@ export const useElectronPlaybackBridge = ({
     const coverUrl = usePlaybackStore(selectDisplayCoverUrl);
     const duration = usePlaybackStore(selectDisplayDuration);
     const playerState = usePlaybackStore(selectDisplayPlayerState);
+    useLanRemoteCoverResponder();
 
     const [playbackSyncBridgeStatus, setPlaybackSyncBridgeStatus] = useState<ElectronPlaybackSyncBridgeStatus>(() => emptyPlaybackSyncBridgeStatus());
     const pausedByVoiceInputRef = useRef(false);
@@ -342,7 +345,7 @@ export const useElectronPlaybackBridge = ({
     }, [isElectronWindow]);
 
     useEffect(() => {
-        if (!playbackSyncBridgeStatus.remoteControlOpen) {
+        if (!playbackSyncBridgeStatus.remoteControlOpen && !playbackSyncBridgeStatus.lanRemoteEnabled) {
             remoteQueueSentRef.current = null;
             return;
         }

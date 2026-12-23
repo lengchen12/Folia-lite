@@ -188,6 +188,7 @@ appendChromiumFeature('ReleaseVideoSourceProviderIfNotInUse');
 const { applyPortablePaths, applyDevDataPaths } = require('./portable.cjs');
 const { appEntryUrl } = require('./appOrigin.cjs');
 const { createLocalAppServer } = require('./localAppServer.cjs');
+const { createLanRemoteHub, LAN_REMOTE_PORT } = require('./lanRemoteServer.cjs');
 const { APP_DATA_VERSION, checkDataVersion, dataVersionMessage } = require('./dataVersion.cjs');
 const portableMode = applyPortablePaths({ app, env: process.env, fs });
 if (portableMode && portableMode.ok === false) {
@@ -1128,6 +1129,12 @@ let mainWindow = null;
 let remoteControlWindow = null;
 let appTray = null;
 let latestRemoteControlSnapshot = null;
+let lanRemoteHub = null;
+const pendingLanRemoteCoverRequests = new Map();
+let nextLanRemoteCoverRequestId = 1;
+const LAN_REMOTE_COVER_TIMEOUT_MS = 1500;
+const LAN_REMOTE_COVER_MAX_BYTES = 512 * 1024;
+const LAN_REMOTE_COVER_MIME_TYPES = new Set(['image/jpeg', 'image/png', 'image/webp']);
 // Display-change timers scheduled inside whenReady; hoisted so before-quit can clear them.
 let wallpaperGeometryTimer = null;
 let wallpaperDisplaysChangedTimer = null;
@@ -1417,6 +1424,7 @@ createSceneScreenHost({ ipcMain, isTrusted: (event) => isTrustedMainWindowConten
 function buildPlaybackSyncBridgeStatus() {
   return {
     remoteControlOpen: Boolean(remoteControlWindow && !remoteControlWindow.isDestroyed()),
+    lanRemoteEnabled: Boolean(lanRemoteHub && lanRemoteHub.getStatus().enabled),
   };
 }
 
@@ -1424,6 +1432,109 @@ function broadcastPlaybackSyncBridgeStatus() {
   if (mainWindow && !mainWindow.isDestroyed()) {
     mainWindow.webContents.send('playback-sync-bridge-status-changed', buildPlaybackSyncBridgeStatus());
   }
+}
+
+function clearPendingLanRemoteCoverRequests() {
+  for (const pending of pendingLanRemoteCoverRequests.values()) {
+    clearTimeout(pending.timeoutId);
+    pending.resolve(null);
+  }
+  pendingLanRemoteCoverRequests.clear();
+}
+
+function requestLanRemoteCoverFromMainWindow(trackKey) {
+  return new Promise((resolve) => {
+    if (
+      typeof trackKey !== 'string'
+      || trackKey.length === 0
+      || trackKey.length > 256
+      || !mainWindow
+      || mainWindow.isDestroyed()
+      || !mainWindow.webContents
+      || mainWindow.webContents.isDestroyed()
+    ) {
+      resolve(null);
+      return;
+    }
+    const requestId = `lan-cover-${nextLanRemoteCoverRequestId++}`;
+    const timeoutId = setTimeout(() => {
+      const pending = pendingLanRemoteCoverRequests.get(requestId);
+      if (!pending) {
+        return;
+      }
+      pendingLanRemoteCoverRequests.delete(requestId);
+      pending.resolve(null);
+    }, LAN_REMOTE_COVER_TIMEOUT_MS);
+    pendingLanRemoteCoverRequests.set(requestId, { resolve, timeoutId });
+    mainWindow.webContents.send('lan-remote-cover-request', { requestId, trackKey });
+  });
+}
+
+function settlePendingLanRemoteCoverRequest(payload) {
+  if (!payload || typeof payload !== 'object' || typeof payload.requestId !== 'string') {
+    return;
+  }
+  const pending = pendingLanRemoteCoverRequests.get(payload.requestId);
+  if (!pending) {
+    return;
+  }
+  pendingLanRemoteCoverRequests.delete(payload.requestId);
+  clearTimeout(pending.timeoutId);
+  const mime = typeof payload.mime === 'string' ? payload.mime.toLowerCase() : '';
+  const bytesValue = payload.bytes;
+  let bytes = null;
+  if (Buffer.isBuffer(bytesValue)) {
+    bytes = bytesValue;
+  } else if (
+    bytesValue instanceof ArrayBuffer
+    || Object.prototype.toString.call(bytesValue) === '[object ArrayBuffer]'
+  ) {
+    bytes = Buffer.from(new Uint8Array(bytesValue));
+  } else if (ArrayBuffer.isView(bytesValue)) {
+    bytes = Buffer.from(bytesValue.buffer, bytesValue.byteOffset, bytesValue.byteLength);
+  }
+  if (!LAN_REMOTE_COVER_MIME_TYPES.has(mime) || !bytes || bytes.length === 0 || bytes.length > LAN_REMOTE_COVER_MAX_BYTES) {
+    pending.resolve(null);
+    return;
+  }
+  pending.resolve({ mime, bytes });
+}
+
+function initializeLanRemoteHub() {
+  if (lanRemoteHub) {
+    return lanRemoteHub;
+  }
+  lanRemoteHub = createLanRemoteHub({
+    store,
+    getMainWindow: () => mainWindow,
+    snapshotProvider: () => latestRemoteControlSnapshot,
+    sendCoverRequest: requestLanRemoteCoverFromMainWindow,
+    staticDir: path.join(__dirname, 'lan-remote'),
+  });
+  if (store.get('lan_remote_enabled') === true) {
+    void lanRemoteHub.start().then(() => {
+      broadcastPlaybackSyncBridgeStatus();
+    }, () => {
+      console.warn('[lan-remote] failed to start');
+    });
+  }
+  return lanRemoteHub;
+}
+
+function getLanRemoteStatusSnapshot() {
+  if (lanRemoteHub) {
+    return lanRemoteHub.getStatus();
+  }
+  return {
+    enabled: false,
+    running: false,
+    port: LAN_REMOTE_PORT,
+    urls: [],
+    addresses: [],
+    token: null,
+    error: null,
+    clients: 0,
+  };
 }
 
 function getStoredWindowState() {
@@ -3067,6 +3178,9 @@ function patchRemoteControlSnapshot(patch) {
     ...latestRemoteControlSnapshot,
     ...patch,
   };
+  if (lanRemoteHub) {
+    lanRemoteHub.notifySnapshot(latestRemoteControlSnapshot);
+  }
   sendRemoteControlSnapshot(withoutRemoteControlQueue(latestRemoteControlSnapshot));
 }
 
@@ -3732,6 +3846,7 @@ function createWindow(options = {}) {
     saveWindowState(win);
   });
   win.on('closed', () => {
+    clearPendingLanRemoteCoverRequests();
     if (mainWindow === win) {
       mainWindow = null;
       nativeSmtc.suspend();
@@ -3942,6 +4057,9 @@ app.whenReady().then(async () => {
   // 需要窗口保持原来的立即可见行为（壁纸要交给 helper 挂到桌面层）。
   const deferStartupShow = !isWallpaperModeEnabled() && process.env.FOLIA_SMOKE !== '1';
   const startupWindow = createWindow({ showImmediately: !deferStartupShow });
+  if (process.env.FOLIA_SMOKE !== '1') {
+    initializeLanRemoteHub();
+  }
   if (deferStartupShow && startupWindow && !startupWindow.isDestroyed()) {
     let startupShowRevealed = false;
     let startupShowFallbackTimer = null;
@@ -4208,6 +4326,7 @@ app.on('before-quit', () => {
   }
   stopMainWindowClickThroughUnlockHoverMonitor();
   clearPendingWindowPlaybackHandoffRequests();
+  clearPendingLanRemoteCoverRequests();
   // A question about a window that stopped answering is taken down: the app is leaving.
   mainWindow?.__unresponsivePrompt?.abort();
   voiceInputPauseMonitor.stop();
@@ -4219,6 +4338,7 @@ app.on('before-quit', () => {
   windowsWallpaper.detach();
   // Release the local HTTP surfaces and connections; stop() also closes keep-alive sockets.
   void localAppServer.stop();
+  void lanRemoteHub?.shutdown();
   void hifiBridge.stop();
   void lyricApi.stop();
 });
@@ -4397,6 +4517,9 @@ ipcMain.handle('save-settings', firstParty('save-settings', (event, key, value) 
   // The HiFi key is the old home of the approved mpv path (now in a file of main's own): nothing
   // reads it any more, and the renderer has no business writing it.
   if (isReservedAiCredentialKey(key) || isReservedHifiSettingKey(key)) {
+    return getPublicSettings();
+  }
+  if (key === 'lan_remote_enabled' || key === 'lan_remote_token') {
     return getPublicSettings();
   }
   if (isAiCredentialKey(key)) {
@@ -5560,6 +5683,9 @@ ipcMain.handle('remote-control-publish-snapshot', (event, snapshot) => {
       ? latestRemoteControlSnapshot
       : withoutRemoteControlQueue(latestRemoteControlSnapshot));
   }
+  if (lanRemoteHub) {
+    lanRemoteHub.notifySnapshot(latestRemoteControlSnapshot);
+  }
   return true;
 });
 
@@ -5621,6 +5747,43 @@ ipcMain.handle('remote-control-send-command', (event, command) => {
 
   mainWindow.webContents.send('remote-control-command', command);
   return true;
+});
+
+ipcMain.on('lan-remote-cover-reply', (event, payload) => {
+  if (!isTrustedMainWindowContents(event.sender)) {
+    return;
+  }
+  settlePendingLanRemoteCoverRequest(payload);
+});
+
+ipcMain.handle('lan-remote-get-status', (event) => {
+  if (!isTrustedMainWindowContents(event.sender)) {
+    throw new Error('Untrusted renderer attempted to read the LAN remote status.');
+  }
+  return getLanRemoteStatusSnapshot();
+});
+
+ipcMain.handle('lan-remote-set-enabled', async (event, enabled) => {
+  if (!isTrustedMainWindowContents(event.sender)) {
+    throw new Error('Untrusted renderer attempted to change the LAN remote switch.');
+  }
+  if (typeof enabled !== 'boolean') {
+    throw new Error('Invalid LAN remote enabled flag.');
+  }
+  const hub = initializeLanRemoteHub();
+  await hub.setEnabled(enabled);
+  broadcastPlaybackSyncBridgeStatus();
+  return hub.getStatus();
+});
+
+ipcMain.handle('lan-remote-regenerate-token', async (event) => {
+  if (!isTrustedMainWindowContents(event.sender)) {
+    throw new Error('Untrusted renderer attempted to regenerate the LAN remote token.');
+  }
+  const hub = initializeLanRemoteHub();
+  const status = await hub.regenerateToken();
+  broadcastPlaybackSyncBridgeStatus();
+  return status;
 });
 
 ipcMain.handle('video-export-choose-path', async (event, defaultName, extension, displayName) => {

@@ -1,4 +1,4 @@
-import React, { useEffect, useLayoutEffect, useRef } from 'react';
+import React, { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import type { Theme } from '../../../types';
 import { bands as bandSignal } from '../../../stores/motionSignals';
@@ -26,11 +26,12 @@ import type { SubtitleSpectrumPosition } from '../../../utils/lyrics/subtitleSpe
 // this repository forbids. The strip reads the MotionValue directly and never re-renders while a song
 // plays - its box is written straight onto the canvas element, so a line change costs no render.
 //
-// Why a portal to <body>: three of the four positions are pinned to the window, and the visualizer
-// shell puts transforms and filters on the ancestors between here and the viewport. A fixed-position
-// element inside those would be positioned against the ancestor, not the window. The portal also
-// keeps the strip out of the visualizer's stacking/compositing layers, so it cannot change how the
-// subtitle's glow blends.
+// Why a portal: three of the four positions are pinned to the window, and the visualizer shell puts
+// transforms and filters on the ancestors between here and the viewport. A fixed-position element
+// inside those would be positioned against the ancestor, not the window. The portal target is the
+// app shell root rather than <body>: the fixed shell is itself a stacking context, so a body-level
+// canvas (even at a modest z-index) paints above every panel inside the shell. Staying inside the
+// shell keeps the strip on the player's overlay level and below dialogs/sheets.
 
 /** Window-edge strips: how far a bar can grow into the picture. */
 const EDGE_LENGTH_PX = 72;
@@ -260,6 +261,13 @@ const SubtitleSpectrumBars: React.FC<SubtitleSpectrumBarsProps> = ({
     const staticMode = useThemeSettingsStore(state => state.staticMode);
     const canvasRef = useRef<HTMLCanvasElement | null>(null);
     const boxRef = useRef<StripBox | null>(null);
+    const [portalLayer, setPortalLayer] = useState<HTMLElement | 'pending'>('pending');
+
+    useLayoutEffect(() => {
+        if (portalLayer !== 'pending') return;
+        // Resolved after commit: on the app's first render the shell root is not in the DOM yet.
+        setPortalLayer(document.querySelector<HTMLElement>('[data-app-shell-root]') ?? document.body);
+    }, [portalLayer]);
 
     /** Writes the box onto the element; 'center' follows the text block, so this runs per line change. */
     const applyBox = (next: StripBox | null) => {
@@ -282,7 +290,7 @@ const SubtitleSpectrumBars: React.FC<SubtitleSpectrumBarsProps> = ({
         const next = resolveBox(position, anchorRef?.current ?? null, window.innerWidth, window.innerHeight);
         boxRef.current = next;
         applyBox(next);
-    }, [enabled, position, anchorRef, canvasRef]);
+    }, [enabled, position, anchorRef, canvasRef, portalLayer]);
 
     useEffect(() => {
         if (position === 'off' || !enabled) return undefined;
@@ -525,9 +533,9 @@ const SubtitleSpectrumBars: React.FC<SubtitleSpectrumBarsProps> = ({
             gate.dispose();
             window.removeEventListener('resize', onResize);
         };
-    }, [position, style, staticMode, theme, enabled, anchorRef]);
+    }, [position, style, staticMode, theme, enabled, anchorRef, portalLayer]);
 
-    if (position === 'off' || !enabled || typeof document === 'undefined') return null;
+    if (position === 'off' || !enabled || typeof document === 'undefined' || portalLayer === 'pending') return null;
 
     return createPortal(
         <canvas
@@ -547,7 +555,7 @@ const SubtitleSpectrumBars: React.FC<SubtitleSpectrumBarsProps> = ({
                 transition: 'opacity 0.24s ease-out',
             }}
         />,
-        document.body,
+        portalLayer,
     );
 };
 

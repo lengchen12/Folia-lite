@@ -36,6 +36,7 @@
 | [plans/optional-assets.md](plans/optional-assets.md) | 外部组件与权重盘点、全部改为用户自备、设置里的「组件」页、mpv 绿色版分析（M3-22） | 现行 |
 | `plans/audio-workspace.md` | 音频处理工作台：按意图分五区（听感/改造/衔接/看/输出）、入口三处、A/B 分工与 P0–P6 排期（M2-38） |
 | [plans/audio-inspect-spectrum.md](plans/audio-inspect-spectrum.md) | 音频工作台「看这首」可视化升级：64 段 + 4096 FFT、整曲声谱图、频谱峰值/平均、六频带能量、LUFS-I+峰值、波形/瞬态与立体声相位（Web 实时 / HiFi 离线）（2026-12-21） | 计划 |
+| [plans/lan-remote-task-book.md](plans/lan-remote-task-book.md) | 任务书：局域网手机遥控页——默认关闭的独立入站 LAN hub（32110 端口、独立于 3000 与 dist）、token/二维码轮换、零外部资源的 H5 手机页、白名单遥控命令、简单防火墙/AP 隔离教程、离线/发布契约例外登记（2026-12-21） | 现行 |
 | [plans/player-page-and-mini.md](plans/player-page-and-mini.md) | 播放页布局层与桌面歌词 / 小窗：四锚点落地的四刀（M2-05）、桌面歌词收口 / 新建小窗 / 删除三选项对照与推荐顺序（M2-06） | 计划 |
 | [plans/capsule-states.md](plans/capsule-states.md) | 播放胶囊四态的判定：场景 × 形态决策表（2026-11-17 拍板）、esolveCapsuleMode 契约、P0–P3 四刀与验收（M2-19） | 计划 |
 | [plans/motion-continuity.md](plans/motion-continuity.md) | 动画机制对齐：iOS / 鸿蒙四条机制拆解、本仓六条证据、M2-20–M2-25 六刀（遮挡即停 / 按下即反馈 / 速度接手 / 手势进度 / 首帧预取 / 词汇表）、验收协议与待拍板三件 | 计划 |

@@ -20,6 +20,8 @@ npm run verify:upgrade          # 覆盖升级演练：解压 → 起一次 → 
 npm run verify:data-compat     # 兼容闸门：把一个旧 data/ 指给新包，必须读出原来的库（默认读仓库 data/，可 -- --data <目录>）
 ```
 
+运行时依赖：`electron-store`、`fflate`、`file-type`、`koffi`、`music-metadata`、`sherpa-onnx-node`、`uqr@0.1.3`（MIT、零传递依赖；2026-12-21 用户批准的二维码模块例外，仅用于设置页本地生成二维码，不联网）。
+
 已经 `npm run build:electron:dir` 过的话，用 `npm run pack:portable:fast` 跳过构建、只重打包；只想跳过
 vite 而重新跑 electron-builder，用 `node dev/packaging/buildPortable.mjs --skip-renderer`。
 

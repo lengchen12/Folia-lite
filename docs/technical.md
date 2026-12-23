@@ -64,4 +64,4 @@ npm run build:electron    # 绿色版（vite build + electron-builder，见 docs
 
 - 可视化核（`src/components/visualizer/`，约 12 万行）沿用上游设计，按第三方代码对待。
 - `src/App.tsx` 是历史编排文件；新行为放进 `components/app/*`。
-- 依赖只剩 5 个运行时包：`electron-store`、`koffi`、`fflate`、`file-type`、`music-metadata`。
+- 运行时依赖 7 个包：`electron-store`、`koffi`、`fflate`、`file-type`、`music-metadata`、`sherpa-onnx-node`，以及 2026-12-21 用户批准的二维码例外 `uqr@0.1.3`（MIT、零传递依赖）。

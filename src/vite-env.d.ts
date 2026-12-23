@@ -2,6 +2,7 @@
 
 import type { ModClearCacheResult, ModExportProgress, ModFfmpegStatus, ModLogEntry, ModMainCallStats, ModRpcMessage, ModRuntimeInfo, ModRuntimeSnapshot, ModSecretChange, ModStorageUsageResult } from './mods/types';
 import type { NativeSmtcArtwork, NativeSmtcCommand, NativeSmtcState, NativeSmtcStatus } from './components/systemMediaControls/nativeSmtcTypes';
+import type { LanRemoteCoverReply, LanRemoteCoverRequest, LanRemoteStatus } from './types/lanRemote';
 
 declare global {
   const __COMMIT_HASH__: string;
@@ -387,6 +388,7 @@ declare global {
 
   interface ElectronPlaybackSyncBridgeStatus {
     remoteControlOpen: boolean;
+    lanRemoteEnabled: boolean;
   }
 
   interface ElectronVoiceInputPauseStatus {
@@ -913,6 +915,13 @@ declare global {
       getVoiceInputPauseStatus: () => Promise<ElectronVoiceInputPauseStatus>;
       onVoiceInputStateChanged: (callback: (state: ElectronVoiceInputPauseStatus) => void) => () => void;
       onPlaybackSyncBridgeStatusChanged: (callback: (status: ElectronPlaybackSyncBridgeStatus) => void) => () => void;
+      getLanRemoteStatus: () => Promise<LanRemoteStatus>;
+      setLanRemoteEnabled: (enabled: boolean) => Promise<LanRemoteStatus>;
+      regenerateLanRemoteToken: () => Promise<LanRemoteStatus>;
+      onLanRemoteCoverRequest: (
+        callback: (request: LanRemoteCoverRequest) => void,
+      ) => () => void;
+      replyLanRemoteCover: (payload: LanRemoteCoverReply) => void;
       /** Replaces the registered system-wide shortcuts. */
       setGlobalShortcuts: (accelerators: string[]) => Promise<{ results: Array<{ accelerator: string; registered: boolean }> }>;
       onGlobalShortcut: (callback: (accelerator: string) => void) => () => void;

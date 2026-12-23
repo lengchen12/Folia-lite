@@ -76,6 +76,20 @@ describe('SubtitleSpectrumBars', () => {
         expect(canvas?.getAttribute('aria-hidden')).toBe('true');
     });
 
+    it('stays inside the app shell stacking context instead of portaling to body', () => {
+        const shell = document.createElement('div');
+        shell.setAttribute('data-app-shell-root', '');
+        document.body.appendChild(shell);
+        try {
+            const canvas = renderAt('top');
+
+            expect(canvas).not.toBeNull();
+            expect(canvas?.parentElement).toBe(shell);
+        } finally {
+            shell.remove();
+        }
+    });
+
     it('hangs the left strip on the window left edge, full height', () => {
         const canvas = renderAt('left');
 

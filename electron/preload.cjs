@@ -297,6 +297,15 @@ contextBridge.exposeInMainWorld('electron', {
         ipcRenderer.on('playback-sync-bridge-status-changed', listener);
         return () => ipcRenderer.removeListener('playback-sync-bridge-status-changed', listener);
     },
+    getLanRemoteStatus: () => ipcRenderer.invoke('lan-remote-get-status'),
+    setLanRemoteEnabled: (enabled) => ipcRenderer.invoke('lan-remote-set-enabled', enabled),
+    regenerateLanRemoteToken: () => ipcRenderer.invoke('lan-remote-regenerate-token'),
+    onLanRemoteCoverRequest: (callback) => {
+        const listener = (_event, request) => callback(request);
+        ipcRenderer.on('lan-remote-cover-request', listener);
+        return () => ipcRenderer.removeListener('lan-remote-cover-request', listener);
+    },
+    replyLanRemoteCover: (payload) => ipcRenderer.send('lan-remote-cover-reply', payload),
     setGlobalShortcuts: (accelerators) => ipcRenderer.invoke('global-shortcuts-set', accelerators),
     onGlobalShortcut: (callback) => {
         const listener = (_event, accelerator) => callback(accelerator);
