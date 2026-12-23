@@ -23,8 +23,8 @@ export type PlaybackNavigationOptions = {
      * Where a local or Navidrome song starts, in seconds, instead of its beginning: the web route's
      * deck seeks there once its metadata is in, the HiFi route loads mpv there. Set by the HiFi bridge
      * when it moves the song it was playing to the other engine (a HiFi failure, HiFi switched off, a
-     * replay after the queue ended), so the listener keeps their place. Only onPlayLocalSong and
-     * onPlayNavidromeSong read it.
+     * replay after the queue ended, or HiFi switched back on), so the listener keeps their place.
+     * Read by usePlayerCore.playSong on both routes.
      */
     startAtSec?: number;
     /**

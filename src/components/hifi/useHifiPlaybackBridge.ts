@@ -11,6 +11,7 @@ import { selectHifiEngineConfig, useHifiSettingsStore } from '../../stores/useHi
 import { setDuration, setPlayerState, usePlaybackStore } from '../../stores/usePlaybackStore';
 import { setStatusMessage } from '../../stores/useStatusMessageStore';
 import { hifiEngine, useHifiEngineStore } from '../../services/hifi/hifiEngine';
+import { stemMixerExplicitlyOn } from '../../services/stemMixer/stemMixerEngine';
 import { createOutputRecoveryCoordinator, type OutputRecoveryCoordinator } from '../../services/hifi/outputRecovery';
 import {
     hifiPlaybackClock,
@@ -132,6 +133,9 @@ export function useHifiPlaybackBridge({
         toWeb: label => {
             const track = useHifiTrackStore.getState().current;
             if (!track) return false;
+            // 这一首本次会话钉在 Web 上：不记这一笔，playSong 会照常按设置重新判路线，立刻又回 HiFi——
+            // 分轨开关就会出现「徽标闪一下紫色 Web 又变回皇冠，然后什么也不发生」。
+            hifiEngine.markSongForcedWeb(track.songKey);
             moveHifiTrackToWeb(latestRef.current.playSong, track, label);
             return true;
         },
@@ -424,8 +428,17 @@ export function useHifiPlaybackBridge({
             fail(track, event.code);
         });
         // 关掉 HiFi（或 Navidrome 不再走 HiFi）当场生效：这一首挪到 Web 引擎上接着放，路由守卫随之停掉 mpv、放开设备。
-        // 不记 forcedWeb：再打开 HiFi，这首歌下次照样走 mpv。
+        // 不记 forcedWeb：再打开 HiFi，这首歌照样能回 mpv。重新打开时若还在 Web 路线上，把当前这首按 Web 的进度送回去
+        // （分轨调音台显式开着时例外，分轨只在 Web 上存在）。
         const unsubscribeSettings = useHifiSettingsStore.subscribe((state, previous) => {
+            if (!previous.enabled && state.enabled) {
+                if (usePlaybackStore.getState().playbackRoute !== 'web'
+                    || !usePlaybackStore.getState().currentSong
+                    || stemMixerExplicitlyOn()) return;
+                console.info('[HiFi] HiFi was switched back on, the song moves back to the HiFi engine');
+                moveCurrentSongBackToHifi(latestRef.current.playSong, 'move back to the HiFi engine');
+                return;
+            }
             const track = useHifiTrackStore.getState().current;
             if (!track || !isHifiRoute() || handedOverTrackKey === track.trackKey) return;
             const switchedOff = (previous.enabled && !state.enabled)

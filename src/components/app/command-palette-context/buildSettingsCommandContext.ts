@@ -4,6 +4,7 @@ import { useAudioSettingsStore } from '../../../stores/useAudioSettingsStore';
 import { useAutomixSettingsStore } from '../../../stores/useAutomixSettingsStore';
 import { useStemMixerStore } from '../../../stores/useStemMixerStore';
 import { stemMixerDeviceBlock } from '../../../services/stemMixer/stemMixerAvailability';
+import { toggleStemMixerWithRoute } from '../../hifi/toggleStemMixerWithRoute';
 import { useHifiSettingsStore } from '../../../stores/useHifiSettingsStore';
 import { hifiEngine, useHifiEngineStore } from '../../../services/hifi/hifiEngine';
 import { useDesktopSettingsStore } from '../../../stores/useDesktopSettingsStore';
@@ -270,14 +271,13 @@ export const buildSettingsCommandContext = (
         ),
         canUseTransitionPerformance: deps.canUseTransitionPerformance,
         toggleStemMixer: () => {
-            const mixer = useStemMixerStore.getState();
-            mixer.handleToggleStemMixer(!mixer.stemMixerEnabled);
+            toggleStemMixerWithRoute(!useStemMixerStore.getState().stemMixerEnabled);
         },
         applyStemMixerPreset: (preset) => {
             const mixer = useStemMixerStore.getState();
             mixer.handleApplyStemMixerPreset(preset);
             // 原样不用开：开了也只是透传。
-            if (!mixer.stemMixerEnabled && preset !== 'reset') mixer.handleToggleStemMixer(true);
+            if (!mixer.stemMixerEnabled && preset !== 'reset') toggleStemMixerWithRoute(true);
         },
         // 命令面板不再按「能不能用」把这几条藏起来：分不了时它们照样列出、置灰，说清原因。
         stemMixerDisabledReason: () => {

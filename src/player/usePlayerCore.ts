@@ -42,6 +42,7 @@ import { hifiPlaybackClock, useHifiTrackStore } from '../services/hifi/hifiTrack
 import { seekHifiRoute } from '../components/hifi/hifiRouteTransport';
 import { loadLocalSongHifiSource } from '../components/app/playback/source/songAudioSource';
 import { useTranslation } from 'react-i18next';
+import type { PlaybackNavigationOptions } from '../types/appPlayback';
 import { useQueue } from './useQueue';
 import { loopOfPlayMode, nextPlayMode, type PlayMode } from './sequencing';
 import { useLocalAudio } from './useLocalAudio';
@@ -396,11 +397,15 @@ export const usePlayerCore = (params: PlayerCoreParams) => {
     const playSong = useCallback((
         song: SongResult,
         nextQueue?: SongResult[],
-        options?: { shouldNavigateToPlayer?: boolean },
+        options?: PlaybackNavigationOptions,
     ) => {
         setCurrentLineIndex(-1);
         queue.play(song, nextQueue);
-        void startSongOnItsRoute(song);
+        const rawResumeAt = options?.startAtSec;
+        const resumeAt = typeof rawResumeAt === 'number' && Number.isFinite(rawResumeAt)
+            ? Math.max(0, rawResumeAt)
+            : 0;
+        void startSongOnItsRoute(song, resumeAt);
         if (options?.shouldNavigateToPlayer !== false) navigateToPlaybackView?.({ userInitiated: true });
     }, [navigateToPlaybackView, queue, setCurrentLineIndex, startSongOnItsRoute]);
 

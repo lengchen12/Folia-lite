@@ -15,7 +15,7 @@ import {
 import { stemMixerBlock } from '../../../services/stemMixer/stemMixerAvailability';
 import { useStemExportStore } from '../../../stores/useStemExportStore';
 import { STEM_VOCAL_PERCENTS, normalizeStemVocalPercent, type StemVocalPercent } from '../../../services/stemMixer/stemExport';
-import { currentHifiRouteSwap } from '../../hifi/hifiRouteTransport';
+import { toggleStemMixerWithRoute } from '../../hifi/toggleStemMixerWithRoute';
 import { useAudioSettingsStore } from '../../../stores/useAudioSettingsStore';
 import { usePlaybackStore } from '../../../stores/usePlaybackStore';
 import { useHifiSettingsStore } from '../../../stores/useHifiSettingsStore';
@@ -63,7 +63,6 @@ const StemMixerSection: React.FC<StemMixerSectionProps> = ({ isHifiRoute, isExte
     const enabled = useStemMixerStore(state => state.stemMixerEnabled);
     const gains = useStemMixerStore(state => state.stemMixerGains);
     const status = useStemMixerStore(state => state.stemMixerStatus);
-    const toggle = useStemMixerStore(state => state.handleToggleStemMixer);
     const setGain = useStemMixerStore(state => state.handleSetStemMixerGain);
     const commitGains = useStemMixerStore(state => state.handleCommitStemMixerGains);
     const applyPreset = useStemMixerStore(state => state.handleApplyStemMixerPreset);
@@ -96,10 +95,6 @@ const StemMixerSection: React.FC<StemMixerSectionProps> = ({ isHifiRoute, isExte
     // Web 引擎下分轨强制开启（开关不可关）：此时即使 store 仍为 false，分轨已经在跑，导出也必须可用。
     const mixerEnabled = enabled || forcedOn;
     const live = mixerEnabled && block === null;
-    // 开关会把这一首挪到 Web 引擎。记住是我们挪的只用于说明，不用于决定要不要送回 HiFi：面板会随
-    // 音频工作台关掉再打开，ref 到那时已经丢了，用户关掉开关却还停在 Web 上（「必须切歌才会回独占」）。
-    const movedForMixer = useRef(false);
-    const playbackRoute = usePlaybackStore(state => state.playbackRoute);
     // 挪不过去（播放桥还没准备好、或者这首歌不在 HiFi 上）时，说清楚，而不是把开关点亮了却什么都不发生。
     const [routeNote, setRouteNote] = useState<string | null>(null);
     const chosen = PRESETS.find(preset => STEM_MIXER_PRESETS[preset].every((gain, index) => gain === gains[index])) ?? null;
@@ -293,31 +288,9 @@ const StemMixerSection: React.FC<StemMixerSectionProps> = ({ isHifiRoute, isExte
                             onChange={next => {
                                 if (forcedOn) return;
                                 setRouteNote(null);
-                                // 开在 HiFi 上：这首歌先挪到 Web 引擎，分轨才可能生效（比特完美让位）。
-                                if (next && block === 'hifi') {
-                                    let moved = false;
-                                    try {
-                                        moved = currentHifiRouteSwap()?.toWeb('the stem mixer was turned on') ?? false;
-                                    } catch (error) {
-                                        console.warn('[stems] moving the song to the Web engine failed', error);
-                                    }
-                                    if (!moved) {
-                                        setRouteNote(t('ui.stemMixer.swapFailed'));
-                                        return;
-                                    }
-                                    movedForMixer.current = true;
+                                if (toggleStemMixerWithRoute(next) === 'swap-failed') {
+                                    setRouteNote(t('ui.stemMixer.swapFailed'));
                                 }
-                                // 关掉，且全局仍要 HiFi：不管是不是这一个面板实例挪的，都把歌送回去。
-                                // 只看 movedForMixer 会漏掉「关掉工作台再打开」之后的场景。
-                                if (!next && playbackRoute === 'web') {
-                                    try {
-                                        currentHifiRouteSwap()?.toHifi('the stem mixer was turned off');
-                                    } catch (error) {
-                                        console.warn('[stems] moving the song back to HiFi failed', error);
-                                    }
-                                }
-                                if (!next) movedForMixer.current = false;
-                                toggle(next);
                             }}
                             disabled={forcedOn || deviceBlocked || block === 'external'}
                         />

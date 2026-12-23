@@ -5,6 +5,7 @@ import { useAutomixSettingsStore } from '../../../stores/useAutomixSettingsStore
 import { useAudioSettingsStore } from '../../../stores/useAudioSettingsStore';
 import { STEM_MIXER_PRESETS, useStemMixerStore } from '../../../stores/useStemMixerStore';
 import { stemMixerDeviceBlock } from '../../../services/stemMixer/stemMixerAvailability';
+import { toggleStemMixerWithRoute } from '../../hifi/toggleStemMixerWithRoute';
 import { openHifiSignalPath } from '../../hifi/hifiPanelStore';
 import { signalPathTone, verdictLabel } from '../../hifi/hifiSignalText';
 import { useHifiSignalPath } from '../../hifi/useHifiSignalPath';
@@ -27,7 +28,6 @@ const SoundTiles: React.FC = () => {
     const stemEnabled = useStemMixerStore(state => state.stemMixerEnabled);
     const stemGains = useStemMixerStore(state => state.stemMixerGains);
     const applyStemPreset = useStemMixerStore(state => state.handleApplyStemMixerPreset);
-    const toggleStemMixer = useStemMixerStore(state => state.handleToggleStemMixer);
     // 与音效窗口的开关、命令面板的置灰是同一个判断；读在按下时，所以每帧问一次也没关系。
     const stemBlock = stemMixerDeviceBlock();
     // 「伴奏」= 只把人声拿掉，其余原样；开着且强度正好是这一组时亮起。
@@ -41,7 +41,7 @@ const SoundTiles: React.FC = () => {
         applyStemPreset('karaoke');
         // 原样不用开（开了也只是透传），伴奏要先开起来才听得见去掉人声的结果。
         if (!stemEnabled) {
-            toggleStemMixer(true);
+            toggleStemMixerWithRoute(true);
         }
     };
 

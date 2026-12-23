@@ -34,7 +34,7 @@ vi.mock('@/services/hifi/sourceSpec', async importOriginal => ({
 }));
 
 const { useHifiPlaybackBridge } = await import('@/components/hifi/useHifiPlaybackBridge');
-const { resumeHifiPlayback, seekHifiRoute } = await import('@/components/hifi/hifiRouteTransport');
+const { currentHifiRouteSwap, resumeHifiPlayback, seekHifiRoute } = await import('@/components/hifi/hifiRouteTransport');
 const { beginHifiTrack, getHifiPosition, isHifiRoute, leaveHifiRoute, useHifiTrackStore } = await import('@/services/hifi/hifiPlayback');
 const { startPlay } = await import('@/components/app/playback/currentSong');
 const { hifiEngine, useHifiEngineStore } = await import('@/services/hifi/hifiEngine');
@@ -42,6 +42,7 @@ const { usePlaybackStore } = await import('@/stores/usePlaybackStore');
 const { useAudioSettingsStore } = await import('@/stores/useAudioSettingsStore');
 const { useHifiSettingsStore } = await import('@/stores/useHifiSettingsStore');
 const { useStatusMessageStore } = await import('@/stores/useStatusMessageStore');
+const { useStemMixerStore } = await import('@/stores/useStemMixerStore');
 const { currentTime } = await import('@/stores/motionSignals');
 
 // 主进程的状态 seq 在整个文件里只增不减：引擎单例记得见过的最大 seq。
@@ -197,6 +198,7 @@ beforeEach(() => {
     vi.spyOn(console, 'info').mockImplementation(() => {});
     vi.spyOn(console, 'warn').mockImplementation(() => {});
     usePlaybackStore.setState({ playerState: PlayerState.IDLE, duration: 0, currentSong: null, isFmMode: false });
+    useStemMixerStore.setState({ stemMixerEnabled: false });
     useStatusMessageStore.setState({ message: null });
     api.load.mockImplementation(okLoad);
 });
@@ -641,10 +643,50 @@ describe('moving a HiFi song to the Web engine', () => {
         expect(hifiEngine.isSongForcedWeb(SONG_KEY)).toBe(false);
         expect(toast()).toBeNull();
 
-        // Switching it on and off again before the Web play lands moves nothing a second time.
+        // Switching it on puts the song back on HiFi at the Web position and clears any forcedWeb pin.
+        currentTime.set(77);
+        hifiEngine.markSongForcedWeb(SONG_KEY);
         act(() => useHifiSettingsStore.getState().setEnabled(true));
+        expect(playSong).toHaveBeenCalledTimes(2);
+        expect(playSong).toHaveBeenLastCalledWith(song, undefined, false, {
+            shouldNavigateToPlayer: false, startAtSec: 77, quietLoadedToast: true,
+        });
+        expect(hifiEngine.isSongForcedWeb(SONG_KEY)).toBe(false);
+
+        // Switching it off again before the HiFi play lands moves nothing a second time.
+        act(() => useHifiSettingsStore.getState().setEnabled(false));
+        expect(playSong).toHaveBeenCalledTimes(2);
+    });
+
+    it('leaves the song on Web when HiFi is switched back on while the stem mixer is explicitly on', async () => {
+        useHifiSettingsStore.setState({ enabled: true });
+        const playSong = vi.fn(async () => undefined);
+        mount({ playSong, shouldAutoPlayRef: { current: false } });
+        const trackKey = await startTrack();
+        await pushState({ trackKey, status: 'playing', paused: false, durationSec: 300 });
+
         act(() => useHifiSettingsStore.getState().setEnabled(false));
         expect(playSong).toHaveBeenCalledTimes(1);
+
+        act(() => useStemMixerStore.setState({ stemMixerEnabled: true }));
+        act(() => useHifiSettingsStore.getState().setEnabled(true));
+        expect(playSong).toHaveBeenCalledTimes(1);
+    });
+
+    it('marks the current song as forced to Web by its song key when the stem mixer moves it', async () => {
+        useHifiSettingsStore.setState({ enabled: true });
+        const playSong = vi.fn(async () => undefined);
+        mount({ playSong, shouldAutoPlayRef: { current: false } });
+        const trackKey = await startTrack();
+        await pushState({ trackKey, status: 'playing', paused: false, durationSec: 300 });
+
+        act(() => { expect(currentHifiRouteSwap()?.toWeb('the stem mixer was turned on')).toBe(true); });
+
+        expect(hifiEngine.isSongForcedWeb(SONG_KEY)).toBe(true);
+        expect(playSong).toHaveBeenCalledTimes(1);
+        expect(playSong).toHaveBeenCalledWith(song, undefined, false, expect.objectContaining({
+            shouldNavigateToPlayer: false, quietLoadedToast: true,
+        }));
     });
 
     it('moves a paused song paused, and a Navidrome song only when Navidrome stops going through HiFi', async () => {

@@ -129,9 +129,8 @@ export const moveHifiTrackToWeb = (playSong: HifiPlaySong, track: HifiTrack, lab
     const playing = usePlaybackStore.getState().playerState === PlayerState.PLAYING || !hifiMediaShim.paused;
     // 路线真的写回 web：停掉 mpv、清掉曲目。只把这首交给 Web 引擎而不改路线的话，出声的是 <audio>，
     // 但进度条、歌词和可视化还在读 mpv 的时钟——时间会冻在最后一拍（2026-11-18 实测就是这样）。
-    // 这一首本次会话钉在 Web 上：不记这一笔，playSong 会照常按设置重新判路线，立刻又回 HiFi——
-    // 分轨开关就会出现「徽标闪一下紫色 Web 又变回皇冠，然后什么也不发生」。
-    hifiEngine.markSongForcedWeb(track.trackKey);
+    // 把这一首钉在 Web 上由调用方按 songKey 调 hifiEngine.markSongForcedWeb（不是每次关 HiFi 都钉：
+    // 关掉 HiFi 本身不记 forcedWeb，重新打开时才能回 HiFi）。
     leaveHifiRoute('moved to the Web engine');
     replayOnPlaySong(playSong, track, label, {
         startAtSec,

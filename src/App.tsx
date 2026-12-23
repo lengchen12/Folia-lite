@@ -796,7 +796,7 @@ export default function App() {
         _isFmCall?: boolean,
         options?: PlaybackNavigationOptions,
     ) => {
-        playSong(song, queue, { shouldNavigateToPlayer: options?.shouldNavigateToPlayer !== false });
+        playSong(song, queue, options);
     }, [playSong]);
 
     usePlaybackUiEffects({
