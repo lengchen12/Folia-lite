@@ -198,9 +198,9 @@ describe('IssuesSection 分组视图', () => {
         expect(container!.querySelector('[data-metadata-issue-group="c"]')).toBeNull();
     });
 
-    it('分组按组翻页：每组不拆开，翻页器与页大小提示跟着分组走', async () => {
+    it('分组按行数预算翻页：一页尽量塞满，组不拆开', async () => {
         const rows = annotateAlbumCoverMismatch(
-            Array.from({ length: 5 }, (_unused, albumIndex) => [
+            Array.from({ length: 6 }, (_unused, albumIndex) => [
                 row({
                     songId: `album-${albumIndex}-a`,
                     album: `Album ${albumIndex}`,
@@ -220,10 +220,10 @@ describe('IssuesSection 分组视图', () => {
         await renderSection(rows);
         await pickFilter('album-cover-mismatch');
 
-        expect(container!.querySelectorAll('[data-metadata-issue-group]')).toHaveLength(4);
+        expect(container!.querySelectorAll('[data-metadata-issue-group]')).toHaveLength(5);
         expect(container!.querySelector('[data-metadata-page-indicator]')?.textContent)
             .toBe('metadataWorkspace.pageIndicator {"page":1,"total":2}');
-        expect(container!.textContent).toContain('metadataWorkspace.groupPageSize {"n":4}');
+        expect(container!.textContent).toContain('metadataWorkspace.groupPageSize {"n":10}');
 
         const next = container!.querySelector('[data-metadata-workspace-button="issue-page-next"]') as HTMLButtonElement;
         await act(async () => { next.click(); });

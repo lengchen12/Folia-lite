@@ -3,12 +3,12 @@ import { useTranslation } from 'react-i18next';
 import { ChevronLeft, ChevronRight, Image as ImageIcon, Ruler } from 'lucide-react';
 import {
     METADATA_ISSUE_FILTERS,
-    METADATA_GROUP_PAGE_SIZE,
+    METADATA_PAGE_SIZE,
     clampMetadataPage,
     fileSizeLabel,
+    metadataIssuePages,
     metadataIssueCounts,
     metadataPageCount,
-    metadataPageRows,
     orderedIssues,
     selectIssueGroups,
     selectIssueRows,
@@ -29,7 +29,7 @@ import { Bar, Btn, Hint, Select } from './ui';
 // 分页和总览完全一致（METADATA_PAGE_SIZE 行一页、页码夹回有效范围、换筛选回第一页）：
 // 两个分区说的是同一批歌，翻页的手感不该有两套。
 //
-// 所有问题都按组展示、按组翻页（METADATA_GROUP_PAGE_SIZE 组一页）：
+// 所有问题都按组展示、按行数预算分页（每页最多 METADATA_PAGE_SIZE 首，组不拆开）：
 // 关系型问题（同一专辑的封面不一致 / 歌手名多种写法 / 疑似重复）按关系成组，
 // 其余问题统一按专辑成组。
 type IssuesSectionProps = {
@@ -72,15 +72,14 @@ const IssuesSection: React.FC<IssuesSectionProps> = ({ rows, loading, measuring,
     const visible = useMemo(() => selectIssueRows(rows, filter, 'issues'), [rows, filter]);
     const groups = useMemo(() => selectIssueGroups(rows, filter, 'issues'), [rows, filter]);
 
-    const pageSize = METADATA_GROUP_PAGE_SIZE;
-    const itemCount = groups.length;
-    const pageCount = metadataPageCount(itemCount, pageSize);
-    const safePage = clampMetadataPage(page, itemCount, pageSize);
-    const pageGroups = useMemo(() => metadataPageRows(groups, safePage, pageSize), [groups, safePage, pageSize]);
+    const pages = useMemo(() => metadataIssuePages(groups), [groups]);
+    const pageCount = metadataPageCount(pages.length, 1);
+    const safePage = clampMetadataPage(page, pages.length, 1);
+    const pageGroups = pages[safePage - 1] ?? [];
 
     // 换筛选就回第一页；行数/组数变少时把页码夹回有效范围。
     useEffect(() => { setPage(1); }, [filter]);
-    useEffect(() => { setPage(current => clampMetadataPage(current, itemCount, pageSize)); }, [itemCount, pageSize]);
+    useEffect(() => { setPage(current => clampMetadataPage(current, pages.length, 1)); }, [pages.length]);
 
     const renderRow = (row: MetadataRow) => (
         <div
@@ -168,7 +167,7 @@ const IssuesSection: React.FC<IssuesSectionProps> = ({ rows, loading, measuring,
                 data-metadata-issue-grouped="true"
                 data-metadata-issue-groups={groups.length}
             >
-                {itemCount === 0 ? (
+                {groups.length === 0 ? (
                     <div className="flex h-full items-center justify-center">
                         <Hint>{loading ? t('metadataWorkspace.loading') : t('metadataWorkspace.issuesEmpty')}</Hint>
                     </div>
@@ -197,7 +196,7 @@ const IssuesSection: React.FC<IssuesSectionProps> = ({ rows, loading, measuring,
             <div className="flex shrink-0 items-center gap-2" data-metadata-pager="">
                 <Btn
                     testId="issue-page-prev"
-                    onClick={() => setPage(current => clampMetadataPage(current - 1, itemCount, pageSize))}
+                    onClick={() => setPage(current => clampMetadataPage(current - 1, pages.length, 1))}
                     disabled={safePage <= 1}
                 >
                     <ChevronLeft size={13} />
@@ -208,14 +207,14 @@ const IssuesSection: React.FC<IssuesSectionProps> = ({ rows, loading, measuring,
                 </span>
                 <Btn
                     testId="issue-page-next"
-                    onClick={() => setPage(current => clampMetadataPage(current + 1, itemCount, pageSize))}
+                    onClick={() => setPage(current => clampMetadataPage(current + 1, pages.length, 1))}
                     disabled={safePage >= pageCount}
                 >
                     {t('metadataWorkspace.pageNext')}
                     <ChevronRight size={13} />
                 </Btn>
                 <span className="ml-auto text-[11px] text-[color:var(--st-t3)]">
-                    {t('metadataWorkspace.groupPageSize', { n: METADATA_GROUP_PAGE_SIZE })}
+                    {t('metadataWorkspace.groupPageSize', { n: METADATA_PAGE_SIZE })}
                 </span>
             </div>
         </div>

@@ -5287,7 +5287,7 @@ export default {
     "pageNext": "下一页",
     "pageIndicator": "第 {{page}} / {{total}} 页",
     "pageSize": "{{n}} 首 / 页",
-    "groupPageSize": "{{n}} 组 / 页",
+    "groupPageSize": "每页最多 {{n}} 首（组不拆开）",
     "groupMetaAlbumCover": "{{n}} 首歌 · {{c}} 种封面",
     "groupMetaArtistVariant": "{{n}} 首歌 · {{c}} 种写法",
     "groupMetaDuplicate": "{{n}} 首重复",

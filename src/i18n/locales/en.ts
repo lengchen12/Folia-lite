@@ -5290,7 +5290,7 @@ export default {
     "pageNext": "Next",
     "pageIndicator": "Page {{page}} / {{total}}",
     "pageSize": "{{n}} per page",
-    "groupPageSize": "{{n}} groups / page",
+    "groupPageSize": "Up to {{n}} songs / page (groups kept together)",
     "groupMetaAlbumCover": "{{n}} songs · {{c}} covers",
     "groupMetaArtistVariant": "{{n}} songs · {{c}} spellings",
     "groupMetaDuplicate": "{{n}} duplicates",

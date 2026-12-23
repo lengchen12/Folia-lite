@@ -880,9 +880,6 @@ export const matchMetadataRows = (rows: readonly MetadataRow[], query: string): 
 /** 总览一页多少首：1500 行的曲库一次性渲染会卡，按 10 首切片。 */
 export const METADATA_PAGE_SIZE = 10;
 
-/** 分组视图一页多少组：一组里可能有好几首，按组翻页免得一组被拆到两页。 */
-export const METADATA_GROUP_PAGE_SIZE = 4;
-
 /** 总页数：空列表也算 1 页，免得界面上出现「第 1 / 0 页」。 */
 export const metadataPageCount = (total: number, pageSize: number = METADATA_PAGE_SIZE): number => (
     Math.max(1, Math.ceil(total / Math.max(1, pageSize)))
@@ -905,6 +902,32 @@ export const metadataPageRows = <T>(
     const safe = clampMetadataPage(page, rows.length, size);
     const start = (safe - 1) * size;
     return rows.slice(start, start + size);
+};
+
+/**
+ * 分组视图按行数预算分页：尽量把更多组塞进一页（最多 maxRows 首歌），
+ * 但不拆开一组；单个组超过预算时独占一页。
+ */
+export const metadataIssuePages = <T extends { rows: readonly unknown[] }>(
+    groups: readonly T[],
+    maxRows: number = METADATA_PAGE_SIZE,
+): T[][] => {
+    const budget = Math.max(1, maxRows);
+    const pages: T[][] = [];
+    let current: T[] = [];
+    let currentRows = 0;
+    for (const group of groups) {
+        const rows = Math.max(1, group.rows.length);
+        if (current.length > 0 && currentRows + rows > budget) {
+            pages.push(current);
+            current = [];
+            currentRows = 0;
+        }
+        current.push(group);
+        currentRows += rows;
+    }
+    if (current.length > 0) pages.push(current);
+    return pages;
 };
 
 export type MetadataFilterOptions = {

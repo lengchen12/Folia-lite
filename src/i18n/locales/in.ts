@@ -5285,7 +5285,7 @@ export default {
     "pageNext": "Berikutnya",
     "pageIndicator": "Halaman {{page}} / {{total}}",
     "pageSize": "{{n}} per halaman",
-    "groupPageSize": "{{n}} grup / halaman",
+    "groupPageSize": "Hingga {{n}} lagu / halaman (grup tidak dipisah)",
     "groupMetaAlbumCover": "{{n}} lagu · {{c}} sampul",
     "groupMetaArtistVariant": "{{n}} lagu · {{c}} versi penulisan",
     "groupMetaDuplicate": "{{n}} duplikat",

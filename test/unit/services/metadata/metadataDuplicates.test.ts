@@ -1,7 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { LocalSong } from '../../../../src/types';
 import {
-    METADATA_GROUP_PAGE_SIZE,
     annotateAlbumCoverMismatch,
     annotateArtistVariants,
     annotateDuplicates,
@@ -9,6 +8,7 @@ import {
     compareIssueGroupTitle,
     fileSizeLabel,
     formatOf,
+    metadataIssuePages,
     metadataPageCount,
     metadataPageRows,
     selectIssueGroups,
@@ -327,13 +327,19 @@ describe('selectIssueGroups', () => {
 });
 
 describe('分组分页', () => {
-    it('按组翻页：页大小可传入，空列表仍算 1 页', () => {
-        const groups = Array.from({ length: 5 }, (_unused, index) => ({ id: `g-${index}` }));
-        expect(metadataPageCount(groups.length, METADATA_GROUP_PAGE_SIZE)).toBe(2);
-        expect(metadataPageCount(0, METADATA_GROUP_PAGE_SIZE)).toBe(1);
-        expect(clampMetadataPage(9, groups.length, METADATA_GROUP_PAGE_SIZE)).toBe(2);
-        expect(metadataPageRows(groups, 1, METADATA_GROUP_PAGE_SIZE).map(item => item.id)).toEqual(['g-0', 'g-1', 'g-2', 'g-3']);
-        expect(metadataPageRows(groups, 2, METADATA_GROUP_PAGE_SIZE).map(item => item.id)).toEqual(['g-4']);
+    it('按行数预算分页：一页尽量塞满、不拆组，超过预算的组独占一页', () => {
+        const groups = [
+            { id: 'g-0', rows: [1, 2] },
+            { id: 'g-1', rows: [1, 2, 3] },
+            { id: 'g-2', rows: [1, 2, 3, 4, 5, 6] },
+            { id: 'g-3', rows: [1] },
+        ];
+        const pages = metadataIssuePages(groups, 5);
+        expect(pages.map(page => page.map(group => group.id))).toEqual([
+            ['g-0', 'g-1'],
+            ['g-2'],
+            ['g-3'],
+        ]);
     });
 
     it('不传页大小时与旧的每页 10 行一致', () => {
