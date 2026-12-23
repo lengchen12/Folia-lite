@@ -54,7 +54,6 @@ export const IPC_CHANNELS = {
     'has-local-cover-asset': { level: 'first-party', why: '查本地歌曲封面（firstParty）' },
     'key-capture-active': { level: 'any', why: '只改调用者自己那个窗口的菜单键拦截' },
     'lan-remote-cover-reply': { level: 'first-party', why: '主窗口回传局域网遥控页的封面字节或空结果（内联校验 isTrustedMainWindowContents）' },
-    'lan-remote-query-request': { level: 'first-party', why: '主进程向主窗口转发局域网遥控页的搜索/歌单查询请求（载荷只含 kind/query/playlistId/requestId）' },
     'lan-remote-query-reply': { level: 'first-party', why: '主窗口回传局域网遥控页的查询结果（内联校验 isTrustedMainWindowContents）' },
     'lan-remote-get-status': { level: 'first-party', why: '读局域网遥控 hub 状态与地址，含本机局域网 IP（内联校验主窗口）' },
     'lan-remote-regenerate-token': { level: 'first-party', why: '轮换局域网遥控 token（写主进程独占设置，内联校验主窗口）' },

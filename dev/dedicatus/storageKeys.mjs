@@ -24,6 +24,7 @@ export const STORAGE_KEYS = [
     // 局域网遥控页（2026-12-21）：默认关闭；token 由主进程独占生成与读写，渲染层不经 saveSettings 写。
     'main:lan_remote_enabled',
     'main:lan_remote_token',
+    'main:lan_remote_pin',
     // Windows「由 Folia 自己登记系统媒体控制」（#1506），启动前读（electron/systemMediaControls/nativeSmtcSetting.cjs）。
     'main:NATIVE_SMTC',
     'main:MAIN_WINDOW_ALWAYS_ON_TOP',

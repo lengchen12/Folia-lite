@@ -1,5 +1,4 @@
 import { readFileSync } from 'node:fs';
-import { createRequire } from 'node:module';
 import path from 'node:path';
 import { describe, expect, it, vi } from 'vitest';
 
@@ -24,7 +23,9 @@ const compileHandler = (body: string, names: string[], params: string) => (deps:
 };
 
 const renderGoneBody = mainCjs.match(/win\.webContents\.on\('render-process-gone', \(_event, details\) => \{\n([\s\S]*?)\n {2}\}\);\n/)?.[1] ?? '';
-const closedBody = mainCjs.match(/win\.on\('closed', \(\) => \{\n( {4}if \(mainWindow === win\) \{[\s\S]*?\n {4}\}\n) {2}\}\);/)?.[1] ?? '';
+const closedBody = Array.from(mainCjs.matchAll(/win\.on\('closed', \(\) => \{\n([\s\S]*?)\n {2}\}\);/g))
+    .map(match => match[1])
+    .find(body => body.includes('if (mainWindow === win)')) ?? '';
 
 const RENDER_GONE_NAMES = [
     'win',
@@ -48,6 +49,8 @@ const CLOSED_NAMES = [
     'ytmSandbox',
     'refreshTrayMenu',
     'nativeSmtc',
+    'clearPendingLanRemoteCoverRequests',
+    'clearPendingLanRemoteQueryRequests',
 ];
 
 const createWin = () => ({
@@ -121,6 +124,8 @@ describe('main.cjs: mpv stops when the page driving it is gone for good', () => 
             remoteControlWindow: null,
             ytmSandbox: { destroy: () => {} },
             refreshTrayMenu: () => {},
+            clearPendingLanRemoteCoverRequests: vi.fn(),
+            clearPendingLanRemoteQueryRequests: vi.fn(),
             ...overrides,
         };
         const handler = compileHandler(closedBody, CLOSED_NAMES, '');
