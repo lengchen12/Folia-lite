@@ -8,6 +8,7 @@ import {
     deleteSongAssignment,
     deleteSongAssignments,
     ensureLocalLibraryInitialized,
+    restoreImportedMetadata,
     mergeEntities,
     moveEntityMembersToExistingEntity,
     splitArtistEntityToTargets,
@@ -413,6 +414,44 @@ describe('localLibraryCatalogService', () => {
         expect(await appDatabase.local_music.count()).toBe(0);
         expect(await appDatabase.local_library_assignments.count()).toBe(0);
         expect(await appDatabase.local_library_entities.count()).toBe(0);
+    });
+
+    it('refreshes identityKey after matched metadata and imported-metadata restore', async () => {
+        await appDatabase.local_music.put(song('match-key', {
+            title: 'Old Title',
+            identityKey: 'stale',
+            duration: 240_000,
+            importedMetadata: {
+                title: 'Old Title',
+                titleSource: 'filename',
+                artistNames: ['Local Artist'],
+                albumName: 'Shared Album',
+            },
+        }));
+        const updated = await applyMatchedMetadata('match-key', {
+            source: 'netease',
+            title: 'New Title',
+            artists: [{ name: 'New Artist' }],
+            album: { name: 'New Album' },
+            songId: '1',
+        });
+        expect(updated?.identityKey).toBe('new title|local artist|shared album|120');
+        expect((await appDatabase.local_music.get('match-key'))?.identityKey).toBe('new title|local artist|shared album|120');
+
+        await appDatabase.local_music.put(song('restore-key', {
+            title: 'Online Title',
+            identityKey: 'stale-restore',
+            duration: 180_000,
+            importedMetadata: {
+                title: 'Imported Title',
+                titleSource: 'embedded',
+                artistNames: ['Import Artist'],
+                albumName: 'Import Album',
+            },
+        }));
+        const restored = await restoreImportedMetadata('restore-key');
+        expect(restored?.identityKey).toBe('imported title|import artist|import album|90');
+        expect((await appDatabase.local_music.get('restore-key'))?.identityKey).toBe('imported title|import artist|import album|90');
     });
 
     it('rolls back song writes when an assignment write fails', async () => {

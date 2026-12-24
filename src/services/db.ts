@@ -280,7 +280,7 @@ export type GetLocalSongsOptions = {
 
 export const getLocalSongs = async (options: GetLocalSongsOptions = {}): Promise<LocalSong[]> => {
     const { songs } = await readLocalLibrary();
-    return options.includeMissing ? songs : songs.filter(song => song.availability !== 'missing');
+    return options.includeMissing ? songs : songs.filter(song => song.availability !== 'missing' && !song.mergedIntoId);
 };
 
 /**
@@ -291,7 +291,7 @@ export const getLocalSongs = async (options: GetLocalSongsOptions = {}): Promise
 export const getLocalSongsWithLyrics = async (): Promise<LocalSong[]> => {
     try {
         const songs = await readLocalSongs();
-        return songs.filter(song => song.availability !== 'missing');
+        return songs.filter(song => song.availability !== 'missing' && !song.mergedIntoId);
     } catch (error) {
         console.error('[DB] Failed to read local songs with lyrics', error);
         return [];

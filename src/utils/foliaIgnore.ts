@@ -177,3 +177,32 @@ export const isIgnoredByFoliaMatchers = (
     }
     return ignored;
 };
+
+/**
+ * The last rule in `contents` that matched `relativePath` (ignored or negated), or null when no
+ * rule matched. Used by read-only diagnostics (the file reconcile panel) that explain *why* a
+ * file is ignored without changing how the scanner evaluates rules.
+ */
+export const findFoliaIgnoreRuleDecision = (
+    contents: string,
+    baseDirectory: string,
+    relativePath: string,
+    isDirectory: boolean,
+): { ignored: boolean; rule: FoliaIgnoreRuleDescription; } | null => {
+    const rules = parseIgnoreRules(contents);
+    const normalizedBaseDirectory = normalizePath(baseDirectory);
+    const normalizedPath = normalizePath(relativePath);
+    const localPath = normalizedBaseDirectory
+        ? normalizedPath.startsWith(`${normalizedBaseDirectory}/`)
+            ? normalizedPath.slice(normalizedBaseDirectory.length + 1)
+            : normalizedPath === normalizedBaseDirectory ? '' : null
+        : normalizedPath;
+    if (!localPath) return null;
+
+    let decision: { ignored: boolean; rule: FoliaIgnoreRule; } | null = null;
+    for (const rule of rules) {
+        if (rule.directoryOnly && !isDirectory) continue;
+        if (rule.matcher.test(localPath)) decision = { ignored: !rule.negated, rule };
+    }
+    return decision ? { ignored: decision.ignored, rule: decision.rule.description } : null;
+};

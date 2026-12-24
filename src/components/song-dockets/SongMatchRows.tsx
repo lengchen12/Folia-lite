@@ -77,10 +77,12 @@ export const OldEntryRow: React.FC<{
 }> = ({ entry, selected, locale, t, onSelect, onDelete }) => {
     const lastPlayed = formatDay(entry.lastPlayedAt, locale);
     const lostText = entry.lostAt !== undefined
-        ? t(entry.kind === 'docket' ? 'settings.matchSongs.deletedOn' : 'settings.matchSongs.missingOn', {
+        ? t(entry.kind === 'docket' ? 'settings.matchSongs.deletedOn' : entry.kind === 'hidden' ? 'settings.matchSongs.hiddenTag' : 'settings.matchSongs.missingOn', {
             date: formatDay(entry.lostAt, locale),
         })
-        : entry.kind === 'missing'
+        : entry.kind === 'hidden'
+            ? t('settings.matchSongs.hiddenTag')
+            : entry.kind === 'missing'
             ? t('settings.matchSongs.missingNoDate')
             : null;
     const isDocket = entry.kind === 'docket';
@@ -93,6 +95,7 @@ export const OldEntryRow: React.FC<{
             data-song-match-entry={entry.id}
             data-song-match-docket={isDocket ? entry.id : undefined}
             data-song-match-missing={isDocket ? undefined : entry.id}
+            data-song-match-hidden={entry.kind === 'hidden' ? entry.id : undefined}
             data-song-match-selected={selected ? '' : undefined}
         >
             <button
@@ -120,7 +123,7 @@ export const OldEntryRow: React.FC<{
                     {lostText ? <span className="whitespace-nowrap">{lostText}</span> : null}
                 </span>
             </button>
-            {isDocket && onDelete ? (
+            {onDelete ? (
                 <button
                     type="button"
                     onClick={() => onDelete(entry)}
@@ -141,11 +144,12 @@ export const CandidateRow: React.FC<{
     song: LocalSong;
     score: number | null;
     pinned: boolean;
+    fingerprint?: boolean;
     selected: boolean;
     locale: string;
     t: TFn;
     onSelect: (songId: string) => void;
-}> = ({ song, score, pinned, selected, locale, t, onSelect }) => (
+}> = ({ song, score, pinned, fingerprint, selected, locale, t, onSelect }) => (
     <button
         type="button"
         onClick={() => onSelect(song.id)}
@@ -168,6 +172,11 @@ export const CandidateRow: React.FC<{
                     {pinned
                         ? t('settings.matchSongs.candidatePinned')
                         : t('settings.matchSongs.similarity', { percent: Math.round(score * 100) })}
+                </span>
+            ) : null}
+            {fingerprint ? (
+                <span className="shrink-0 rounded bg-[var(--st-fill2)] px-1 text-[10px] text-[color:var(--st-accent)]" data-song-match-fingerprint="">
+                    {t('settings.matchSongs.fingerprintMatch')}
                 </span>
             ) : null}
         </span>

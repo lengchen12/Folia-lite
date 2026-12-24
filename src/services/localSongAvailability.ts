@@ -8,9 +8,12 @@ import type { LocalSong } from '../types';
  * 「行还在但文件不在」的场景要用 `getLocalSongs({ includeMissing: true })` 或直接读
  * `readLocalLibrary()`。
  */
-export const isLocalSongMissing = (song: LocalSong): boolean => song.availability === 'missing';
+export const isLocalSongMissing = (song: LocalSong): boolean => song.availability === 'missing' || Boolean(song.mergedIntoId);
 
-export const isLocalSongAvailable = (song: LocalSong): boolean => !isLocalSongMissing(song);
+/** 合并后留下的隐藏行。它不再代表一首可播放/可恢复的歌。 */
+export const isLocalSongMerged = (song: LocalSong): boolean => Boolean(song.mergedIntoId);
+
+export const isLocalSongAvailable = (song: LocalSong): boolean => !isLocalSongMissing(song) && !song.mergedIntoId;
 
 export const filterAvailableLocalSongs = (songs: readonly LocalSong[]): LocalSong[] =>
     songs.filter(isLocalSongAvailable);
@@ -20,7 +23,7 @@ export const filterAvailableLocalSongs = (songs: readonly LocalSong[]): LocalSon
  * 「用户隐藏」与「文件暂时不在」的唯一依据——两者都是 `availability === 'missing'`，
  * 都会被 `getLocalSongs()` 滤掉。
  */
-export const isLocalSongHiddenByUser = (song: LocalSong): boolean => song.hiddenByUser === true;
+export const isLocalSongHiddenByUser = (song: LocalSong): boolean => song.hiddenByUser === true && !song.mergedIntoId;
 
 /**
  * 把一份完整曲库行（`readLocalLibrary()` / `getLocalSongs({ includeMissing: true })`）拆成
@@ -37,6 +40,8 @@ export const splitLocalLibraryRows = (songs: readonly LocalSong[]): {
 
 /** 扫描发现文件回来、或用户取消隐藏时，把可用性字段清干净。 */
 export const clearLocalSongMissingState = (song: LocalSong): void => {
+    // 合并后的隐藏行永远不能因为“文件还在”而被扫描恢复成可见行。
+    if (song.mergedIntoId) return;
     delete song.availability;
     delete song.missingDetectedAt;
     delete song.hiddenByUser;

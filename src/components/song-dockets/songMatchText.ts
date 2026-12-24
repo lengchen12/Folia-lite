@@ -5,6 +5,7 @@
 // 候选只看元数据相似度（scoreSongDocket）。它不是证据：百分比再高也要人点确认才写库。
 import type { LocalSong } from '../../types';
 import { scoreSongDocket, scoreSongToMissingSong, type SongDocket } from '../../services/library/songDockets';
+import { fingerprintOfSong, isSameFingerprint } from '../../services/localMusicIdentity';
 
 export type Translate = (key: string, options?: Record<string, unknown>) => string;
 
@@ -35,7 +36,7 @@ export const songParts = (song: LocalSong): DocketParts => ({
 });
 
 export interface OldEntryView {
-    kind: 'docket' | 'missing';
+    kind: 'docket' | 'missing' | 'hidden';
     id: string;
     title: string;
     artists: string;
@@ -71,6 +72,11 @@ export const oldEntryFromMissingSong = (song: LocalSong): OldEntryView => ({
     ...(song.lastPlayedAt !== undefined ? { lastPlayedAt: song.lastPlayedAt } : {}),
     addedAt: song.addedAt,
     ...(song.missingDetectedAt !== undefined ? { lostAt: song.missingDetectedAt } : {}),
+});
+
+export const oldEntryFromHiddenSong = (song: LocalSong): OldEntryView => ({
+    ...oldEntryFromMissingSong(song),
+    kind: 'hidden',
 });
 
 /** 搜索用的整串：标题、艺人、专辑都算。 */
@@ -112,6 +118,8 @@ export interface CandidateEntry {
     score: number;
     /** 手动指的那个文件不在前几名时钉在顶上，好让人看见自己选中的是它。 */
     pinned: boolean;
+    /** 文件大小与时长一致（标签换了也能认回）。 */
+    fingerprint: boolean;
 }
 
 /**
@@ -121,29 +129,48 @@ export interface CandidateEntry {
 const rankCandidatesBy = (
     songs: readonly LocalSong[],
     scoreOf: (song: LocalSong) => number,
+    isFingerprint: (song: LocalSong) => boolean,
     pinnedSongId: string | null = null,
 ): CandidateEntry[] => {
     const ranked: CandidateEntry[] = songs
-        .map(song => ({ song, score: scoreOf(song), pinned: false }))
-        .filter(entry => entry.score >= MATCH_MIN_SCORE)
-        .sort((a, b) => b.score - a.score)
+        .map(song => ({
+            song,
+            score: scoreOf(song),
+            pinned: false,
+            fingerprint: isFingerprint(song),
+        }))
+        .filter(entry => entry.score >= MATCH_MIN_SCORE || entry.fingerprint)
+        .sort((a, b) => Number(b.fingerprint) - Number(a.fingerprint) || b.score - a.score)
         .slice(0, MATCH_LIMIT);
     if (pinnedSongId === null || ranked.some(entry => entry.song.id === pinnedSongId)) return ranked;
     const pinned = songs.find(song => song.id === pinnedSongId);
-    return pinned ? [{ song: pinned, score: 0, pinned: true }, ...ranked] : ranked;
+    return pinned ? [{ song: pinned, score: 0, pinned: true, fingerprint: false }, ...ranked] : ranked;
 };
 
 export const rankDocketCandidates = (
     songs: readonly LocalSong[],
     docket: SongDocket,
     pinnedSongId: string | null = null,
-): CandidateEntry[] => rankCandidatesBy(songs, song => scoreSongDocket(song, docket), pinnedSongId);
+): CandidateEntry[] => rankCandidatesBy(
+    songs,
+    song => scoreSongDocket(song, docket),
+    song => isSameFingerprint(fingerprintOfSong(song), {
+        size: docket.fileSize,
+        durationMs: docket.durationMs,
+    }),
+    pinnedSongId,
+);
 
 export const rankMissingCandidates = (
     songs: readonly LocalSong[],
     missing: LocalSong,
     pinnedSongId: string | null = null,
-): CandidateEntry[] => rankCandidatesBy(songs, song => scoreSongToMissingSong(song, missing), pinnedSongId);
+): CandidateEntry[] => rankCandidatesBy(
+    songs,
+    song => scoreSongToMissingSong(song, missing),
+    song => isSameFingerprint(fingerprintOfSong(song), fingerprintOfSong(missing)),
+    pinnedSongId,
+);
 
 // 文件对话框回来的是 Windows 路径；曲库里存的可能是同一个文件、大小写或斜杠不同。
 // 逐段按大小写不敏感比较，并允许尾部斜杠的差别。
@@ -155,7 +182,7 @@ export const pathsMatchSong = (pickedPath: string, song: Pick<LocalSong, 'filePa
     return normalizeForCompare(pickedPath) === normalizeForCompare(song.filePath);
 };
 
-export type MatchReason = 'missing-song' | 'missing-docket' | 'id-conflict' | 'error';
+export type MatchReason = 'missing-song' | 'missing-docket' | 'id-conflict' | 'same-song' | 'merged-song' | 'error';
 
 export const matchReasonKey = (reason: MatchReason): string =>
     reason === 'error' ? 'settings.matchSongs.reasonUnknown' : `settings.matchSongs.reason${reason
@@ -198,6 +225,7 @@ export type MatchStatus =
     | { kind: 'done'; title: string }
     | { kind: 'failed'; reason: MatchReason }
     | { kind: 'delete-failed' }
+    | { kind: 'stale' }
     | { kind: 'pick-selected'; name: string }
     | { kind: 'pick-missing' }
     | { kind: 'pick-unavailable' }
@@ -212,6 +240,8 @@ export const statusText = (status: MatchStatus | null, t: Translate): string | n
             return t('settings.matchSongs.failed', { reason: t(matchReasonKey(status.reason)) });
         case 'delete-failed':
             return t('settings.matchSongs.deleteDocketFailed');
+        case 'stale':
+            return t('settings.matchSongs.stale');
         case 'pick-selected':
             return t('settings.matchSongs.pickSelected', { name: status.name });
         case 'pick-missing':

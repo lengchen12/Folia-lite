@@ -1459,6 +1459,8 @@ export interface LocalSong extends LocalSongPlayStats, LocalSongAvailabilityFlag
   albumContextKey?: string; // Derived on every write (sanitizeLocalSongForStorage); indexed folder + imported album key for import grouping
   /** 元数据指纹（services/localMusicIdentity.ts）：文件搬家/改名时用它认出「同一首歌」，让新行继承旧 id 与播放计数。 */
   identityKey?: string;
+  /** 合到另一行后保留的隐藏行指向的保留行 id；扫描与恢复隐藏都必须跳过它。 */
+  mergedIntoId?: string;
   replayGain?: number; // ReplayGain track gain in dB
   replayGainTrackGain?: number; // ReplayGain track gain in dB
   replayGainTrackPeak?: number; // ReplayGain track peak ratio

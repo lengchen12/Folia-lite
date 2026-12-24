@@ -23,6 +23,7 @@
 | [plans/command-palette.md](plans/command-palette.md) | 命令面板 B 档收口：现状盘点、五种割裂的诊断、14 类 surface 的保留/搬走清单、三刀与验收（M2-18） | 计划 |
 | [plans/desktop-lyric-cleanup-task-book.md](plans/desktop-lyric-cleanup-task-book.md) | 任务书：移除旧「桌面歌词」四开关组合、小窗播放器更名「桌面歌词」、清理 macOS/Linux 冗余代码、标题栏锁换壁纸入口、壁纸模式托盘可靠退出（2026-12-19，已完成） | 已完成 |
 | [plans/song-quality-badge-task-book.md](plans/song-quality-badge-task-book.md) | 任务书：歌曲音质徽标（CD++/CD+/CD/有损+/有损/有损- / 未知）：档次判定规则、CD/磁带图标与 +/- 分档、元数据工作台「音质」列、悬浮播放器主标题徽标（2026-12-19） | 已完成 |
+| [plans/song-match-optimization.md](plans/song-match-optimization.md) | 策划书：匹配旧歌曲逻辑优化——旧条目删除与二次确认、疑似重复检测与合并（present→present、评分字符级修复）、有文件无条目对账、审核发现的统计/评级/缓存/状态缺口与分期（2026-12-24） | 已完成 |
 | `plans/m3-04-lyrics.md` | M3-04 逐字歌词的调研与可执行规格：读链证据、vocals 可行性、六方案对比、`lyric_words_v1_*` 缓存、S1–S4 切片与人工验收 |
 - [plans/lyrics-forced-alignment.md](plans/lyrics-forced-alignment.md)：歌词强制对齐（M3-26）——模型实际身份、按行给窗口的链路、起点标注与质量检测已落、Qwen3-ForcedAligner 三条接入路线与代价
 - [plans/song-rating.md](plans/song-rating.md) — 评级与五个内置歌单：五颗心、一首歌一档、点击循环与启动归一（2026-12-04）

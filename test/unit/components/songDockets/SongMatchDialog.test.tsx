@@ -7,15 +7,20 @@ import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vite
 import i18n from 'i18next';
 import { initReactI18next } from 'react-i18next';
 import zhCN from '../../../../src/i18n/locales/zh-CN';
-import type { LocalSong } from '../../../../src/types';
+import type { LocalPlaylist, LocalSong } from '../../../../src/types';
 import type { SongDocket, SongMatchPreview, SongMatchResult } from '../../../../src/services/library/songDockets';
 import SongMatchDialog from '../../../../src/components/song-dockets/SongMatchDialog';
 import { getLocalSongs } from '../../../../src/services/db';
+import { getLocalPlaylists } from '../../../../src/services/localPlaylistService';
+import { detectSongDuplicates } from '../../../../src/services/library/songDuplicates';
 import {
-    deleteSongDocket,
+    deleteOldEntry,
     listSongDockets,
     matchSongToDocket,
     matchSongToMissingRow,
+    mergeSongs,
+    previewMergeSongs,
+    previewOldEntryDelete,
     previewSongMatch,
     previewSongToMissingRow,
     scoreSongDocket,
@@ -37,15 +42,28 @@ vi.mock('../../../../src/components/shared/ConfirmDialog', () => ({
         ) : null,
 }));
 vi.mock('../../../../src/services/db', () => ({ getLocalSongs: vi.fn() }));
+vi.mock('../../../../src/services/localPlaylistService', () => ({
+    addSongIdsToLocalPlaylist: vi.fn(),
+    buildCanonicalLocalSongIdIndex: vi.fn(),
+    getFavoriteLocalPlaylist: vi.fn(),
+    getLocalPlaylists: vi.fn(),
+    removeSongsFromLocalPlaylist: vi.fn(),
+}));
 vi.mock('../../../../src/services/library/songDockets', () => ({
-    deleteSongDocket: vi.fn(),
+    deleteOldEntry: vi.fn(),
     listSongDockets: vi.fn(),
     matchSongToDocket: vi.fn(),
     matchSongToMissingRow: vi.fn(),
     previewSongMatch: vi.fn(),
     previewSongToMissingRow: vi.fn(),
+    previewOldEntryDelete: vi.fn(),
+    previewMergeSongs: vi.fn(),
+    mergeSongs: vi.fn(),
     scoreSongDocket: vi.fn(),
     scoreSongToMissingSong: vi.fn(),
+}));
+vi.mock('../../../../src/services/library/songDuplicates', () => ({
+    detectSongDuplicates: vi.fn(() => ({ groups: [] })),
 }));
 
 const SONG = {
@@ -87,6 +105,16 @@ const MISSING = {
     addedAt: Date.UTC(2025, 4, 1),
     availability: 'missing',
     missingDetectedAt: Date.UTC(2026, 11, 2),
+} as unknown as LocalSong;
+
+const HIDDEN = {
+    ...MISSING,
+    id: 'local_hidden',
+    title: '夜曲',
+    fileName: '夜曲.flac',
+    filePath: 'D:\\Music\\周杰伦\\夜曲.flac',
+    hiddenByUser: true,
+    missingDetectedAt: Date.UTC(2026, 11, 3),
 } as unknown as LocalSong;
 
 const PREVIEW: SongMatchPreview = {
@@ -153,15 +181,29 @@ beforeAll(async () => {
 });
 
 beforeEach(() => {
+    vi.mocked(getLocalPlaylists).mockResolvedValue([]);
     vi.mocked(getLocalSongs).mockResolvedValue([SONG]);
     vi.mocked(listSongDockets).mockResolvedValue([DOCKET]);
     vi.mocked(scoreSongDocket).mockReturnValue(0.82);
     vi.mocked(scoreSongToMissingSong).mockReturnValue(0.82);
     vi.mocked(previewSongMatch).mockResolvedValue(PREVIEW);
     vi.mocked(previewSongToMissingRow).mockResolvedValue(PREVIEW);
+    vi.mocked(detectSongDuplicates).mockReturnValue({ groups: [] });
+    vi.mocked(previewMergeSongs).mockResolvedValue({
+        ...PREVIEW,
+        ratingBefore: [], ratingAfter: ['rating_5'],
+        keptFilePath: SONG.filePath, keptFileName: SONG.fileName, keptFileSize: 100, keptDurationMs: 1000,
+        absorbedFilePath: SONG_TWO.filePath, absorbedFileName: SONG_TWO.fileName, absorbedDurationMs: 2000,
+        absorbedRowAfter: 'hidden-merged',
+    });
+    vi.mocked(mergeSongs).mockResolvedValue({ ok: true, mergedId: 'song-new', absorbedRowAfter: 'hidden-merged' });
     vi.mocked(matchSongToDocket).mockResolvedValue({ ok: true, mergedId: 'song-old' });
     vi.mocked(matchSongToMissingRow).mockResolvedValue({ ok: true, mergedId: 'local_missing' });
-    vi.mocked(deleteSongDocket).mockResolvedValue(true);
+    vi.mocked(deleteOldEntry).mockResolvedValue(true);
+    vi.mocked(previewOldEntryDelete).mockImplementation(async (kind, id) => ({
+        kind, id, title: '夜曲', isHiddenByUser: false, playEvents: 1, playlistEntries: 0,
+        ratingShelves: [], playCount: 7, favoriteCount: 0,
+    }));
     document.body.innerHTML = '';
     document.body.appendChild(container);
 });
@@ -317,7 +359,7 @@ describe('SongMatchDialog', () => {
     });
 
     it('删除档案失败时报错并重读，不把行从本地抹掉', async () => {
-        vi.mocked(deleteSongDocket).mockResolvedValueOnce(false);
+        vi.mocked(deleteOldEntry).mockResolvedValueOnce(false);
         await renderDialog();
 
         await click($('[data-song-match-delete]'));
@@ -337,6 +379,37 @@ describe('SongMatchDialog', () => {
         expect(textOf('[data-song-match-empty]')).toContain('从左边选一条旧条目');
     });
 
+    it('重复页签先预演再合并，并允许切换保留行', async () => {
+        vi.mocked(getLocalPlaylists).mockResolvedValueOnce([
+            { id: 'rating_5', name: '收藏', kind: 'favorite', songIds: ['song-new'], createdAt: 1, updatedAt: 1 } as unknown as LocalPlaylist,
+        ]);
+        vi.mocked(detectSongDuplicates).mockReturnValue({
+            groups: [{
+                songs: [SONG, SONG_TWO],
+                evidence: [{ kind: 'title-artist', score: 0.9 }],
+                confidence: 'high',
+                warnings: [],
+                suggestedKeepId: SONG.id,
+            } as never],
+        });
+        vi.mocked(getLocalSongs).mockResolvedValueOnce([SONG, SONG_TWO]);
+        await renderDialog();
+
+        await click($('[data-song-match-tab="duplicates"]'));
+        await flush();
+        expect($$('[data-song-dup-member]')).toHaveLength(2);
+        expect($('[data-song-dup-member="song-new"]')?.textContent).toContain('评级 5');
+        expect($('[data-song-merge-confirm]')).not.toBeNull();
+        expect((($('[data-song-merge-confirm]') as HTMLButtonElement).disabled)).toBe(false);
+
+        await click($('[data-song-dup-keep="song-two"]'));
+        await flush();
+        await click($('[data-song-merge-confirm]'));
+        await flush();
+        expect(mergeSongs).toHaveBeenCalledWith({ keepId: 'song-two', mergeId: 'song-new', keepFileFrom: 'keep' });
+        expect(previewMergeSongs).toHaveBeenCalledWith({ keepId: 'song-two', mergeId: 'song-new', keepFileFrom: 'keep' });
+    });
+
     it('列出仍在库里但文件缺失的行，显示可读元数据而不是数据库 id', async () => {
         vi.mocked(getLocalSongs).mockResolvedValueOnce([SONG, MISSING]);
         await renderDialog();
@@ -345,7 +418,7 @@ describe('SongMatchDialog', () => {
         expect(row).not.toBeNull();
         expect(row?.textContent).toContain('红尘客栈');
         expect(row?.textContent).toContain('缺失');
-        expect(row?.querySelector('[data-song-match-delete]')).toBeNull();
+        expect(row?.querySelector('[data-song-match-delete]')).not.toBeNull();
         expect($$('[data-song-match-docket]')).toHaveLength(1);
         expect(container.textContent).not.toContain('local_missing');
         expect(getLocalSongs).toHaveBeenCalledWith({ includeMissing: true });
@@ -367,5 +440,28 @@ describe('SongMatchDialog', () => {
         expect(matchSongToMissingRow).toHaveBeenCalledWith('song-new', 'local_missing');
         expect(matchSongToDocket).not.toHaveBeenCalled();
         expect(textOf('[data-song-match-status]')).toBe('已认领：红尘客栈');
+    });
+
+    it('旧条目按缺失、隐藏、旧档案分组；隐藏行可列候选并提示认领后仍保持隐藏', async () => {
+        vi.mocked(getLocalSongs).mockResolvedValueOnce([SONG, MISSING, HIDDEN]);
+        await renderDialog();
+
+        expect($$('[data-song-match-group]').map(group => group.dataset.songMatchGroup))
+            .toEqual(['missing', 'hidden', 'docket']);
+        const hiddenRow = $('[data-song-match-hidden="local_hidden"]');
+        expect(hiddenRow?.querySelector('[data-song-match-delete]')).not.toBeNull();
+
+        await click(hiddenRow?.querySelector<HTMLElement>('[data-song-match-missing-select]') ?? null);
+        expect($$('[data-song-match-candidate]').map(row => row.dataset.songMatchCandidate))
+            .toContain('song-new');
+        expect(textOf('[data-song-match-hidden-warning]')).toContain('保持隐藏');
+
+        await click($('[data-song-match-candidate="song-new"]'));
+        await flush();
+        expect(previewSongToMissingRow).toHaveBeenCalledWith('song-new', 'local_hidden');
+
+        await click($('[data-song-match-confirm]'));
+        await flush();
+        expect(matchSongToMissingRow).toHaveBeenCalledWith('song-new', 'local_hidden');
     });
 });

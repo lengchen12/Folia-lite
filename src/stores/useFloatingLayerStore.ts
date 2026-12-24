@@ -24,7 +24,8 @@ export type FloatingLayerId =
     | 'lyrics-rebuild'
     | 'song-match'
     | 'section-why'
-    | 'lan-remote';
+| 'lan-remote'
+| 'file-reconcile';
 
 type FloatingLayerState = {
     /** 当前唯一打开着的临时浮层；null 表示没有。 */

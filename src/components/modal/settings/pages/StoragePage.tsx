@@ -24,6 +24,7 @@ import { Button, Group, Row, Value, useSettingsKitTheme, type SettingsOptionDef 
 import { openLyricExportDialog } from '../../../../stores/useLyricExportDialogStore';
 import { openLyricsRebuild } from '../../../../stores/useLyricsRebuildPanelStore';
 import { openSongMatch } from '../../../../stores/useSongMatchPanelStore';
+import { openFileReconcile } from '../../../../stores/useFileReconcilePanelStore';
 import { setStatusMessage } from '../../../../stores/useStatusMessageStore';
 import { useSettingsPage } from './settingsPageContext';
 import FolderWatchGroup from './storage/FolderWatchGroup';
@@ -467,6 +468,15 @@ const StoragePage: React.FC = () => {
                         closeSettings();
                     }}>
                         {t('options.matchOldSongs')}
+                    </Button>
+                </Row>
+                {/* 文件对账：只读报告磁盘音频文件与曲库行的差异。 */}
+                <Row option={O.fileReconcile} note={t('options.fileReconcileNote')}>
+                    <Button onClick={() => {
+                        openFileReconcile();
+                        closeSettings();
+                    }}>
+                        {t('options.fileReconcile')}
                     </Button>
                 </Row>
             </Group>

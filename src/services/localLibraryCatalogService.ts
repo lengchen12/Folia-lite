@@ -10,6 +10,7 @@ import {
 import { appDatabase } from './appDatabase';
 import { createLocalLibraryAssignment, resolveEntityNames } from './localLibraryCatalogInternals';
 import { assignImportedSongs } from './localLibraryImportCatalog';
+import { identityKeyOfSong } from './localMusicIdentity';
 import { sanitizeLocalSongForStorage } from './repositories/localSongRepository';
 import { deleteUnreferencedLocalCoverAssets } from './localCoverAssetService';
 
@@ -102,6 +103,8 @@ export const applyMatchedMetadata = async (
           }),
         ]);
       }
+      const identityKey = identityKeyOfSong(updatedSong);
+      if (identityKey !== null) updatedSong.identityKey = identityKey;
       await appDatabase.local_music.put(sanitizeLocalSongForStorage(updatedSong));
       return updatedSong;
     },
@@ -163,6 +166,8 @@ export const restoreImportedMetadata = async (
     const albumEntityId = albumName
       ? resolveEntityNames(entities, 'album', [albumName], current?.albumEntityId ? [current.albumEntityId] : [])[0]
       : undefined;
+    const identityKey = identityKeyOfSong(restored);
+    if (identityKey !== null) restored.identityKey = identityKey;
     await Promise.all([
       appDatabase.local_music.put(sanitizeLocalSongForStorage(restored)),
       appDatabase.local_library_entities.bulkPut(entities),

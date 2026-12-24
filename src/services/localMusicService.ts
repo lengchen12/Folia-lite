@@ -184,6 +184,18 @@ interface ImportDiffPlan {
 
 // In-memory storage for hot-path access. Persistent recovery uses directory handles from IndexedDB.
 const fileHandleMap = new Map<string, FileSystemFileHandle>();
+
+/** 合并/删除后内存句柄的显式收尾；这些 helper 让 service 层不必认识这张私有 map。 */
+export function moveLocalSongFileHandle(from: string, to: string): void {
+    const handle = fileHandleMap.get(from);
+    fileHandleMap.delete(from);
+    fileHandleMap.delete(to);
+    if (handle) fileHandleMap.set(to, handle);
+}
+
+export function deleteLocalSongFileHandle(id: string): void {
+    fileHandleMap.delete(id);
+}
 const localCoverAssetRequestMap = new Map<string, Promise<LocalSong>>();
 // 解析过、确认没有内嵌封面的文件：歌曲 id → 当时文件的「大小:修改时间」。没封面时没有可落库的东西，
 // 不记下来的话每次播放都要在出声前把文件重新解析一遍。文件被替换后大小或修改时间变了，就会重新解析。
@@ -219,7 +231,7 @@ function formatImportDuration(ms: number): string {
 const LOCAL_MUSIC_UPDATED_THROTTLE_MS = 400;
 let localMusicUpdatedTimer: ReturnType<typeof setTimeout> | null = null;
 
-function notifyLocalMusicUpdated() {
+export function notifyLocalMusicUpdated() {
     if (localMusicUpdatedTimer !== null) return;
     localMusicUpdatedTimer = setTimeout(() => {
         localMusicUpdatedTimer = null;
@@ -2200,7 +2212,7 @@ export async function hideSongsByIds(songIds: readonly string[]): Promise<number
     const rows: LocalSong[] = [];
     for (const id of uniqueSongIds) {
         const song = songById.get(id);
-        if (!song || song.availability === 'missing') continue;
+        if (!song || song.availability === 'missing' || song.mergedIntoId) continue;
         fileHandleMap.delete(id);
         rows.push(markLocalSongMissing(song, { hiddenByUser: true, now }));
     }
@@ -2214,7 +2226,7 @@ export async function hideSongsByIds(songIds: readonly string[]): Promise<number
 /** 取消隐藏：把用户主动隐藏的行放回可见；扫描发现缺席的行要等文件回来。 */
 export async function listHiddenSongIds(): Promise<string[]> {
     const allSongs = await getLocalSongs({ includeMissing: true });
-    return allSongs.filter(song => song.hiddenByUser).map(song => song.id);
+    return allSongs.filter(song => song.hiddenByUser && !song.mergedIntoId).map(song => song.id);
 }
 
 /**
@@ -2277,7 +2289,7 @@ export async function unhideSongsByIds(songIds: readonly string[]): Promise<Unhi
     let missing = 0;
     for (const id of uniqueSongIds) {
         const song = songById.get(id);
-        if (!song || !song.hiddenByUser) continue;
+        if (!song || !song.hiddenByUser || song.mergedIntoId) continue;
         let restored: LocalSong = { ...song };
         clearLocalSongMissingState(restored);
         // 文件还没回来：可以取消隐藏（用户的意思要执行），但行仍标 missing，等扫描接回。

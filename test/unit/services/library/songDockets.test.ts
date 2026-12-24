@@ -6,6 +6,7 @@ import type { LocalPlaylist, LocalSong } from '@/types';
 import type { PlayDaily, PlayEvent, SongTombstone } from '@/types/localHistory';
 import type { SongAffinity } from '@/types/taste';
 import {
+    deleteOldEntry,
     deleteSongDocket,
     listSongDockets,
     matchSongToDocket,
@@ -139,7 +140,7 @@ describe('listSongDockets / deleteSongDocket', () => {
 });
 
 describe('matchSongToDocket', () => {
-    it('merges the counters taking the larger value, and the docket arrival date', async () => {
+    it('merges the counters by summing them, and the docket arrival date', async () => {
         await appDatabase.local_music.put(song({
             playCount: 3,
             completedCount: 1,
@@ -156,10 +157,10 @@ describe('matchSongToDocket', () => {
         const merged = await appDatabase.local_music.get('local_old');
         expect(merged).toMatchObject({
             id: 'local_old',
-            playCount: 7,
-            completedCount: 5,
-            skipCount: 4,
-            totalHeardMs: 1_600_000,
+            playCount: 10,
+            completedCount: 6,
+            skipCount: 6,
+            totalHeardMs: 2_100_000,
             firstPlayedAt: 1_000,
             lastPlayedAt: 9_000,
             addedAt: 1_700_000_000_000,
@@ -298,10 +299,10 @@ describe('previewSongMatch', () => {
         const preview = await previewSongMatch('local_new', 'local_old');
 
         expect(preview).toEqual({
-            playCount: 7,
+            playCount: 8,
             completedCount: 5,
-            skipCount: 2,
-            totalHeardMs: 1_600_000,
+            skipCount: 3,
+            totalHeardMs: 1_601_000,
             lastPlayedAt: 2_000,
             addedAt: 1_700_000_000_000,
             historyEvents: 4,
@@ -472,7 +473,7 @@ describe('previewSongToMissingRow / matchSongToMissingRow', () => {
         const preview = await previewSongToMissingRow('local_new', 'local_missing');
 
         expect(preview).toEqual({
-            playCount: 7,
+            playCount: 10,
             completedCount: 5,
             skipCount: 2,
             totalHeardMs: 1_600_000,
@@ -507,7 +508,7 @@ describe('previewSongToMissingRow / matchSongToMissingRow', () => {
             title: 'Song',
             filePath: 'Library/Album/Song.flac',
             fileSize: 41_102_271,
-            playCount: 7,
+            playCount: 10,
             addedAt: 1_700_000_000_000,
         });
         expect(merged?.availability).toBeUndefined();
@@ -530,5 +531,30 @@ describe('previewSongToMissingRow / matchSongToMissingRow', () => {
         await appDatabase.local_music.put(missing());
         expect(await matchSongToMissingRow('local_new', 'local_missing', NOW))
             .toEqual({ ok: false, reason: 'missing-song' });
+    });
+
+    it('deletes a hidden old row and clears its song-scoped caches', async () => {
+        // Node exposes navigator without StorageManager; the library delete path checks OPFS via it.
+        const originalNavigator = Object.getOwnPropertyDescriptor(globalThis, 'navigator');
+        Object.defineProperty(globalThis, 'navigator', { value: { storage: {} }, configurable: true });
+        try {
+            await appDatabase.local_music.put(missing({
+                id: 'local_hidden',
+                title: 'Hidden Song',
+                hiddenByUser: true,
+            }));
+            await appDatabase.api_cache.put({ key: 'api:local:local_hidden:bio', data: 'x', timestamp: 1 });
+            await appDatabase.user_cache.put({ key: 'user:lyrics_draft_v1_local_hidden', data: 'x', timestamp: 1 });
+            await appDatabase.api_cache.put({ key: 'api:local:other:bio', data: 'x', timestamp: 1 });
+
+            expect(await deleteOldEntry('hidden', 'local_hidden')).toBe(true);
+            expect(await appDatabase.local_music.get('local_hidden')).toBeUndefined();
+            expect(await appDatabase.api_cache.get('api:local:local_hidden:bio')).toBeUndefined();
+            expect(await appDatabase.user_cache.get('user:lyrics_draft_v1_local_hidden')).toBeUndefined();
+            expect(await appDatabase.api_cache.get('api:local:other:bio')).toBeTruthy();
+        } finally {
+            if (originalNavigator) Object.defineProperty(globalThis, 'navigator', originalNavigator);
+            else delete (globalThis as { navigator?: unknown }).navigator;
+        }
     });
 });

@@ -72,6 +72,7 @@ export const O = {
     rebuildMetadata: option(MAINTENANCE, 'rebuildMetadata', 'options.rebuildMetadata'),
     rebuildLyrics: option(MAINTENANCE, 'rebuildLyrics', 'options.rebuildLyrics'),
     matchOldSongs: option(MAINTENANCE, 'matchOldSongs', 'options.matchOldSongs'),
+    fileReconcile: option(MAINTENANCE, 'fileReconcile', 'options.fileReconcile'),
     restoreHiddenSongs: option(MAINTENANCE, 'restoreHiddenSongs', 'options.restoreHiddenSongs'),
     ignoreRules: option(IGNORE_RULES, 'ignoreRules', 'options.ignoreRules'),
     backupExport: option(BACKUP, 'backupExport', 'options.backupExport'),
