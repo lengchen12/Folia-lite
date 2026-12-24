@@ -20,7 +20,7 @@
 1. **跳转（seek）**：`this device cannot seek while holding it exclusively; switching this session to shared output`。
    这是 2026-11-19 之前就有的策略——早期实测「独占下 seek 会连续 under-run」，于是跳转先切共享。
 2. **under-run 风暴**：`the exclusive output keeps falling behind …; switching this session to shared output`。
-   1 秒内 4 行且持续 600 ms 才算风暴，第一次先 `ao-reload` 重建一次，第二次才真降级。
+   同一 episode 内（相邻间隔 ≤400 ms）首尾持续 ≥3 s 且最近 500 ms 内至少 4 条才算风暴，直接退共享并 `ao-reload`；任何阶段切换/停机都会结算或清空 episode（2026-12-24 起；此前为 1 s 间隔 + 4 条 + 3 s 跨度 / 更早 600 ms，曾把 ShareX 等系统提示音短板与链式短 burst 拼成风暴）。
 3. **端点建不出来**：`AUDCLNT_E_BUFFER_SIZE_NOT_ALIGNED` 是**无害的重试日志**（mpv 自己会重试成功），
    真正失败是 `There are no playback devices available` / `DEVICE_ENDPOINT_FAILED`，那时整会话落到 Web。
 
@@ -44,6 +44,7 @@
   撞上 mpv 正在收尾旧流；修法候选：等新流报出 `audio-out-params` 再 arm，或延迟 200–300 ms，或给 arm 套淡出淡入。
 - 主进程暂存常驻约 100 MB = 3 首 × 整首缓冲（`stagedSources.cjs` 的 `MAX_ENTRIES = 3` / 192 MB 上限），**不是泄漏**；
   早前涨到 271 MB 是淘汰逻辑被回滚掉了。
+- **2026-12-24 已知未修观察**：独占播放时自动整首暂存可能与渲染端 Range 读取竞争，造成持续 ≥3 s 的 under-run 风暴并掉共享（开发日志里有 3 次掉共享紧跟在 `staged whole file` 后 1.2–3.1 s）。单首 >96 MB 不参与暂存；该现象尚未做隔离实测，按用户要求**暂不修，等后续有用户反馈再处理**。记录与复现/验证方案见 [`hifi-output-regression.md`](hifi-output-regression.md) 第十节。
 
 ## 二、经验教训（按代价排序）
 

@@ -33,7 +33,7 @@
    没走这条的入口（点按式跳转、IPC 直调）由 `seekTo` 自己兜底：`switchOutputToShared()` 发 `set_property audio-exclusive false` + `ao-reload`，等 mpv 的 `audio-reconfig` 事件（最多 2 s 兜底）**之后**才发 `seek`。
 2. 同一会话只切一次：`exclusiveFallback` 记住状态，之后的 seek 直接走普通 shared seek（1 ms 级）。
 3. **拖动仍然合并**：`src/services/hifi/hifiTransport.ts` 里「正在飞的一次 + 最后一个目标」，一次拖动只发一次跳转。
-4. **兜底**：`noteUnderrun` 仍然保留——若切完共享还出现持续 under-run（600 ms 内至少 4 条），再退一次共享 / 提示；`seek` 之后 1.5 s 内的瞬时 warn 不计入判定。
+4. **兜底**：`noteUnderrun` 仍然保留——若切完共享还出现持续 under-run（600 ms 内至少 4 条），再退一次共享 / 提示；`seek` 之后 1.5 s 内的瞬时 warn 不计入判定。（600 ms 口径为 2026-11-19 历史；现行见 [hifi-baseline.md](hifi-baseline.md) 与 [hifi-output-regression.md](hifi-output-regression.md)）
 5. 徽标照实显示：切共享后输出是 48 kHz float，进度条上会写「已转换」；这是真实的，不要藏。
 6. **安静期自动回原生（A）**：切共享之后不再锁死整个会话。最后一次跳转安静 2.5 s 就发 `set_property audio-exclusive true`（**不需要 `ao-reload`**，mpv 自己重开输出，格式回到源的 44.1 kHz s32）；**暂停**时立刻回原生（恢复播放就是直连）；**换歌**时在 `loadfile` 之前回原生（新歌开输出本来就要重建）；`stop` 之后忘记 fallback，下次起播照配置来。`dispose` / `killSync` 会撤掉等着的定时器。
 7. **退避**：刚回过原生又立刻拖，这一次的安静期翻倍（2.5 s → 5 s → 10 s → 15 s，上限 15 s）；暂停、换歌、`stop` 把它重置回 2.5 s。这样「偶尔拖一下」很快就回到直连，「连续拖」不会每 2.5 s 抖一次。
@@ -140,7 +140,7 @@ v0.42.0-3-g902818753）+ 上游 BASE_ARGS 单独拉起来做对照（`D:\Code En
 
 落地之后再跑真机会话（`.runtime/hifi-probe/app-session.cjs`，直接驱动生产 `createMpvSession`）暴露出一个误判：
 
-- 换歌时旧流收尾会连着报几条 `Under-run: Device delay: -1.2e9 ns`，跨过 600 ms 就被判成风暴，于是那次会话被降级到共享（`48000 float`）——明明独占是好的。
+- 换歌时旧流收尾会连着报几条 `Under-run: Device delay: -1.2e9 ns`，跨过 600 ms 就被判成风暴，于是那次会话被降级到共享（`48000 float`）——明明独占是好的。（2026-11-19 历史记录；现行阈值见 [hifi-baseline.md](hifi-baseline.md) 与 [hifi-output-regression.md](hifi-output-regression.md)）
 - 三条修改：
   1. `rebuildExclusiveOutput` 与 `runLoad` 之后设 `underrunQuietUntil = now + 1500`（`UNDERRUN_QUIET_AFTER_RESTART_MS`），把「重开输出的代价」排出风暴判定；
   2. 风暴第一次命中只 `ao-reload` 重建一次（`stormRebuilds`），第二次才真降级；

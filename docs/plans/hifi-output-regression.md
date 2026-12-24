@@ -49,7 +49,7 @@
 
 | 阶段 | 输出 | 供给 | under-run 短瞬态 | 处置 |
 | --- | --- | --- | --- | --- |
-| `NORMAL_PLAYBACK` | 有效 | 正常 | 不预期 | 计数，达到风暴阈值 → 先重建一次、再降级（现状） |
+| `NORMAL_PLAYBACK` | 有效 | 正常 | 不预期 | 计数；同一 episode 内首尾跨度 ≥3 s 且最近 500 ms 内 ≥4 条 → 退共享 + `ao-reload`（2026-12-24 起；短于 3 s 或稀疏的提示音抢占不降级；被放弃的短 episode ≥4 行记日志/计数） |
 | `SEEK_SETTLING` | 有效 | 正在重排 | 预期 | 不计数；超过 settle 上限仍持续 → 记 `seek-stuck` 并进入 `OUTPUT_RECOVERY` |
 | `PAUSED` | 有效（独占仍占） | 用户静音，非故障 | 预期 | 不触发风暴降级；但出现 `outputParamsLost` / `exclusiveLost` 仍要记录并允许恢复 |
 | `TRACK_SWITCHING` | 可能变化 | 可能变化 | 预期 | 不计数；只在换歌后 `VERIFYING_NEW_OUTPUT` 超时仍无输出时降级 |
@@ -57,6 +57,12 @@
 | 真正供数失败 | 有效 | 持续不足 | 持续 | 该降级——这条是安全网存在的理由，不能被上面任何一条遮住 |
 
 **关键约束**：禁止用「暂停/换歌后 N 毫秒内不判」这种时间窗屏蔽替代阶段判断。时间窗只能作为阶段内的 settle 上限，不能作为「不报警」的理由。此规则与 `AGENTS.md` 音质冻结节一致。
+
+**2026-12-24 现行阈值（用户确认的小改）**：`NORMAL_PLAYBACK` 下的 `noteUnderrun` 按 episode 计数：相邻两条 `Under-run` 间隔超过 400 ms 就结算旧 episode、从下一条重新计时；同一 episode 内首尾跨度 ≥3 s **且**最近 500 ms 内至少 4 条（连续密集）才触发 `under-run-storm`（退共享 + `ao-reload` + 会话级降级）。不足 3 s 的短 burst，以及由 ≤400 ms 间隔切开的链式短 burst、或间隔够长但任意 500 ms 内 ≤3 条的稀疏序列（ShareX、微信等任意系统提示音抢占独占流）都保持独占、不重开输出。被放弃的短 episode（≥4 行）写一行 `[HiFi] ignored short under-run episode` 并计入状态快照的 `ignoredUnderrunBursts` / `longestIgnoredUnderrunMs`。任何阶段切换、错误停机、`stop`、重新绑定安静窗都会结算（NORMAL）或清空（非 NORMAL）当前 episode。`SEEK_SETTLING` / `PAUSED` 的 under-run 仍计数并按 1 s 滑窗 + 30 s 限流写日志，但不触发风暴。
+
+对应回归单测在 `test/unit/electron/hifiMpvSession.test.ts`（本机 127 passed / 14 skipped）：100 条×20 ms 的提示音 burst 不降级；间隔 600 ms 的两段各 1.98 s burst 不拼接；3 段 0.9 s、间隔 500 ms 的链式 burst 不拼接；30 条×200 ms 的稀疏长序列不降级；150+1 条×20 ms 跨 3 s 仍降级；短 episode 在阶段切换/stop 时结算而不带到下一阶段。
+
+本机探针对比（2026-12-24）：改前 `matrix-notify-before`（08:08）与改后 `matrix-notify-after`（08:13）均跑 `random-seek` 100 次 + `rapid-seek` 50 次，2/2 场景全绿，`exclusiveLost=0`、`aoRecreate=0`、`outputParamsLost=0`；修订阈值后的复核 `matrix-notify-review`（09:25–09:29，236.1 s）同样 2/2 场景全绿、150 次实拖 `exclusiveLost=0`、`aoRecreate=0`、`outputParamsLost=0`、`underruns=0`；产物见 `.runtime/hifi-probe/verify/matrix-notify-{before,after,review}-*.json`。
 
 ## 四、工作项与顺序
 
@@ -150,3 +156,49 @@ M3-16 / 17 / 19 / 20 / 21 的程序侧已全部完成，数据与结论见 [hifi
 回归覆盖：`test/unit/electron/hifiIpc.test.ts` 新增「accepts a local-path source so mpv can read the file itself」，直接调 `validateLoadRequest`；缺 require 的版本会在该用例抛 `ReferenceError`。
 
 为什么没重跑拖拽探针：三条改动都不落在 `ao-reload` / `audio-exclusive` / 音量域上，探针比的是「拖 50 次后设备是否重开」，对这三行没有观测力；重跑只会得到同样的全绿，反而把「探针覆盖了这次改动」说成假的。真要重验，等下一次碰到 arm/ao-reload 时按老规矩开 `feat/hifi-*` 分支跑。
+
+## 十、2026-12-24 观察：自动整首暂存可能引发 under-run 风暴（暂不修，待用户反馈）
+
+**状态：已记录，未修改代码。** 用户明确要求先不修（避免越修越坏），等后续有用户反馈再处理。
+
+### 症状
+
+独占播放时，用户没有操作播放器，先听到约 1–3 秒卡顿，然后徽标掉到共享输出。开发版 `data/logs/folia.log` 的 09:40:35–09:44:24 会话里，没有打开提示音时也出现了三次：
+
+| fallback 时间（日志行） | 之前最近一次 `staged whole file` 完成 | 间隔 |
+| --- | --- | --- |
+| 09:41:19.993（50783） | 09:41:17.472（93 MB 累计） | 2.5 s |
+| 09:41:53.150（50836） | 09:41:51.918（91 MB 累计） | 1.2 s |
+| 09:43:07.124（50909） | 09:43:04.055（92 MB 累计） | 3.1 s |
+
+同一会话里还有一次 09:41:15.492 的 `ignored short under-run episode`（156 行 / 1464 ms），在 09:41:15.068 暂存完成之后 0.42 s 结算。三次 fallback 都是在没有任何用户操作日志的时段内发生的，日志里能对上的唯一自动动作就是整首暂存。
+
+### 当前机制与证据
+
+- `src/services/hifi/hifiSourceResponder.ts:29-35`：`STAGE_DELAY_MS = 5000`、`STAGE_CHUNK_BYTES = 8 MB`。源登记后 5 秒启动 `stageWholeFile`；每块执行 `file.slice(...).arrayBuffer()`，再经 `hifi:stage-chunk` IPC 交给主进程。
+- 暂存未完成之前，mpv 的 Range 请求仍走主进程 → 渲染端 `requestRead` 往返（`electron/hifi/sourceBridge.cjs:234-242`）。8 MB 读取与 IPC 会占住渲染线程，使 mpv 取数变慢；在渲染端较忙或连续快速切歌时更容易断粮。
+- `NORMAL_PLAYBACK` 下的新安全网要求同一 episode（相邻间隔 ≤400 ms）首尾跨度 ≥3 s 且最近 500 ms 内 ≥4 条才退共享，因此短暂卡顿会被忽略，但持续 ≥3 s 的 starvation 仍会触发 `under-run-storm`。这解释了「先卡顿一下、约 3 秒后掉共享」。
+- 2026-12-24 的提示音容错改动只会让掉共享更难（600 ms → 3 s），不是这次现象的新增原因。整首暂存从 `e3e154cbc`（2026-11-14）就存在；`b7a1d2d4e`（2026-12-16）增加 5 秒延迟，使暂存更可能落在 `NORMAL_PLAYBACK` 期间，但此前日志已有同类 fallback。
+
+### 发生概率与文件大小的观察
+
+- 汇总 `data/logs` 可见区间：480 次会话启动、19 次 `output fallback: under-run-storm`；多数在 2026-12-01～04，12-23 有 3 次，12-24 本次会话有 3 次。**注意**：19 次中只有 5 次在最近一次暂存完成后 5 秒内（12-04 两次、12-24 三次），不能把所有历史 fallback 都归因于暂存；12-24 这次三次是强相关但尚未做隔离实测。
+- 快速连续切歌/连续 seek 时，多个源会各自在登记 5 秒后启动暂存，累计暂存量可在数秒内快速升高（本次 71 → 93 → 91 → 92 MB），风险明显高于安静地连续播放一首歌。150 次拖拽的矩阵探针未触发风暴（`exclusiveLost=0`）。
+- **不是 100 MB 以上文件才会出现**：`electron/hifi/stagedSources.cjs:7-10` 单首上限 96 MB，超过 96 MB 的源 `begin` 直接返回 null、根本不会被暂存；日志里的 MB 是主进程最多 3 首已暂存源的累计大小（`stagedBytes()`），不是正在播放那首的大小。本次第三次 fallback 时当前曲是 196.5 MB FLAC（自身未暂存），但 09:43:04 完成暂存的是 09:42:58 登记的 35.5 MB 预载下一首；前两次涉及的实际曲目/暂存源也都在 20–45 MB 量级。大文件仍可能因为持续 Range 读取而更容易被后台暂存拖累。
+
+### 日志边界
+
+- `staged whole file` 只有完成时间与累计 `stagedBytes()`，没有开始时间、sourceKey 对应的完成字节数或耗时。
+- `NORMAL_PLAYBACK` 下的单条 `Under-run` 不写日志，所以无法从现有日志确认风暴第一条 warning 的精确时间；也无法确认提示音测试期间是否出现过未结算的短 episode。
+- 目前尚无「暂存阻塞 Range 请求」的直接计时证据；上述是时间相关性 + 机制推断。
+
+### 暂不修的原因与重新评估条件
+
+1. 不改 `arm audio-exclusive` / `ao-reload` / under-run 判定阈值，不重开这套刚收紧的规则；用户担心越修越坏。
+2. 整首暂存本身用于降低正常 seek 时对渲染端的依赖，直接停用可能引入另一类 starvation。
+3. **后续有用户反馈「无操作时卡顿后掉共享」时再处理**。届时按 `feat/hifi-*` 分支流程：
+   - 先给 `stageWholeFile` 补 `started`/`done` 日志（sourceKey、字节数、耗时），复现同一快速切歌场景；
+   - 再评估独占 `NORMAL_PLAYBACK` 时暂存让路（或降到 512 KB～1 MB 分块并主动让出渲染线程）；
+   - 改动前后跑 `dev/perf/app/hifi-output-matrix.mjs` 探针并补充该场景，确认 `exclusiveLost` / `aoRecreate` / `outputParamsLost` 与听感都通过后再合入。
+
+相关现场原始日志：`folia-lite/data/logs/folia.log:50753-50912`（会话 2026-12-24 09:40:35–09:44:24，运行中的 app 日志路径，不入库）。

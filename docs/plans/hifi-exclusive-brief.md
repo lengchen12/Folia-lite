@@ -94,7 +94,7 @@
 ### 4.3 其他真实故障（都已修，但会干扰判断）
 
 1. **端点音量被折进 mpv**：曾是 `mpv volume = 应用音量 × ∛(端点/100)`，而端点音量在独占下**仍然生效**（`IAudioEndpointVolume::QueryHardwareSupport = 0x7`，volume/mute/meter 都是硬件）。端点 10% 时两层叠加 ≈ −40 dB，表现为「进度条在走、听不到声音」。已删，现在音量只有一条路。
-2. **under-run 风暴误判**：换歌时旧流收尾会连报几条 `Device delay: -1.2e9 ns`，跨过 600 ms 就被判成风暴、把好会话降级。现在重建/换歌后加 1.5 s 安静窗，且第一次风暴只重建一次、第二次才降级。
+2. **under-run 风暴误判**：换歌时旧流收尾会连报几条 `Device delay: -1.2e9 ns`，跨过 600 ms 就被判成风暴、把好会话降级。现在重建/换歌后加 1.5 s 安静窗，且第一次风暴只重建一次、第二次才降级。（该 600 ms / 先重建后降级为 2026-11-18 历史口径；此后阈值已调整，现行见 [hifi-baseline.md](hifi-baseline.md) 与 [hifi-output-regression.md](hifi-output-regression.md)）
 3. **起播要 8–10 秒**：不是读文件慢，是 mpv 打开独占输出；另一个原因是上一实例遗留的 mpv 会继续占着设备（`idleExitMs` 曾 300 s）。已改为启动时收孤儿进程（校验镜像名）+ idle 45 s 退出 + 第一次重试就提示「设备忙，正在重试」。
 4. **端点建不出来**：`AUDCLNT_E_ENDPOINT_CREATE_FAILED` / `SERVICE_NOT_RUNNING` 时整会话落到 Web；曾用提权重启 Audiosrv 修复，但会每首弹 UAC，已改成只标记端点坏、由用户点一次修复。
 5. **`AUDCLNT_E_BUFFER_SIZE_NOT_ALIGNED` 是无害日志**：每次重建输出会出现一次，mpv 自己换周期重试成功（8 ms 后就 `loaded`）。

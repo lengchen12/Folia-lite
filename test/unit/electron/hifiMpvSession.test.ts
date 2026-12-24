@@ -197,6 +197,7 @@ const createHarness = ({ onSpawn, ...overrides }: HarnessOptions = {}) => {
         onError: (event: HifiErrorEvent) => errors.push(event),
         logInfo: () => {},
         logWarn: () => {},
+        monotonicNow: () => Date.now(),
         // 不碰这台机器真的 /proc/asound：要 ALSA 设备的测试自己给。
         readFileFn: async (file: string) => {
             throw Object.assign(new Error(`ENOENT: ${file}`), { code: 'ENOENT' });
@@ -1115,10 +1116,11 @@ describe('mpv session: gapless', () => {
             prefix: 'ao/wasapi',
             text: 'Under-run: Device delay: -100000000 ns',
         });
-        for (let line = 0; line < 4; line += 1) underRun();
-        await vi.advanceTimersByTimeAsync(600);
-        underRun();
-        underRun();
+        // 连续超过 3 秒的 under-run 才会触发降级（短暂的提示音抢占不该退共享）。
+        for (let line = 0; line < 151; line += 1) {
+            underRun();
+            if (line < 150) await vi.advanceTimersByTimeAsync(20);
+        }
         await flush();
         // 安全网真的在跑：风暴触发一次受控重建（而不是被阶段门吞掉）。
         expect(mpv.commands('ao-reload').length).toBeGreaterThanOrEqual(1);
@@ -2493,9 +2495,9 @@ describe('mpv session: seeking keeps the exclusive output (experiment)', () => {
         await vi.advanceTimersByTimeAsync(3000);
         await flush();
         // 独占流雪崩 → 本会话退回共享：这就是「已经 fallback」。
-        for (let index = 0; index < 6; index += 1) {
+        for (let index = 0; index < 151; index += 1) {
             underRun(mpv);
-            await vi.advanceTimersByTimeAsync(200);
+            if (index < 150) await vi.advanceTimersByTimeAsync(20);
         }
         await flush();
         expect(harness.lastState()).toMatchObject({ outputMode: 'shared', exclusive: false, fallbackReason: 'under-run-storm' });
@@ -2561,9 +2563,9 @@ describe('mpv session: a new song gets a quiet window', () => {
 
         // 安静窗过去之后还在持续报，才算这台机器的独占撑不住。
         await vi.advanceTimersByTimeAsync(4000);
-        for (let index = 0; index < 5; index += 1) {
+        for (let index = 0; index < 151; index += 1) {
             underRun(mpv);
-            await vi.advanceTimersByTimeAsync(200);
+            if (index < 150) await vi.advanceTimersByTimeAsync(20);
         }
         await flush();
         expect(harness.lastState().exclusive).toBe(false);
@@ -2660,6 +2662,13 @@ describe('mpv session: output lifecycle phases', () => {
     const phaseLines = (logInfo: { mock: { calls: unknown[][] } }) => logInfo.mock.calls
         .map(args => String(args[0]))
         .filter(line => line.includes('output phase'));
+    const sustainedBurst = async (mpv: ReturnType<ReturnType<typeof createHarness>['mpv']>) => {
+        for (let index = 0; index < 151; index += 1) {
+            underRun(mpv);
+            if (index < 150) await vi.advanceTimersByTimeAsync(20);
+        }
+        await flush();
+    };
 
     it('walks TRACK_SWITCHING -> VERIFYING_NEW_OUTPUT -> NORMAL_PLAYBACK and reports generation and phase', async () => {
         const logInfo = vi.fn();
@@ -2699,10 +2708,7 @@ describe('mpv session: output lifecycle phases', () => {
         // 安静窗早已过期，但阶段仍是换歌窗口：旧流收尾的 under-run 一条都不算雪崩。
         await vi.advanceTimersByTimeAsync(4000);
         const mpv = harness.mpv();
-        for (let index = 0; index < 6; index += 1) {
-            underRun(mpv);
-            await vi.advanceTimersByTimeAsync(200);
-        }
+        await sustainedBurst(mpv);
         await flush();
         expect(harness.lastState()).toMatchObject({ exclusive: true, phase: 'TRACK_SWITCHING' });
 
@@ -2712,10 +2718,7 @@ describe('mpv session: output lifecycle phases', () => {
         await vi.advanceTimersByTimeAsync(3000);
         await flush();
         expect(harness.lastState()).toMatchObject({ phase: 'NORMAL_PLAYBACK', exclusive: true });
-        for (let index = 0; index < 6; index += 1) {
-            underRun(mpv);
-            await vi.advanceTimersByTimeAsync(200);
-        }
+        await sustainedBurst(mpv);
         await flush();
         expect(harness.lastState()).toMatchObject({ exclusive: false, phase: 'SHARED_FALLBACK' });
         void second;
@@ -2731,10 +2734,7 @@ describe('mpv session: output lifecycle phases', () => {
         await flush();
 
         const mpv = harness.mpv();
-        for (let index = 0; index < 6; index += 1) {
-            underRun(mpv);
-            await vi.advanceTimersByTimeAsync(200);
-        }
+        await sustainedBurst(mpv);
         await flush();
         expect(harness.lastState()).toMatchObject({ exclusive: false, phase: 'SHARED_FALLBACK' });
 
@@ -2754,6 +2754,220 @@ describe('mpv session: output lifecycle phases', () => {
         await flush();
         expect(harness.lastState()).toMatchObject({ phase: 'NORMAL_PLAYBACK' });
         expect(await nextSong).toMatchObject({ ok: true });
+    });
+});
+
+describe('mpv session: short under-run interruptions (system notification sounds)', () => {
+    const exclusiveConfig = {
+        mpvPath: null,
+        audioDevice: 'auto',
+        exclusive: true,
+        dsdMode: 'pcm' as const,
+        softwareVolume: false,
+        volume: 100,
+    };
+    const underRun = (mpv: ReturnType<ReturnType<typeof createHarness>['mpv']>) =>
+        mpv.event('log-message', {
+            level: 'warn',
+            prefix: 'ao/wasapi',
+            text: 'Under-run: Device delay: -100000000 ns',
+        });
+    const startSettledExclusive = async (overrides: HarnessOptions = {}) => {
+        const harness = createHarness({ platform: 'darwin', ...overrides });
+        await harness.session.configure(exclusiveConfig);
+        await loadAndStart(harness, localRequest('local:a#1'), 1);
+        harness.mpv().prop('audio-exclusive', true);
+        await flush();
+        await vi.advanceTimersByTimeAsync(3200);
+        await flush();
+        return harness;
+    };
+    const burst = async (
+        mpv: ReturnType<ReturnType<typeof createHarness>['mpv']>,
+        lines: number,
+        intervalMs = 20,
+    ) => {
+        for (let index = 0; index < lines; index += 1) {
+            underRun(mpv);
+            if (index < lines - 1) await vi.advanceTimersByTimeAsync(intervalMs);
+        }
+        await flush();
+    };
+    const warnLines = (logWarn: { mock: { calls: unknown[][] } }) => logWarn.mock.calls
+        .map(args => String(args[0]));
+
+    it('rides out a notification-length under-run burst without reloading or falling back', async () => {
+        const logInfo = vi.fn();
+        const logWarn = vi.fn();
+        const harness = await startSettledExclusive({ logInfo, logWarn });
+        const mpv = harness.mpv();
+        expect(harness.lastState()).toMatchObject({
+            phase: 'NORMAL_PLAYBACK',
+            outputMode: 'exclusive',
+            exclusive: true,
+            fallbackReason: 'none',
+        });
+        const reloadsBefore = mpv.commands('ao-reload').length;
+        const sharedBefore = mpv.commands('set_property')
+            .filter(command => command[1] === 'audio-exclusive' && command[2] === false).length;
+
+        // 100 条、间隔 20 ms：跨度 1.98 s，覆盖一次较长的系统提示音，但没到 3 s 的持续阈值。
+        await burst(mpv, 100);
+        expect(harness.lastState()).toMatchObject({
+            phase: 'NORMAL_PLAYBACK',
+            outputMode: 'exclusive',
+            exclusive: true,
+            fallbackReason: 'none',
+        });
+        expect(mpv.commands('ao-reload').length).toBe(reloadsBefore);
+        expect(mpv.commands('set_property')
+            .filter(command => command[1] === 'audio-exclusive' && command[2] === false).length).toBe(sharedBefore);
+        expect(warnLines(logWarn).some(line => line.includes('keeps falling behind'))).toBe(false);
+
+        // 500 ms 没再报：这一波短提示音按 episode 结算为「已忽略」，并出现在诊断与日志里。
+        await vi.advanceTimersByTimeAsync(500);
+        underRun(mpv);
+        await flush();
+        expect(harness.lastState()).toMatchObject({
+            exclusive: true,
+            ignoredUnderrunBursts: 1,
+            longestIgnoredUnderrunMs: 1980,
+        });
+        expect(logInfo.mock.calls.map(args => String(args[0])).some(line =>
+            line.includes('ignored short under-run episode') && line.includes('100 lines over 1980 ms'))).toBe(true);
+    });
+
+    it('does not add two short bursts across a recovery gap into one storm', async () => {
+        const harness = await startSettledExclusive();
+        const mpv = harness.mpv();
+        await burst(mpv, 100);
+        // 提示音结束、输出接回来 600 ms 后，另一声提示音又带来一段短 under-run：
+        // 每段只有 1.98 s，旧版 1 s 间隔会把两段拼成超过 3 s 的假风暴。
+        await vi.advanceTimersByTimeAsync(600);
+        await burst(mpv, 100);
+
+        expect(harness.lastState()).toMatchObject({
+            phase: 'NORMAL_PLAYBACK',
+            outputMode: 'exclusive',
+            exclusive: true,
+            fallbackReason: 'none',
+        });
+        expect(mpv.commands('ao-reload').length).toBe(0);
+    });
+
+    it('does not chain successive gentle prompt bursts into a storm', async () => {
+        const harness = await startSettledExclusive();
+        const mpv = harness.mpv();
+        for (let index = 0; index < 3; index += 1) {
+            // 每段 46 条×20 ms = 0.9 s，段间隔 500 ms；旧版 1 s 间隔会拼成 3.7 s 的风暴。
+            await burst(mpv, 46);
+            await vi.advanceTimersByTimeAsync(500);
+        }
+        underRun(mpv);
+        await flush();
+        expect(harness.lastState()).toMatchObject({
+            phase: 'NORMAL_PLAYBACK',
+            outputMode: 'exclusive',
+            exclusive: true,
+            fallbackReason: 'none',
+            ignoredUnderrunBursts: 3,
+            longestIgnoredUnderrunMs: 900,
+        });
+        expect(mpv.commands('ao-reload').length).toBe(0);
+    });
+
+    it('does not count isolated lines after a burst as a storm', async () => {
+        const harness = await startSettledExclusive();
+        const mpv = harness.mpv();
+        await burst(mpv, 46);
+        // 提示音之后再隔 900 ms 零星冒一条：旧版 1 s 间隔会把它们并入 3.6 s 的 episode。
+        for (let index = 0; index < 3; index += 1) {
+            await vi.advanceTimersByTimeAsync(900);
+            underRun(mpv);
+        }
+        await flush();
+        expect(harness.lastState()).toMatchObject({
+            phase: 'NORMAL_PLAYBACK',
+            outputMode: 'exclusive',
+            exclusive: true,
+            fallbackReason: 'none',
+            ignoredUnderrunBursts: 1,
+            longestIgnoredUnderrunMs: 900,
+        });
+        expect(mpv.commands('ao-reload').length).toBe(0);
+    });
+
+    it('does not treat slow sparse under-run lines over several seconds as a storm', async () => {
+        const harness = await startSettledExclusive();
+        const mpv = harness.mpv();
+        // 30 条、间隔 200 ms：跨度 5.8 s，但任意 500 ms 内最多 3 条，不够持续风暴的密度。
+        await burst(mpv, 30, 200);
+        await vi.advanceTimersByTimeAsync(500);
+        underRun(mpv);
+        await flush();
+        expect(harness.lastState()).toMatchObject({
+            phase: 'NORMAL_PLAYBACK',
+            outputMode: 'exclusive',
+            exclusive: true,
+            fallbackReason: 'none',
+            ignoredUnderrunBursts: 1,
+            longestIgnoredUnderrunMs: 5800,
+        });
+        expect(mpv.commands('ao-reload').length).toBe(0);
+    });
+
+    it('settles a pending short episode on a phase change instead of carrying it over', async () => {
+        const harness = await startSettledExclusive();
+        const mpv = harness.mpv();
+        // 20 条×20 ms：跨度只有 380 ms，还没结算。
+        await burst(mpv, 20);
+        await harness.session.pause();
+        await flush();
+        expect(harness.lastState()).toMatchObject({
+            phase: 'PAUSED',
+            exclusive: true,
+            ignoredUnderrunBursts: 1,
+            longestIgnoredUnderrunMs: 380,
+        });
+        expect(mpv.commands('ao-reload').length).toBe(0);
+        expect(harness.lastState().fallbackReason).toBe('none');
+    });
+
+    it('settles a pending short episode when playback stops before any fallback', async () => {
+        const harness = await startSettledExclusive();
+        const mpv = harness.mpv();
+        await burst(mpv, 20);
+        await harness.session.stop();
+        await flush();
+        expect(harness.lastState()).toMatchObject({
+            exclusive: true,
+            ignoredUnderrunBursts: 1,
+            longestIgnoredUnderrunMs: 380,
+        });
+        expect(mpv.commands('ao-reload').length).toBe(0);
+    });
+
+    it('still falls back once the same dense episode passes the sustained threshold', async () => {
+        const harness = await startSettledExclusive();
+        const mpv = harness.mpv();
+        const reloadsBefore = mpv.commands('ao-reload').length;
+
+        // 150 条、间隔 20 ms：首尾 2.98 s，还差 20 ms；此时不应降级。
+        await burst(mpv, 150);
+        expect(harness.lastState()).toMatchObject({ phase: 'NORMAL_PLAYBACK', exclusive: true, outputMode: 'exclusive' });
+
+        // 20 ms 后这一条连续到来：起止跨度达到 3 s 且最近 500 ms 内仍密集（26 条），退共享。
+        await vi.advanceTimersByTimeAsync(20);
+        underRun(mpv);
+        await flush();
+        expect(harness.lastState()).toMatchObject({
+            phase: 'SHARED_FALLBACK',
+            outputMode: 'shared',
+            fallbackReason: 'under-run-storm',
+            fallbackScope: 'session',
+            exclusive: false,
+        });
+        expect(mpv.commands('ao-reload').length).toBe(reloadsBefore + 1);
     });
 });
 
@@ -2869,9 +3083,9 @@ describe('mpv session: output state model', () => {
         await flush();
         expect(harness.lastState()).toMatchObject({ outputMode: 'exclusive', phase: 'NORMAL_PLAYBACK' });
 
-        for (let index = 0; index < 6; index += 1) {
+        for (let index = 0; index < 151; index += 1) {
             underRun(mpv);
-            await vi.advanceTimersByTimeAsync(200);
+            if (index < 150) await vi.advanceTimersByTimeAsync(20);
         }
         await flush();
         expect(harness.lastState()).toMatchObject({
@@ -2915,11 +3129,19 @@ describe('mpv session: seek settling and paused phases (M3-21)', () => {
         await flush();
         return harness;
     };
-    // 4+2 条 under-run，间隔 200 ms：第 4 条时窗口跨过 600 ms，正常阶段下这就是雪崩证据。
+    // 6 条 under-run，间隔 200 ms（跨度约 1 s）：暂停/落定期的短 burst，不应触发雪崩。
     const burst = async (mpv: ReturnType<ReturnType<typeof createHarness>['mpv']>) => {
         for (let index = 0; index < 6; index += 1) {
             underRun(mpv);
             if (index < 5) await vi.advanceTimersByTimeAsync(200);
+        }
+        await flush();
+    };
+    // 连续 151 条、间隔 20 ms（最近 500 ms 内 26 条、首尾跨度 3 s）：正常阶段的持续密集 under-run，必须触发降级。
+    const sustainedBurst = async (mpv: ReturnType<ReturnType<typeof createHarness>['mpv']>) => {
+        for (let index = 0; index < 151; index += 1) {
+            underRun(mpv);
+            if (index < 150) await vi.advanceTimersByTimeAsync(20);
         }
         await flush();
     };
@@ -2944,11 +3166,11 @@ describe('mpv session: seek settling and paused phases (M3-21)', () => {
         expect(mpv.commands('set_property').filter(command => command[1] === 'audio-exclusive').length).toBe(exclusiveBefore);
         expect(warnLines(logWarn).some(line => line.includes('under-run while PAUSED'))).toBe(true);
 
-        // 恢复播放：安全网交还给 NORMAL_PLAYBACK，同样的 under-run 立刻按原语义重建一次再降级。
+        // 恢复播放：安全网交还给 NORMAL_PLAYBACK，持续 under-run 才按原语义重建一次再降级。
         await harness.session.play();
         await flush();
         expect(harness.lastState()).toMatchObject({ phase: 'NORMAL_PLAYBACK', exclusive: true });
-        await burst(mpv);
+        await sustainedBurst(mpv);
         expect(harness.lastState()).toMatchObject({
             phase: 'SHARED_FALLBACK',
             outputMode: 'shared',
@@ -2970,7 +3192,7 @@ describe('mpv session: seek settling and paused phases (M3-21)', () => {
         expect(harness.lastState()).toMatchObject({ phase: 'SEEK_SETTLING', exclusive: true, outputMode: 'exclusive' });
         expect(phaseLines(logInfo)).toContain('[HiFi] output phase NORMAL_PLAYBACK -> SEEK_SETTLING (seeking to 42.5s)');
 
-        // settle 窗内：落地前的瞬态不归因给设备，4+2 条也不降级。
+        // settle 窗内：落地前的瞬态不归因给设备，1 s 的 burst 也不降级。
         await burst(mpv);
         expect(harness.lastState()).toMatchObject({ phase: 'SEEK_SETTLING', exclusive: true, outputMode: 'exclusive' });
         expect(mpv.commands('ao-reload').length).toBe(reloadBefore);
@@ -2983,7 +3205,7 @@ describe('mpv session: seek settling and paused phases (M3-21)', () => {
 
         // 越过 seek 的旧安静窗之后仍持续 under-run：按原语义重建一次、退共享降级。
         await vi.advanceTimersByTimeAsync(400);
-        await burst(mpv);
+        await sustainedBurst(mpv);
         expect(harness.lastState()).toMatchObject({
             phase: 'SHARED_FALLBACK',
             outputMode: 'shared',

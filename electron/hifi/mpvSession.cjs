@@ -51,15 +51,23 @@ const OUTPUT_PHASE = Object.freeze({
 // 独占 WASAPI 在部分声卡（实测 Realtek）上 seek 之后会一直报 Under-run（设备延迟变成很大的负值），
 // 此后每个 20 ms 缓冲都落空，听感是持续的呲呲声，mpv 自己不会恢复。跳转本身已经改成不让 mpv 走
 // seek（见 seekTo）；万一换了别的路径还是出现，就把这次会话退到共享输出，别再让用户听雪崩。
-const UNDERRUN_STORM_WINDOW_MS = 1000;
+// 2026-12-24：ShareX 等程序的系统提示音会让独占流短暂被抢占并连报 Under-run，提示音放完 mpv 自己能
+// 接回来。因此只对「连续、密集、持续」的 under-run 认雪崩：
+// 相邻行间隔超过 400ms 就重新计 episode（真实提示音/风暴都约 20ms 一条，500ms 足以切开不同提示音）；
+// 最近 500ms 内至少 4 条（稀疏的孤立行不堆成风暴）；同一 episode 内首尾跨度至少 3s。
+const UNDERRUN_EPISODE_GAP_MS = 400;
+const UNDERRUN_RECENT_WINDOW_MS = 500;
 /** 暂停/落定窗里 under-run 日志的时间限流：窗口内第一条 + 之后每 30 秒一条。 */
 const HELD_DOWN_LOG_INTERVAL_MS = 30_000;
-const UNDERRUN_SUSTAINED_MS = 600;
+const HELD_DOWN_WINDOW_MS = 1000;
+// 短提示音（实测 Windows 系统提示音约 1 s）不应把会话打退共享；持续到 3 s 仍不恢复才认设备撑不住。
+const UNDERRUN_SUSTAINED_MS = 3000;
 const UNDERRUN_QUIET_AFTER_SEEK_MS = 1500;
 // 换歌/重新拿回独占之后，旧流收尾会连着报几条 Under-run；那段时间不算雪崩（2026-11-25 实测 12 轮换歌 6 轮被误判退共享）。
 const UNDERRUN_QUIET_AFTER_LOAD_MS = 3000;
 // 退共享时 mpv 往往晚一点才推新的 audio-out-params：等它一会儿再判失败，别把正常重建报成错误。
 const SHARED_FORMAT_SETTLE_MS = 1200;
+/** 风暴候选的近期密度门槛；被放弃的短 episode 也以这个行数为落盘/记数门槛。 */
 const UNDERRUN_STORM_LINES = 4;
 // 拔掉设备时 WASAPI 会把端点判为失效，mpv 可能连着报好几行；这段时间只重连一次。
 const DEVICE_LOST_RECONNECT_COOLDOWN_MS = 2000;
@@ -287,6 +295,7 @@ const createMpvSession = ({
     connectPipe = connectNamedPipe,
     randomBytes = cryptoRandomBytes,
     now = () => Date.now(),
+    monotonicNow = () => performance.now(),
     setTimeoutFn = (callback, ms) => setTimeout(callback, ms),
     clearTimeoutFn = timer => clearTimeout(timer),
     onState = () => {},
@@ -509,6 +518,10 @@ let endpointVolumePercent = null;
             phase: outputPhase,
             // M3-21：output 参数曾经从有到无的次数（受控拆流不算）。这是「输出确实断过」的直接证据，不随阶段隐藏。
             ...(outputParamsLost > 0 ? { outputParamsLost } : {}),
+            // 2026-12-24：被 gap / 阶段切换放弃的短 under-run episode（≥4 行才计）；只读诊断，用来确认系统提示音没被当成风暴。
+            ...(ignoredUnderrunBursts > 0
+                ? { ignoredUnderrunBursts, longestIgnoredUnderrunMs }
+                : {}),
             // 兼容一版：老调用方读 exclusiveEstablished，语义收窄成「实际输出模式已确认为独占」。
             exclusiveEstablished: outputMode === 'exclusive',
             spdif: applied.spdif || null,
@@ -860,11 +873,39 @@ let endpointVolumePercent = null;
     };
 
     const underrunTimes = [];
+    /** 被 gap / 阶段切换放弃的短 episode（≥4 行才记）诊断计数，只读，用于确认系统提示音没被误判成风暴。 */
+    let ignoredUnderrunBursts = 0;
+    let longestIgnoredUnderrunMs = 0;
+    /** 当前未结算 episode 的真实起点/终点/行数（滑窗会裁掉老事件，诊断不能拿滑窗首尾算跨度）。 */
+    let episodeStartAt = 0;
+    let episodeLastAt = 0;
+    let episodeLines = 0;
+    const clearUnderrunEpisode = () => {
+        underrunTimes.length = 0;
+        episodeStartAt = 0;
+        episodeLastAt = 0;
+        episodeLines = 0;
+    };
+    const finishUnderrunEpisode = reason => {
+        if (episodeLines === 0) {
+            underrunTimes.length = 0;
+            return;
+        }
+        const lines = episodeLines;
+        const spanMs = Math.max(0, Math.round(episodeLastAt - episodeStartAt));
+        clearUnderrunEpisode();
+        if (lines < UNDERRUN_STORM_LINES) return;
+        ignoredUnderrunBursts += 1;
+        if (spanMs > longestIgnoredUnderrunMs) longestIgnoredUnderrunMs = spanMs;
+        logInfo(`[HiFi] ignored short under-run episode (${reason}): ${lines} lines over ${spanMs} ms`);
+        scheduleState();
+    };
     // 跳进新位置要把输出重开一次，头几条 Under-run 是重开的代价，过一会儿自己就好。
     let underrunQuietUntil = 0;
     const armUnderrunQuiet = ms => {
-        underrunQuietUntil = Date.now() + ms;
-        underrunTimes.length = 0;
+        if (outputPhase === OUTPUT_PHASE.NORMAL_PLAYBACK) finishUnderrunEpisode('a quiet window was re-armed');
+        else clearUnderrunEpisode();
+        underrunQuietUntil = monotonicNow() + ms;
     };
     // 每首歌一个代次：显式换歌与 gapless 切换都会 +1，并顺带开一次安静窗——
     // 上一首收尾时冒出来的 Under-run 不是「这台机器撑不住独占」的证据。
@@ -908,9 +949,10 @@ let endpointVolumePercent = null;
         }
     };
 
-    /** 离开 SEEK_SETTLING / PAUSED 时清空 under-run 计数窗：旧计数不能一出来就触发降级。 */
-    const resetUnderrunWindow = () => {
-        underrunTimes.length = 0;
+    /** 阶段切换/停机时清空 under-run 计数窗：旧计数不能带到下一个阶段或下一次播放。 */
+    const resetUnderrunWindow = reason => {
+        if (outputPhase === OUTPUT_PHASE.NORMAL_PLAYBACK) finishUnderrunEpisode(reason);
+        else clearUnderrunEpisode();
         heldDownUnderruns = 0;
         lastHeldDownLogAt = 0;
     };
@@ -924,9 +966,9 @@ let endpointVolumePercent = null;
     const setOutputPhase = (next, reason) => {
         if (outputPhase === next) return;
         const from = outputPhase;
-        // 离开「安全网挂起」的阶段：settle 定时器作废、计数窗清空，别把旧计数带到下一个阶段。
+        // 离开「安全网挂起」的阶段：settle 定时器作废；任何阶段切换都清掉计数窗，别把旧计数带到下一个阶段。
         if (from === OUTPUT_PHASE.SEEK_SETTLING) clearSettleTimer();
-        if (from === OUTPUT_PHASE.SEEK_SETTLING || from === OUTPUT_PHASE.PAUSED) resetUnderrunWindow();
+        resetUnderrunWindow(`phase change ${from} -> ${next}`);
         outputPhase = next;
         phaseGeneration = trackGeneration;
         logInfo(`[HiFi] output phase ${from} -> ${next} (${reason})`);
@@ -937,7 +979,7 @@ let endpointVolumePercent = null;
     const maybeAdvanceVerification = () => {
         if (outputPhase !== OUTPUT_PHASE.VERIFYING_NEW_OUTPUT) return;
         if (phaseGeneration !== trackGeneration) return;
-        if (Date.now() < underrunQuietUntil) return;
+        if (monotonicNow() < underrunQuietUntil) return;
         if (restartGeneration !== trackGeneration) return;
         setOutputPhase(
             exclusiveFallback ? OUTPUT_PHASE.SHARED_FALLBACK : OUTPUT_PHASE.NORMAL_PLAYBACK,
@@ -980,7 +1022,7 @@ let endpointVolumePercent = null;
         if (outputPhase !== OUTPUT_PHASE.VERIFYING_NEW_OUTPUT) return;
         maybeAdvanceVerification();
         if (outputPhase !== OUTPUT_PHASE.VERIFYING_NEW_OUTPUT) return;
-        schedulePhaseAdvance(Math.max(0, underrunQuietUntil - Date.now()));
+        schedulePhaseAdvance(Math.max(0, underrunQuietUntil - monotonicNow()));
     };
 
     /** 离开 settle 窗：回到进入前的阶段（失效则回正常播放），计数窗由 setOutputPhase 负责清空。 */
@@ -1112,13 +1154,13 @@ let endpointVolumePercent = null;
         if (!applied.exclusive || !line.text.includes('Under-run')) return;
         // 代次得对上，避免上一代留下来的一条事件被算到新曲头上。
         if (phaseGeneration !== trackGeneration) return;
-        const now = Date.now();
+        const now = monotonicNow();
         // M3-21：跳转 settle 窗与暂停期的 under-run 是预期瞬态（供给在重排 / 用户静音），
-        // 仍然计数、写限流日志（这证明输出确实在掉帧，只是不归因给设备），但不触发「先重建再降级」的风暴判定。
+        // 仍然计数、写限流日志（这证明输出确实在掉帧，只是不归因给设备），但不触发降级风暴判定。
         // 离开这两个阶段时 setOutputPhase 会清空计数窗。
         if (outputPhase === OUTPUT_PHASE.SEEK_SETTLING || outputPhase === OUTPUT_PHASE.PAUSED) {
             underrunTimes.push(now);
-            while (underrunTimes.length > 0 && now - underrunTimes[0] > UNDERRUN_STORM_WINDOW_MS) underrunTimes.shift();
+            while (underrunTimes.length > 0 && now - underrunTimes[0] > HELD_DOWN_WINDOW_MS) underrunTimes.shift();
             heldDownUnderruns += 1;
             // 暂停/落定期的 under-run 按毫秒级持续到来，「每 5 条记一次」实测一天写 4.3 万行，
             // 把 folia.log 冲到 8 MB 一轮。改成时间限流：窗口内第一条 + 之后每 30 秒一条。
@@ -1131,12 +1173,23 @@ let endpointVolumePercent = null;
         // 雪崩判定只认「正常播放」：换歌、换输出、受控重建、退共享这些过渡阶段的 under-run 一律不计入。
         if (outputPhase !== OUTPUT_PHASE.NORMAL_PLAYBACK) return;
         if (now < underrunQuietUntil) return;
+        // 中间断开超过 episode 间隔（例如系统提示音放完、mpv 接回来一段时间后又出现另一波）
+        // 就结束旧 episode（足够长时记一行诊断），从这一条重新计时，不把两段短暂抢占拼成一次雪崩。
+        if (underrunTimes.length > 0 && now - underrunTimes[underrunTimes.length - 1] > UNDERRUN_EPISODE_GAP_MS) {
+            finishUnderrunEpisode('a gap in the under-run events');
+        }
+        if (episodeLines === 0) episodeStartAt = now;
+        episodeLines += 1;
+        episodeLastAt = now;
         underrunTimes.push(now);
-        while (underrunTimes.length > 0 && now - underrunTimes[0] > UNDERRUN_STORM_WINDOW_MS) underrunTimes.shift();
-        if (underrunTimes.length < UNDERRUN_STORM_LINES) return;
-        // 重开输出时会连着报几条然后自己好；只有一直报、跨过一段时间，才说明这台机器的独占撑不住。
-        if (now - underrunTimes[0] < UNDERRUN_SUSTAINED_MS) return;
-        underrunTimes.length = 0;
+        while (underrunTimes.length > 0 && now - underrunTimes[0] > UNDERRUN_SUSTAINED_MS) underrunTimes.shift();
+        // 重开输出或短暂被系统提示音抢占时会连着报几条然后自己好；只有（连续报满 3 秒 + 最近 500ms
+        // 内仍保持至少 4 条的密度），才说明这台机器的独占撑不住、不会自己恢复。
+        if (now - episodeStartAt < UNDERRUN_SUSTAINED_MS) return;
+        let recentLines = 0;
+        for (const at of underrunTimes) if (now - at <= UNDERRUN_RECENT_WINDOW_MS) recentLines += 1;
+        if (recentLines < UNDERRUN_STORM_LINES) return;
+        clearUnderrunEpisode();
         exclusiveFallback = true;
         applied = { ...applied, exclusive: false };
         logWarn(`[HiFi] the exclusive output keeps falling behind (${line.prefix}: ${sanitizeDetail(line.text)}); switching this session to shared output`);
@@ -1311,7 +1364,8 @@ let endpointVolumePercent = null;
         }
         if (proc) void runCommand(proc, ['stop']);
         logWarn(`[HiFi] ${entry.trackKey} stopped with an error (${code}): ${sanitizeDetail(detail)}`);
-        // 这一首已经停了：阶段回到可判定状态（设备恢复走自己的恢复阶段），不再用「换歌窗口」挡故障。
+        // 这一首已经停了：先收掉尚未结算的 under-run episode，阶段回到可判定状态（设备恢复走自己的恢复阶段），不再用「换歌窗口」挡故障。
+        resetUnderrunWindow('playback stopped with an error');
         setOutputPhase(OUTPUT_PHASE.NORMAL_PLAYBACK, 'playback stopped with an error');
         if (effectiveExclusive(platform, config.exclusive)) {
             noteOutputFallback(fallbackReasonForCode(code), fallbackScopeForCode(code));
@@ -2063,7 +2117,7 @@ let endpointVolumePercent = null;
     // 先按目标位置推一次停着的时钟（mpv 还在找位置、没出声），跳完的 playback-restart 时再推一次让它接着走。
     // seek 命令失败就等不到 playback-restart：当场放开时钟。
     const seekTo = async (record, target) => {
-        underrunQuietUntil = Date.now() + UNDERRUN_QUIET_AFTER_SEEK_MS;
+        underrunQuietUntil = monotonicNow() + UNDERRUN_QUIET_AFTER_SEEK_MS;
         // 2026-11-19：跳转后不再自动回独占（回独占要重开 WASAPI，会有 ~0.5 s 的暂停感最佳听感反而更差）；
         // 只在暂停、换歌、或重启会话时回到独占。
         seekRequests += 1;
@@ -2332,7 +2386,8 @@ let endpointVolumePercent = null;
         const wantsExclusive = effectiveExclusive(platform, config.exclusive);
         if (wantsExclusive && record) void armExclusiveOutput(record);
         applied = { ...applied, exclusive: wantsExclusive };
-        // 停了：没有在放的曲目可判定，阶段回正常；重新要回独占时的收尾 under-run 由安静窗挡着。
+        // 停了：没有在放的曲目可判定，先收掉尚未结算的 under-run episode，阶段回正常；重新要回独占时的收尾 under-run 由安静窗挡着。
+        resetUnderrunWindow('the output was stopped');
         setOutputPhase(OUTPUT_PHASE.NORMAL_PLAYBACK, 'the output was stopped');
         revokeAllEntries();
         current = null;

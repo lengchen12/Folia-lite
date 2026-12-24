@@ -67,8 +67,9 @@
 - **验收三条**：①独占下连切十首、连拖十次进度条，无刺啦/顿挫/从头放；②每次切歌后徽标回到金标（真直连）；③软件音量关时，改系统音量声音跟着变、信号链仍「已绕过」。
 
 - **2026-11-25 深夜音质基线（当前，可回退）**：tag `hifi-ao-baseline-2026-11-25-night` → `bee56b853`。曲内拖动**不再拆建 WASAPI 独占设备**：mpv 默认带 `--audio-stream-silence=yes`，seek 落地后若那条输出仍有效就跳过 `ao-reload`。实验报告 [docs/plans/hifi-stream-silence-report.md](docs/plans/hifi-stream-silence-report.md)：C 臂（重建开关开 + stream silence）10/10 拖动 0 设备重开 / 0 掉共享 / 0 under-run、全程 `exclusive 44100/s16`；20 分钟纯连播与「边播边拖」soak 同样全绿。旧基线 tag `hifi-ao-baseline-2026-11-25`（`47dc27753`，每次拖动拆建设备、250–430 ms 刺啦）保留作回退。
-- **仍被接受的残余（不是 bug，当前不修）**：①「刚拖完立刻暂停」偶发掉到共享（C 臂 5 次里 1 次，原因是 under-run 安全网把正常瞬态判成风暴，不刺啦、下一首回独占）；②暂停期间独占设备仍被我们占着（silence 不新增占用，这是独占模式的固有属性）。**禁止**为了消这些去放宽 under-run 风暴窗口、改 arm/`ao-reload` 时机、或调 `--wasapi-exclusive-buffer`；要修必须先立项（见 `docs/plans/hifi-output-regression.md`）。
+- **仍被接受的残余（不是 bug，当前不修）**：暂停期间独占设备仍被我们占着（silence 不新增占用，这是独占模式的固有属性）。**禁止**未经人类确认改 under-run 风暴判定、改 arm/`ao-reload` 时机、或调 `--wasapi-exclusive-buffer`；要修必须先立项并给出探针对比（见 `docs/plans/hifi-output-regression.md`）。2026-12-24 已按用户确认修正短暂提示音被误判成风暴，见下条。
 - **动音质必须先开分支**：任何碰 `electron/hifi/**`、`ao-reload` 时机、`audio-exclusive` 时机、`streamSilence` 默认值、音量域的改动，一律在 `feat/hifi-*` 分支上做，主分支保留上述基线；合并前必须跑 `dev/perf/app/` 的探针（≥50 次真实拖动）并给出前后对比，不接受凭听感的结论。
+- **2026-12-24 短暂提示音容错（用户确认）**：`noteUnderrun` 只把 `NORMAL_PLAYBACK` 下同时满足以下条件的 under-run 认作风暴并退回共享 + `ao-reload`：同一 episode 内（相邻事件间隔 ≤400 ms，超过就结束旧 episode）首尾跨度 ≥3 s，且最近 500 ms 内至少 4 条。任何阶段的切换、错误停机、`stop`、重新绑安静窗都会结算或清空 episode；被放弃的短 episode（≥4 行）记一条 `[HiFi] ignored short under-run episode` 并计入快照 `ignoredUnderrunBursts` / `longestIgnoredUnderrunMs`。更短的 burst（ShareX、微信、系统提示音等任意短暂抢占独占流）不再降级或重开输出。改动限于 `electron/hifi/mpvSession.cjs`、`src/types/hifi.ts`、单测与文档，探针对比见 `docs/plans/hifi-output-regression.md`；`--wasapi-exclusive-buffer`、arm/`ao-reload` 时机与音量模型未改。
 - **指标口径**：`AUDCLNT_E_BUFFER_SIZE_NOT_ALIGNED` 只能说明「WASAPI 初始化遇到缓冲对齐并重试」，**不能**单独等价于「设备被关闭重开」或「听得到刺啦」。对外/新代码里改叫 `bufferAlignmentRetry`，另立 `aoRecreate` / `exclusiveLost` / `audibleGlitch` 等指标，别混为一谈（专家 2026-11-25 建议）。
 
 ## 目录地图

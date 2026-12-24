@@ -241,6 +241,10 @@ export type HifiEngineState = {
     phase?: HifiOutputPhase;
     /** M3-21：audio-out-params 曾经从有到无的次数（受控拆流不算）。输出确实断过的直接证据，与阶段无关。 */
     outputParamsLost?: number;
+    /** 2026-12-24：被 gap / 阶段切换放弃的短 under-run episode 数（≥4 行才计）；确认提示音没被当成风暴。 */
+    ignoredUnderrunBursts?: number;
+    /** 被放弃的最长 under-run episode 首尾跨度（毫秒）。 */
+    longestIgnoredUnderrunMs?: number;
     /**
      * 本会话独占输出被设备拖垮、已经退到共享时为 'under-runs'，否则 null。
      * 渲染端据此提示一次，并写进设置页「本次会话」那一行。

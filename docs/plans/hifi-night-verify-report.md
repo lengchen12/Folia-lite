@@ -51,7 +51,7 @@ node dev/perf/app/hifi-output-matrix.mjs --quick    # 冒烟
 
 - `OUTPUT_PHASE` 增加 `SEEK_SETTLING` / `PAUSED`；`SEEK_SETTLE_CAP_MS = 1200`、`SEEK_SETTLE_ADVANCE_SEC = 0.05`（注释明确：cap 只限定 settle 阶段最长时长，不是「跳转后 N 毫秒内不判」的时间窗）。
 - `seekTo` 成功发出 seek 后进入 `SEEK_SETTLING`，三个出口先到者离开：位置 > 目标+0.05 s / `audio-out-params` 刷新 / cap 到期；`pause()` 进入 `PAUSED`，`play()` 先恢复阶段再走原有 seek(0)/unpause；**没有新增任何 arm / ao-reload**。
-- `noteUnderrun`：在这两个阶段**仍计数、仍打日志**（`[HiFi] under-run while <phase> …; holding the under-run net down`，首次 + 每 5 条），但**不触发**重建/降级；`NORMAL_PLAYBACK` 的「4 条 / 600 ms」逻辑一字未改。
+- `noteUnderrun`：在这两个阶段**仍计数、仍打日志**（`[HiFi] under-run while <phase> …; holding the under-run net down`，首次 + 每 5 条），但**不触发**重建/降级；`NORMAL_PLAYBACK` 的「4 条 / 600 ms」逻辑一字未改。（该行为 2026-11-25 的历史快照；此后 PAUSED/SEEK_SETTLING 日志改为 1 s 滑窗 + 30 s 限流，阈值现行口径见 [hifi-baseline.md](hifi-baseline.md) 与 [hifi-output-regression.md](hifi-output-regression.md)）
 - 新增 `noteOutputParamsLost()`：输出参数由非空变空时记 `outputParamsLost`、`fallbackReason='output-params-lost'`、`fallbackScope='track'`（暂停中也不被掩盖）。
 
 **前后对比**（190 次，旧代码 `b83a2a694` → 新代码 `d29f9b8fd`）：
