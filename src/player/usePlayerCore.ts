@@ -19,7 +19,8 @@ import type { RefObject } from 'react';
 import type { LyricData, LocalSong, SongResult } from '../types';
 import { PlayerState } from '../types';
 import { getLocalSong, saveLocalSong } from '../services/db';
-import { ensureLocalSongCoverAsset } from '../services/localMusicService';
+import { ensureLocalSongCoverAsset, LOCAL_MUSIC_UPDATED_EVENT } from '../services/localMusicService';
+import { bindLyricsRefreshOnLibraryUpdate } from './lyricsRefreshOnLibraryUpdate';
 import { getPreferredLocalSongCoverUrl } from '../services/localCoverAssetUrl';
 import { buildLocalQueue } from '../services/playbackAdapters';
 import { rememberedQueue } from '../components/app/playback/persistPlaybackCache';
@@ -353,6 +354,14 @@ export const usePlayerCore = (params: PlayerCoreParams) => {
             setIsLyricsLoading(false);
         }
     }, [setActiveLocalLyricsSource, setCurrentLineIndex, setIsLyricsLoading, setLyrics]);
+
+    // A lyrics workspace write updates local_music but leaves `currentSong` untouched; refresh
+    // the on-screen sheet so the player does not keep showing the previous lyrics until next track.
+    useEffect(() => bindLyricsRefreshOnLibraryUpdate(
+        LOCAL_MUSIC_UPDATED_EVENT,
+        () => shownSongRef.current,
+        song => loadLyricsFor(song),
+    ), [loadLyricsFor]);
 
     /**
      * Everything the screen follows a song change with. Covers, lyrics and the theme are all read

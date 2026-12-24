@@ -227,8 +227,8 @@ const SOURCE_ORIGIN_KEYS: Record<ExistingCandidateKey, string> = {
 };
 
 /**
- * 演唱语言的三档：自动（按字面投票）/ 中文 / 英文。
- * 这不是「界面语言」，是这首歌实际唱什么——中文翻唱 + 英文原词的表格，自动判定会把模型选反。
+ * 演唱语言的三档：自动（默认原文为外文、译文为中文）/ 中文 / 英文。
+ * 这不是「界面语言」，是这首歌原文的语言；手动指定中文时按中文原文换位正文与译文。
  */
 const SINGING_LANGUAGE_OPTIONS: ReadonlyArray<{ value: SingingLanguage | null; labelKey: string }> = [
     { value: null, labelKey: 'lyricsWorkspace.singingLanguageAuto' },
@@ -421,6 +421,10 @@ const SourceSection: React.FC = () => {
         [candidates, activeKey],
     );
 
+    // 原文默认是外文、译文默认是中文，原文作正文；只有用户手动把原文语言指定为中文时，
+    // 才把译文列当正文、原文降成注释（不按每行脚本猜，整份候选稿统一处理）。
+    const translationIsTheSong = singingLanguage === 'zh' && Boolean(active?.lines.some(line => line.translation));
+
     // 演唱语言选了什么，直接反映到这一栏：被判成译文的那几行会变淡并挂上「译文」。
     // 这样点「中文 / 英文」时画面当下就变，而不是要等跑完对齐才知道有没有生效。
     const alignPlan = useMemo(() => {
@@ -433,10 +437,6 @@ const SourceSection: React.FC = () => {
             singingLanguage,
         );
     }, [active, song, singingLanguage]);
-
-    // 中文演唱 + 这张表是「外文原文 + 中文译文」时，真正被唱的是译文那几行。
-    // 点击语言按钮必须当场看出区别，否则用户会以为按钮没接线。
-    const translationIsTheSong = singingLanguage === 'zh' && Boolean(active?.lines.some(line => line.translation));
 
     const leftText = useMemo(() => {
         if (!active) return '';
@@ -770,8 +770,8 @@ const SourceSection: React.FC = () => {
         // 这样一份词的全部信息都在这一个文本里，不再另开只读预览。
         const rows: string[] = [];
         for (const line of active.lines) {
-            // 点名「中文演唱」时，这张表里真正被唱的是译文那一列：把它当正文，原文降成注释。
-            // 否则右栏会把中文行标成 // 译文，交给对齐器的仍是外文——正是用户抱怨的那件事。
+            // 用户手动指定原文语言为中文时，译文列才是真正被唱的那一行：
+            // 把它当正文、原文降成 // 注记，否则对齐器仍会拿外文去对中文模型。
             const translationIsMain = translationIsTheSong && Boolean(line.translation);
             const mainLine = translationIsMain
                 ? { ...line, text: line.translation as string, translation: undefined }
@@ -802,7 +802,7 @@ const SourceSection: React.FC = () => {
         if (!candidateText.trim() || applying) return;
         const sheet = readCandidateSheet(candidateText);
         if (sheet.length === 0) return;
-        const cleaned = cleanLyricSheet(sheet);
+        const cleaned = cleanLyricSheet(sheet, { language: singingLanguage ?? undefined });
         const out: string[] = [];
         for (const line of cleaned.lines) {
             const stamp = line.startTime !== undefined ? `[${formatStamp(line.startTime)}] ` : '';
@@ -974,6 +974,7 @@ const SourceSection: React.FC = () => {
                                 // 这一份词长什么样就摆什么样：有逐字时间就写进字缝（`<mm:ss.xx>`），
                                 // 没有就只是一行带行首章的原文。不去猜来源"应该"有什么。
                                 const raw = joinStampedWordLines([line], active.timed).trimEnd();
+                                const translationIsSung = translationIsTheSong && Boolean(line.translation);
                                 return (
                                     <div
                                         key={index}
@@ -983,8 +984,8 @@ const SourceSection: React.FC = () => {
                                     >
                                         <div
                                             data-lyrics-source-inline={line.words?.length ? '' : undefined}
-                                            data-lyrics-source-unsung={translationIsTheSong && line.translation ? '' : undefined}
-                                            className={`whitespace-pre-wrap break-words ${translationIsTheSong && line.translation ? 'opacity-35' : ''}`}
+                                            data-lyrics-source-unsung={translationIsSung ? '' : undefined}
+                                            className={`whitespace-pre-wrap break-words ${translationIsSung ? 'opacity-35' : ''}`}
                                         >
                                             {raw || '·'}
                                         </div>
@@ -992,8 +993,8 @@ const SourceSection: React.FC = () => {
                                         {line.translation ? (
                                             <div
                                                 data-lyrics-source-line-translation={index}
-                                                data-lyrics-source-sung={translationIsTheSong ? '' : undefined}
-                                                className={`whitespace-pre-wrap break-words ${translationIsTheSong ? 'text-[color:var(--st-t1)]' : 'text-[color:var(--st-t3)]'}`}
+                                                data-lyrics-source-sung={translationIsSung ? '' : undefined}
+                                                className={`whitespace-pre-wrap break-words ${translationIsSung ? 'text-[color:var(--st-t1)]' : 'text-[color:var(--st-t3)]'}`}
                                             >
                                                 {t('lyricsWorkspace.sourceLineTranslation')}{line.translation}
                                             </div>

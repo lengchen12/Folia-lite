@@ -185,9 +185,19 @@ const click = async (testId: string) => {
 // 「使用现有歌词」把左栏那份搬进右栏，右栏行首才有 `[mm:ss.xx]` 章。
 const useExisting = () => click('use-existing');
 const cleanSheet = () => click('clean-sheet');
+const chooseSingingLanguage = async (language: 'zh' | 'en' | 'auto') => {
+    const option = container.querySelector<HTMLButtonElement>(
+        `[data-singing-language-option="${language}"]`,
+    );
+    await act(async () => {
+        option?.dispatchEvent(new MouseEvent('click', { bubbles: true }));
+    });
+    await flush();
+};
 
 beforeEach(() => {
     (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
+    window.localStorage.clear();
     getLocalSongMock.mockReset();
     variantsMock.mockReset();
     setSectionMock.mockReset();
@@ -345,5 +355,100 @@ describe('演唱语言三档', () => {
         expect(zh()?.hasAttribute('data-active')).toBe(true);
         expect(auto()?.hasAttribute('data-active')).toBe(false);
         expect(window.localStorage.getItem('lyrics_singing_language_v1')).toContain('zh');
+    });
+
+    it('点名中文后按原文语言规则处理：译文列当正文、原文降为注释', async () => {
+        variantsMock.mockResolvedValue({ sidecar: richLyrics(), system: null, embedded: null });
+        await renderSection();
+        await chooseSingingLanguage('zh');
+        await useExisting();
+
+        expect(container.querySelectorAll('[data-lyrics-source-unsung]').length).toBe(1);
+        expect(container.querySelectorAll('[data-lyrics-source-sung]').length).toBe(1);
+        expect(candidateTextarea()?.value).toBe('[00:01.00] AB\n// 甲乙\n[00:03.00] 丙丁');
+
+        await click('apply-new-lyrics');
+
+        const draft = saveLyricsDraftMock.mock.calls[0][0] as { fia: string };
+        const document = JSON.parse(draft.fia) as {
+            lyrics: { lines: { fullText: string; translation?: string }[] };
+        };
+        expect(document.lyrics.lines[0].fullText).toBe('AB');
+        expect(document.lyrics.lines[0].translation).toBe('甲乙');
+        expect(document.lyrics.lines[1].fullText).toBe('丙丁');
+    });
+
+    it('点英文或保持自动时保留原文正文，不换位译文', async () => {
+        const cover: LyricData = {
+            lines: [
+                { fullText: 'Hello world', startTime: 1, endTime: 2, translation: '你好世界' },
+                { fullText: 'Second line', startTime: 3, endTime: 4, translation: '第二行' },
+            ],
+            isWordByWord: false,
+        } as unknown as LyricData;
+        variantsMock.mockResolvedValue({ sidecar: cover, system: null, embedded: null });
+        await renderSection();
+        await chooseSingingLanguage('en');
+        await useExisting();
+
+        expect(container.querySelector('[data-lyrics-source-unsung]')).toBeNull();
+        expect(container.querySelector('[data-lyrics-source-sung]')).toBeNull();
+        expect(candidateTextarea()?.value).toBe('[00:01.00] Hello world\n// 你好世界\n[00:03.00] Second line\n// 第二行');
+
+        await click('apply-new-lyrics');
+        const draft = saveLyricsDraftMock.mock.calls[0][0] as { fia: string };
+        const document = JSON.parse(draft.fia) as {
+            lyrics: { lines: { fullText: string; translation?: string }[] };
+        };
+        expect(document.lyrics.lines[0].fullText).toBe('Hello world');
+        expect(document.lyrics.lines[0].translation).toBe('你好世界');
+    });
+
+    it('点名中文演唱后，清洗按中文切段：英文再多也不会把中文当译文', async () => {
+        // 汉字只有 2 个，拉丁字母有 10 个；不传演唱语言时清洗器会按拉丁语占多数把中文切进译文。
+        variantsMock.mockResolvedValue({ sidecar: lyricsOf('夜风 hello world'), system: null, embedded: null });
+        await renderSection();
+        await chooseSingingLanguage('zh');
+        await useExisting();
+        await cleanSheet();
+
+        expect(candidateTextarea()?.value).toBe('[00:01.00] 夜风\n// hello world');
+
+        await click('apply-new-lyrics');
+        const draft = saveLyricsDraftMock.mock.calls[0][0] as { fia: string };
+        const document = JSON.parse(draft.fia) as {
+            lyrics: { lines: { fullText: string; translation?: string }[] };
+        };
+        expect(document.lyrics.lines[0].fullText).toBe('夜风');
+        expect(document.lyrics.lines[0].translation).toBe('hello world');
+    });
+
+    it('点名中文演唱时，外文原词 + 中文译文把译文当正文，英文原文降为注释', async () => {
+        const cover: LyricData = {
+            lines: [
+                { fullText: 'Hello world', startTime: 1, endTime: 2, translation: '你好世界' },
+                { fullText: 'Second line', startTime: 3, endTime: 4, translation: '第二行' },
+            ],
+            isWordByWord: false,
+        } as unknown as LyricData;
+        variantsMock.mockResolvedValue({ sidecar: cover, system: null, embedded: null });
+        await renderSection();
+        await chooseSingingLanguage('zh');
+
+        expect(container.querySelectorAll('[data-lyrics-source-unsung]').length).toBe(2);
+        expect(container.querySelectorAll('[data-lyrics-source-sung]').length).toBe(2);
+
+        await useExisting();
+        expect(candidateTextarea()?.value).toBe('[00:01.00] 你好世界\n// Hello world\n[00:03.00] 第二行\n// Second line');
+
+        await click('apply-new-lyrics');
+        const draft = saveLyricsDraftMock.mock.calls.at(-1)?.[0] as { fia: string };
+        const document = JSON.parse(draft.fia) as {
+            lyrics: { lines: { fullText: string; translation?: string }[] };
+        };
+        expect(document.lyrics.lines[0].fullText).toBe('你好世界');
+        expect(document.lyrics.lines[0].translation).toBe('Hello world');
+        expect(document.lyrics.lines[1].fullText).toBe('第二行');
+        expect(document.lyrics.lines[1].translation).toBe('Second line');
     });
 });
