@@ -254,6 +254,7 @@ describe('the audio-workbench sections', () => {
 
     it('puts smart beat in the Lyric visualization panel and drops the Global visualizer tab', () => {
         expect(VISUALIZER_SETTINGS_SECTIONS).not.toContain('global');
+        expect(i18n.t('options.smartBeat')).toBe('智能动感');
         act(() => useEffectsPanelStore.setState({ open: true }));
         const dummyTheme = { id: 't', name: 't', mode: 'dark', primaryColor: '#fff', secondaryColor: '#000', accentColor: '#f00' } as never;
         draw(React.createElement(EffectsPanel, {
@@ -271,5 +272,8 @@ describe('the audio-workbench sections', () => {
             canGenerateAITheme: false,
         }));
         expect(place.querySelector('[data-smart-beat-card]')).not.toBeNull();
+        const panel = place.querySelector<HTMLElement>('.effects-panel');
+        expect(panel).not.toBeNull();
+        expect(panel?.style.getPropertyValue('--st-card')).toBe('var(--st-fill)');
     });
 });

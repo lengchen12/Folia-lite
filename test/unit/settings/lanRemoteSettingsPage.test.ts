@@ -46,7 +46,7 @@ const flush = async () => {
     });
 };
 
-const mount = async (api: Record<string, unknown> | undefined) => {
+const mount = async (api: Record<string, unknown> | undefined, props: { compact?: boolean } = {}) => {
     vi.resetModules();
     (window as unknown as { electron?: unknown }).electron = api;
     const { default: LanRemoteGroup } = await import('../../../src/components/modal/settings/pages/LanRemoteGroup');
@@ -54,7 +54,7 @@ const mount = async (api: Record<string, unknown> | undefined) => {
     document.body.append(host);
     root = createRoot(host);
     await act(async () => {
-        root!.render(React.createElement(LanRemoteGroup));
+        root!.render(React.createElement(LanRemoteGroup, props));
     });
     await flush();
 };
@@ -105,6 +105,19 @@ describe('LanRemoteGroup', () => {
         expect(host.querySelector('svg[role="img"]')).toBeNull();
         expect(host.querySelector('details')).toBeNull();
         expect(buttonWithText('options.lanRemoteRegenerate')).toBeUndefined();
+    });
+
+    it('draws a smaller QR only in the compact floating-panel variant', async () => {
+        await mount({ getLanRemoteStatus: vi.fn(async () => statusOf()) }, { compact: true });
+        const compactSvg = host.querySelector('svg[role="img"]') as SVGSVGElement | null;
+        expect(compactSvg).not.toBeNull();
+        expect(compactSvg?.getAttribute('width')).toBe('168');
+        expect(compactSvg?.getAttribute('height')).toBe('168');
+
+        await unmount();
+        await mount({ getLanRemoteStatus: vi.fn(async () => statusOf()) });
+        const regularSvg = host.querySelector('svg[role="img"]') as SVGSVGElement | null;
+        expect(regularSvg?.getAttribute('width')).toBe('208');
     });
 
     it('turns on through the API and draws the QR, status, tutorial and physical-first addresses', async () => {

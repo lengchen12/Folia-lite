@@ -1,0 +1,21 @@
+/* src/components/lan-remote/lanRemotePanel.css
+   局域网遥控浮窗专用密度：比设置页略紧凑，教程收起时整块内容留在 620px 面板内。 */
+
+.lan-remote-panel .fpf__head {
+    padding: 10px 12px 4px;
+}
+
+.lan-remote-panel .st-row {
+    min-height: 0;
+    padding-top: 7px;
+    padding-bottom: 7px;
+}
+
+.lan-remote-panel .st-row > .basis-full {
+    margin-top: 4px;
+    margin-bottom: 2px;
+}
+
+.lan-remote-panel details {
+    padding: 6px 16px;
+}

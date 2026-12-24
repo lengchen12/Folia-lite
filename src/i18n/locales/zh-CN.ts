@@ -3349,7 +3349,7 @@ export default {
     "sonnetPostProcessLensDispersion": "透镜色散",
     "sonnetPostProcessHalftone": "半调网点",
     "sonnetPostProcessVignette": "暗角",
-    "smartBeat": "智能动感模式",
+    "smartBeat": "智能动感",
     "smartBeatMode": "模式",
     "smartBeatOn": "开启",
     "smartBeatCached": "只用已分析",

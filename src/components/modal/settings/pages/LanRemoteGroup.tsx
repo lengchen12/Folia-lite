@@ -54,9 +54,11 @@ const PIN_SAVED_MS = 3000;
 type LanRemoteGroupProps = {
     /** 嵌进专用浮窗时不重复画分组标题（外层已经有同名标题）。 */
     bare?: boolean;
+    /** 嵌进专用浮窗时收紧行距和二维码，收起教程时不需要滚动。 */
+    compact?: boolean;
 };
 
-export const LanRemoteGroup: React.FC<LanRemoteGroupProps> = ({ bare = false }) => {
+export const LanRemoteGroup: React.FC<LanRemoteGroupProps> = ({ bare = false, compact = false }) => {
     const { t } = useTranslation();
     const [status, setStatus] = useState<LanRemoteStatus | null>(null);
     const [pending, setPending] = useState(false);
@@ -495,7 +497,7 @@ export const LanRemoteGroup: React.FC<LanRemoteGroupProps> = ({ bare = false }) 
                                             <div className="flex flex-col items-start gap-2">
                                                 <QrCode
                                                     value={remoteUrl}
-                                                    size={208}
+                                                    size={compact ? 168 : 208}
                                                     label={remoteUrl}
                                                     tooLongText={t('options.lanRemoteErrAddressTooLong')}
                                                 />

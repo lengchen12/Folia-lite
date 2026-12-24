@@ -3351,7 +3351,7 @@ export default {
     "sonnetPostProcessLensDispersion": "Lens dispersion",
     "sonnetPostProcessHalftone": "Halftone screen",
     "sonnetPostProcessVignette": "Vignette",
-    "smartBeat": "Smart beat mode",
+    "smartBeat": "Smart beat",
     "smartBeatMode": "Mode",
     "smartBeatOn": "On",
     "smartBeatCached": "Analysed only",

@@ -3552,7 +3552,7 @@ export default {
     "lumiereTextOnly": "Lirik saja",
     "lumiereTextOnlyHint": "Lirik saja: hanya lirik dan efeknya (cahaya, pendar, kilau) yang ditampilkan. Sumber cahaya, asap, bintang, seni garis, debu, lirik latar, ikon tema, dan bingkai disembunyikan. Lirik tetap berubah terang dan redup mengikuti sorotan yang kini tak terlihat.",
     "lumiereTrails": "Lacak setiap gerakan",
-    "smartBeat": "Mode ketukan pintar",
+    "smartBeat": "Ketukan pintar",
     "smartBeatMode": "Mode",
     "smartBeatOn": "Aktif",
     "smartBeatCached": "Hanya yang sudah dianalisis",

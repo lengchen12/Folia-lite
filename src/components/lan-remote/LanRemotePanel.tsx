@@ -6,6 +6,7 @@ import { SettingsKitThemeContext, settingsTokens } from '../modal/settings/kit/k
 import LanRemoteGroup from '../modal/settings/pages/LanRemoteGroup';
 import { useLanRemotePanelStore } from '../../stores/useLanRemotePanelStore';
 import type { Theme } from '../../types';
+import './lanRemotePanel.css';
 
 // src/components/lan-remote/LanRemotePanel.tsx
 // 标题栏右上角手机入口的专用玻璃面板：内容直接复用设置页的 LanRemoteGroup，
@@ -40,17 +41,17 @@ const LanRemotePanel: React.FC<LanRemotePanelProps> = ({ isDaylight, theme }) =>
             label={title}
             testId="lan-remote-panel"
             scrim="none"
-            className="w-[560px] max-w-[92vw] h-[620px] max-h-[82vh]"
+            className="lan-remote-panel w-[560px] max-w-[92vw] h-[620px] max-h-[82vh]"
         >
-            <div className="st-window flex h-full min-h-0 flex-col gap-2 p-4" style={style} data-lan-remote-surface="">
+            <div className="st-window flex h-full min-h-0 flex-col gap-1.5 p-2.5" style={style} data-lan-remote-surface="">
                 <FloatingPanelHeader
                     title={title}
                     onClose={close}
                     closeLabel={t('ui.close')}
                 />
                 <SettingsKitThemeContext.Provider value={kitTheme}>
-                    <div className="min-h-0 flex-1 overflow-y-auto px-0.5 pb-2">
-                        <LanRemoteGroup bare />
+                    <div className="min-h-0 flex-1 overflow-y-auto px-0.5 pb-0.5">
+                        <LanRemoteGroup bare compact />
                     </div>
                 </SettingsKitThemeContext.Provider>
             </div>

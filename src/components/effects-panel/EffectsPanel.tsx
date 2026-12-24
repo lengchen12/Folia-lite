@@ -76,7 +76,11 @@ const EffectsPanel: React.FC<EffectsPanelProps> = ({
     // 也由 panelTokens 给，缺了它们行里的颜色与底色全是空的。
     const hifiSignalPath = useHifiSignalPath();
     const reduced = useKitReducedMotion();
-    const tokens = panelTokens(isDaylight, theme, reduced);
+    const tokens = {
+        ...panelTokens(isDaylight, theme, reduced),
+        // 玻璃面板里不能落实色卡片：让设置套件的卡片底色透出面板本身。
+        '--st-card': 'var(--st-fill)',
+    } as React.CSSProperties;
     // 底边咬着悬浮播放器的底边：胶囊抬高（用户拖过分隔条）时这一层跟着走，不用另写一份偏移量。
     const bottomPx = usePlayerBottomBarBottomPx();
 
