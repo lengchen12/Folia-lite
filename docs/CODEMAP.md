@@ -41,10 +41,8 @@
 | 64+ | `src/library/suites/bravais/bravaisLayer.ts` |
 | 64+ | `src/services/db.ts` |
 | 64+ | `src/stores/useStatusMessageStore.ts` |
-| 64+ | `src/types/hifi.ts` |
 | 64+ | `src/utils/appPlaybackGuards.ts` |
 | 32+ | `dev/probes/definition.ts` |
-| 32+ | `src/components/modal/settings/kit/motion.ts` |
 | 32+ | `src/components/visualizer/colorMix.ts` |
 | 32+ | `src/components/visualizer/hanabi/types.ts` |
 | 32+ | `src/components/visualizer/machi/engine/materials.ts` |
@@ -59,12 +57,16 @@
 | 32+ | `src/library/core/suite/suite.contract.ts` |
 | 32+ | `src/library/suites/bravais/bravaisConstants.ts` |
 | 32+ | `src/services/appDatabase.ts` |
+| 32+ | `src/services/beatFx/beatEffects.ts` |
+| 32+ | `src/services/localPlaylistService.ts` |
 | 32+ | `src/stores/motionSignals.ts` |
 | 32+ | `src/stores/storagePrimitives.ts` |
 | 32+ | `src/stores/useAppViewStore.ts` |
 | 32+ | `src/stores/useAudioSettingsStore.ts` |
+| 32+ | `src/stores/useHifiSettingsStore.ts` |
 | 32+ | `src/stores/usePlayerChromeSettingsStore.ts` |
 | 32+ | `src/stores/useVisualizerSettingsStore.ts` |
+| 32+ | `src/types/hifi.ts` |
 | 32+ | `src/types/localHistory.ts` |
 | 32+ | `src/types/localLibrary.ts` |
 | 32+ | `src/types/onlineMusic.ts` |
@@ -94,6 +96,7 @@
 - `dev/probes/latticeTitle.probe.tsx`
 - `dev/probes/lyricFilterModal.probe.tsx`
 - `dev/probes/lyricStaffSection.probe.tsx`
+- `dev/probes/metadataOverview.probe.tsx`
 - `dev/probes/monetPortraitImage.probe.tsx`
 - `dev/probes/monetSubtitleDualRow.probe.tsx`
 - `dev/probes/nativeDragGuard.probe.tsx`
@@ -200,3 +203,4 @@
 - D190 `src/stores/useSettingsModalStore.ts` → `src/components/command-palette/pinnedCommandPreferences.ts`
 - D190 `src/stores/useVisualizerSettingsStore.ts` → `src/components/visualizer/tuningRegistry.ts`
 - D190 `src/utils/themeColorMath.ts` → `src/components/visualizer/colorMix.ts`
+
