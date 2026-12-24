@@ -71,7 +71,7 @@ const { createArtistImageStore } = require('./artistImages.cjs');
 const { createArtistPhotoSearch } = require('./artistPhotoSearch.cjs');
 const { resolveCacheLimit, selectEvictions } = require('./audioCachePrune.cjs');
 const { removeAudioCacheFileOfSize } = require('./audioCacheRemove.cjs');
-const { pruneChromiumCache } = require('./cacheHousekeeping.cjs');
+const { pruneChromiumCaches } = require('./cacheHousekeeping.cjs');
 const { startDiskUsageSampler } = require('./diskUsage.cjs');
 const { createAnalysisHost } = require('./analysis/host.cjs');
 const { createComponentsHost } = require('./components/host.cjs');
@@ -4024,12 +4024,13 @@ app.whenReady().then(async () => {
     return;
   }
 
-  // 这个应用不联网，Chromium 的 HTTP 缓存只会一直长。量一次，超过 512 MB 就清空。
+  // 这个应用不联网，Chromium 的可重建缓存（Cache / Code Cache / GPU 缓存…）只会一直长。
+  // 量一次合计大小，超过 512 MB 就整批清空，保留 IndexedDB / Local Storage 等用户数据。
   // C2：启动后 45 s 再量，让首屏、静态服务、封面协议先走完；清缓存不和冷启动抢 IO。
   setTimeout(() => {
-    void pruneChromiumCache(path.join(app.getPath('sessionData'), 'Cache')).then(result => {
+    void pruneChromiumCaches(app.getPath('sessionData')).then(result => {
       if (result.cleared) {
-        console.log(`[Cache] cleared ${Math.round(result.bytes / (1024 * 1024))} MB of Chromium cache (${result.removed} entries)`);
+        console.log(`[Cache] cleared ${Math.round(result.bytes / (1024 * 1024))} MB of Chromium caches (${result.removed} entries)`);
       }
     }).catch(error => console.warn('[Cache] prune failed', error));
   }, 45_000);

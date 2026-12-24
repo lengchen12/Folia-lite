@@ -10,6 +10,15 @@ const path = require('node:path');
  * 那几处装的是用户的曲库与设置。
  */
 const CHROMIUM_CACHE_CLEAR_LIMIT_BYTES = 512 * 1024 * 1024;
+const CHROMIUM_CACHE_DIRECTORIES = [
+    'Cache',
+    'Code Cache',
+    'GPUCache',
+    'DawnCache',
+    'DawnWebGPUCache',
+    'DawnGraphiteCache',
+    'Shared Dictionary',
+];
 
 const directorySize = async (directory) => {
     let total = 0;
@@ -66,9 +75,37 @@ const pruneChromiumCache = async (directory, options = {}) => {
     return { cleared: true, bytes, removed };
 };
 
+/**
+ * 把 Chromium 所有可重建缓存当一桶算：合计超过上限才整批清空。
+ * 单看 `Cache` 会漏掉 Code Cache/GPU 缓存长期增长；合起来也避免每个目录各留一个上限。
+ */
+const pruneChromiumCaches = async (sessionRoot, options = {}) => {
+    const limitBytes = options.limitBytes ?? CHROMIUM_CACHE_CLEAR_LIMIT_BYTES;
+    const directories = options.directories ?? CHROMIUM_CACHE_DIRECTORIES;
+    const entries = [];
+    let bytes = 0;
+    for (const name of directories) {
+        const size = await directorySize(path.join(sessionRoot, name));
+        entries.push({ name, bytes: size, removed: 0 });
+        bytes += size;
+    }
+    if (bytes <= limitBytes) {
+        return { cleared: false, bytes, removed: 0, directories: entries };
+    }
+    let removed = 0;
+    for (const entry of entries) {
+        if (entry.bytes === 0) continue;
+        entry.removed = await clearDirectoryContents(path.join(sessionRoot, entry.name));
+        removed += entry.removed;
+    }
+    return { cleared: true, bytes, removed, directories: entries };
+};
+
 module.exports = {
     CHROMIUM_CACHE_CLEAR_LIMIT_BYTES,
+    CHROMIUM_CACHE_DIRECTORIES,
     directorySize,
     clearDirectoryContents,
     pruneChromiumCache,
+    pruneChromiumCaches,
 };
