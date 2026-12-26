@@ -11,6 +11,9 @@
 export const IPC_CHANNELS = {
     'ai-list-models': { level: 'first-party', why: '现状：有来源校验' },
     'ai-test-connection': { level: 'first-party', why: '现状：有来源校验' },
+    'amll-lyrics-cancel': { level: 'first-party', why: '中止在途 AMLL 在线歌词请求（firstParty，主进程 AbortController 集合）' },
+    'amll-lyrics-get': { level: 'first-party', why: '按平台 ID 经主进程取 AMLL 原始 TTML（firstParty，固定 api.amll.dev）' },
+    'amll-lyrics-search': { level: 'first-party', why: '经主进程搜索 AMLL 在线歌词候选（firstParty，固定 api.amll.dev，用户显式触发）' },
     'app-quit': { level: 'first-party', why: '现状：有来源校验' },
     'automix-beat-this': { level: 'first-party', why: '跑分析模型，占 CPU/GPU（宿主注入的来源校验）' },
     'automix-beat-this-gpu-weights': { level: 'any', why: '只读随应用分发的模型权重（公开数据）' },

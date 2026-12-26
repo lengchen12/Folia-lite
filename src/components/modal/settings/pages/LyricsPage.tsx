@@ -17,7 +17,7 @@ import { getVisualizerModeLabel } from '../../../visualizer/registry';
 import { usePlayerChromeSettingsStore } from '../../../../stores/usePlayerChromeSettingsStore';
 import { useVisualizerSettingsStore } from '../../../../stores/useVisualizerSettingsStore';
 import { useInteractionSettingsStore } from '../../../../stores/useInteractionSettingsStore';
-import { openLyricsTranslationWorkspace, openLyricsWorkspace } from '../../../../stores/useLyricsWorkspaceStore';
+import { openLyricsHub } from '../../../../stores/useLyricsWorkspaceStore';
 import { closeSettings } from '../../../../stores/useSettingsModalStore';
 import { readWordDistribution, saveWordDistribution, type WordDistribution } from '../../../../services/lyrics/wordDistributionPreference';
 
@@ -59,7 +59,6 @@ const O = {
     filter: option(ADJUST, 'lyricFilterRegex', 'options.lyricFilterRegex'),
     autoAiSegmentation: option(ADJUST, 'autoAiLyricSegmentation', 'options.autoAiLyricSegmentation'),
     openWorkspace: option(WORKSPACE, 'openLyricsWorkspace', 'options.openLyricsWorkspace'),
-    openTranslationWorkspace: option(WORKSPACE, 'openLyricsWorkspaceTranslation', 'options.openLyricsWorkspaceTranslation'),
     wordDistribution: option(WORKSPACE, 'wordDistribution', 'options.wordDistribution'),
     subtitleEnabled: option(SUBTITLE, 'subtitleOverlayEnabled', 'options.subtitleOverlayEnabled'),
     subtitleRows: option(SUBTITLE, 'subtitleOverlayLayout', 'options.subtitleOverlayRows'),
@@ -324,16 +323,8 @@ const LyricsPage: React.FC = () => {
                     option={O.openWorkspace}
                     hint={t('options.openLyricsWorkspaceHint')}
                 >
-                    <Button onClick={() => { closeSettings(); openLyricsWorkspace(); }}>
+                    <Button onClick={() => { closeSettings(); openLyricsHub(); }}>
                         {t('options.openLyricsWorkspaceOpen')}
-                    </Button>
-                </Row>
-                <Row
-                    option={O.openTranslationWorkspace}
-                    hint={t('options.openLyricsWorkspaceTranslationHint')}
-                >
-                    <Button onClick={() => { closeSettings(); openLyricsTranslationWorkspace(); }}>
-                        {t('options.openLyricsWorkspaceTranslationOpen')}
                     </Button>
                 </Row>
                 <Row

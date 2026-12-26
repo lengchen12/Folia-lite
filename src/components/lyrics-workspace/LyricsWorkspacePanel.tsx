@@ -1,9 +1,11 @@
 import React from 'react';
 import type { CSSProperties } from 'react';
 import { useTranslation } from 'react-i18next';
+import { ArrowLeft } from 'lucide-react';
 import { FloatingPanelFrame, FloatingPanelHeader } from '../floating-base/FloatingPanelFrame';
 import { SettingsKitThemeContext, settingsTokens } from '../modal/settings/kit/kitTheme';
-import { useLyricsWorkspaceStore } from '../../stores/useLyricsWorkspaceStore';
+import { Button } from '../modal/settings/kit';
+import { returnToLyricsHub, useLyricsWorkspaceStore } from '../../stores/useLyricsWorkspaceStore';
 import type { Theme } from '../../types';
 import LyricsSectionBody from './LyricsSectionBody';
 
@@ -49,6 +51,11 @@ const LyricsWorkspacePanel: React.FC<LyricsWorkspacePanelProps> = ({ isDaylight,
                     closeLabel={t('ui.close')}
                 />
                 <SettingsKitThemeContext.Provider value={kitTheme}>
+                    <div>
+                        <Button icon={ArrowLeft} onClick={returnToLyricsHub}>
+                            {t('lyricsWorkspace.backToHub')}
+                        </Button>
+                    </div>
                     <div className="flex min-h-0 flex-1">
                         <LyricsSectionBody />
                     </div>

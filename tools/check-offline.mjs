@@ -56,7 +56,7 @@ const ALLOW = [
     ['electron/lan-remote/app.js', 'new EventSource(', '手机遥控页对同源 SSE 的连接（回退轮询），无出网', 1],
     ['electron/lyricApi.cjs', 'http', '歌词接口只在 127.0.0.1 上监听', 1],
     ['electron/main.cjs', 'http', '回环：mpv 供源与歌词接口都只绑 127.0.0.1', 1],
-    ['electron/main.cjs', 'fetch(', '出网只两处：AI 主题与分词（C-15）、组件页按 modelManifest 的镜像下载用户自备模型（M3-22）；都由主进程发起', 4],
+    ['electron/main.cjs', 'fetch(', '出网只三处：AI 主题与分词（C-15）、组件页按 modelManifest 的镜像下载用户自备模型（M3-22）、AMLL 在线歌词源（固定 https://api.amll.dev，I2·例外 2026-12-25）；都由主进程发起', 4],
     ['electron/safeNetFetch.cjs', 'fetch(', '主进程出网兜底：http(s) 以外的协议仍交给 Electron 自己的 fetch，代用户访问既有出网面', 2],
     ['electron/safeNetFetch.cjs', 'net.request(', '主进程出网兜底：用 net.request 重建 fetch，状态码越界只让这一次请求失败而不崩主进程', 1],
     ['src/components/obs/ObsBrowserSourceApp.tsx', 'new EventSource(', '连本机回环的 OBS 源', 1],

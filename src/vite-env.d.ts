@@ -32,6 +32,38 @@ declare global {
   const __APP_RELEASE_CHANNEL__: string;
   const __DOCKER_STACK_VERSION__: string;
 
+  type AmllPlatform = 'ncm' | 'qq';
+  type AmllResult<T> =
+    | { ok: true; data: T }
+    | {
+        ok: false;
+        error: {
+          kind: 'timeout' | 'rate-limited' | 'network' | 'invalid-response' | 'cancelled' | 'http';
+          status?: number;
+          message?: string;
+        };
+      };
+  interface AmllSearchCandidate {
+    key: string;
+    itemId?: number;
+    sourceLabel: string;
+    platform: AmllPlatform;
+    platformId: string;
+    title: string;
+    artists: string[];
+    albums: string[];
+    musicNames: string[];
+    artistNames: string[];
+    albumNames: string[];
+    ncmMusicIds: string[];
+    qqMusicIds: string[];
+  }
+  interface AmllRawLyric {
+    platform: AmllPlatform;
+    id: string;
+    raw: string;
+  }
+
   interface Window {
     __FOLIA_RUNTIME_CONFIG__?: {
       aiProvider?: 'gemini' | 'openai';
@@ -837,6 +869,10 @@ declare global {
         credit?: string;
         sourceUrl?: string;
       }>;
+      /** AMLL 在线歌词源：只在用户打开歌词工作台并显式发起时请求 api.amll.dev（主进程代请求，见 docs/plans/lyrics-workspace-amll-source.md）。 */
+      amllLyricsSearch?: (payload: { musicName: string; artistName?: string; pageSize?: number }) => Promise<AmllResult<AmllSearchCandidate[]>>;
+      amllLyricsGet?: (payload: { platform: AmllPlatform; id: string }) => Promise<AmllResult<AmllRawLyric>>;
+      amllLyricsCancel?: () => Promise<{ ok: true }>;
       generateArtistBio?: (payload: {
         artistName: string;
         albumNames?: string[];

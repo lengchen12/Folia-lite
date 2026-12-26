@@ -69,6 +69,7 @@ const {
 } = require('./localCoverAssets.cjs');
 const { createArtistImageStore } = require('./artistImages.cjs');
 const { createArtistPhotoSearch } = require('./artistPhotoSearch.cjs');
+const { createAmllClient, registerAmllIpc } = require('./amllClient.cjs');
 const { resolveCacheLimit, selectEvictions } = require('./audioCachePrune.cjs');
 const { removeAudioCacheFileOfSize } = require('./audioCacheRemove.cjs');
 const { pruneChromiumCaches } = require('./cacheHousekeeping.cjs');
@@ -1893,6 +1894,11 @@ const artistImageStore = createArtistImageStore({
 
 // 联网检索只走这一个实例：fetch 用与 AI 相同的系统代理开关，方便用户在自己网络里用。
 const artistPhotoSearch = createArtistPhotoSearch({
+  fetchImpl: (url, options) => fetchWithOptionalSystemProxy(url, options, store.get('USE_SYSTEM_PROXY_FOR_AI') || false),
+});
+
+// AMLL 在线歌词源：固定只访问 api.amll.dev，由用户显式触发（见 docs/plans/lyrics-workspace-amll-source.md）。
+const amllClient = createAmllClient({
   fetchImpl: (url, options) => fetchWithOptionalSystemProxy(url, options, store.get('USE_SYSTEM_PROXY_FOR_AI') || false),
 });
 
@@ -4991,6 +4997,9 @@ ipcMain.handle('artist-photo-search', firstParty('artist-photo-search', async (e
   console.log(`[artist-photo-search] ${artistName}: ${candidates.length} candidate(s)`);
   return candidates;
 }));
+
+// AMLL 在线歌词源：主进程代请求 api.amll.dev，只给第一方窗口；搜索/取原文/取消三个通道都在这里注册。
+registerAmllIpc({ ipcMain, client: amllClient, isTrusted: isFirstPartyWindowContents });
 
 // 用户勾选之后才走这里：下载 -> nativeImage 量尺寸/降采样 -> 落盘到该歌手的子目录 -> 返回登记用的元数据。
 ipcMain.handle('artist-photo-download', firstParty('artist-photo-download', async (event, payload) => {

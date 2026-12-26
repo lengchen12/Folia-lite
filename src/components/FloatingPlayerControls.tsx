@@ -15,6 +15,9 @@ import CapsuleVolumeBar from './floating-player/CapsuleVolumeBar';
 import StemMixerPanel from './floating-player/StemMixerPanel';
 import AudioWorkspacePanel from './audio-workspace/AudioWorkspacePanel';
 import LyricsWorkspacePanel from './lyrics-workspace/LyricsWorkspacePanel';
+import LyricsWorkspaceHubPanel from './lyrics-workspace/LyricsWorkspaceHubPanel';
+import LyricsBatchExportPanel from './lyrics-workspace/LyricsBatchExportPanel';
+import LyricsAmllSourcePanel from './lyrics-workspace/LyricsAmllSourcePanel';
 import MetadataWorkspacePanel from './metadata-workspace/MetadataWorkspacePanel';
 import { openAudioWorkspace } from '../stores/useAudioWorkspaceStore';
 import {
@@ -1163,7 +1166,10 @@ const FloatingPlayerControls: React.FC<FloatingPlayerControlsProps> = ({
 
             <StemMixerPanel isDaylight={isDaylight} />
             <AudioWorkspacePanel isDaylight={isDaylight} />
+            <LyricsWorkspaceHubPanel isDaylight={isDaylight} />
             <LyricsWorkspacePanel isDaylight={isDaylight} />
+            <LyricsBatchExportPanel isDaylight={isDaylight} />
+            <LyricsAmllSourcePanel isDaylight={isDaylight} theme={theme} />
             <MetadataWorkspacePanel isDaylight={isDaylight} />
 
             {titleSlotPicker && (

@@ -1,5 +1,6 @@
 import { defineCommand } from '../commandFactories';
 import {
+    openLyricsHub,
     openLyricsTranslationWorkspace,
     openLyricsWorkspace,
     type LyricsWorkspaceSection,
@@ -37,9 +38,12 @@ export const lyricsWorkspaceCommands = [
         id: 'lyrics-open',
         group: 'panel',
         title: 'Lyrics workspace',
-        description: 'Open the lyrics workspace: source, drafts, timing, test, style',
+        description: 'Open the lyrics workspace hub: wording, translation, AMLL online source, batch export',
         keywords: ['lyrics', 'dictation', 'word by word', '歌词工作台', '歌词', '听写', '逐字'],
-        execute: openSection(),
+        execute: () => {
+            openLyricsHub();
+            return true;
+        },
     }),
     sectionCommand('source', 'Lyrics: where they come from', 'Dictate a draft for the playing song, or see why it cannot'),
     sectionCommand('content', 'Lyrics: drafts', 'Review, accept or discard generated lyrics drafts'),

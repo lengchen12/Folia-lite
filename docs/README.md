@@ -37,6 +37,7 @@
 | [plans/optional-assets.md](plans/optional-assets.md) | 外部组件与权重盘点、全部改为用户自备、设置里的「组件」页、mpv 绿色版分析（M3-22） | 现行 |
 | `plans/audio-workspace.md` | 音频处理工作台：按意图分五区（听感/改造/衔接/看/输出）、入口三处、A/B 分工与 P0–P6 排期（M2-38） |
 | [plans/audio-inspect-spectrum.md](plans/audio-inspect-spectrum.md) | 音频工作台「看这首」可视化升级：64 段 + 4096 FFT、整曲声谱图、频谱峰值/平均、六频带能量、LUFS-I+峰值、波形/瞬态与立体声相位（Web 实时 / HiFi 离线）（2026-12-21） | 计划 |
+| [plans/lyrics-workspace-amll-source.md](plans/lyrics-workspace-amll-source.md) | 歌词工作台浮窗与卡片导航、入口统一，以及 AMLL 在线歌词源（选择歌曲 / 批量获取限速与中止 / 预览写入曲库 / 原始 TTML 侧车保存）（2026-12-25） | 现行 |
 | [plans/lan-remote-task-book.md](plans/lan-remote-task-book.md) | 任务书：局域网手机遥控页——默认关闭的独立入站 LAN hub（32110 端口、独立于 3000 与 dist）、token/二维码轮换、零外部资源的 H5 手机页、白名单遥控命令、简单防火墙/AP 隔离教程、离线/发布契约例外登记（2026-12-21） | 现行 |
 | [plans/ktv-remote-plan.md](plans/ktv-remote-plan.md) | 改进策划书：局域网 KTV 场景——大屏唱/手机点，手机端去大封面与歌词、点歌搜索、歌单选择与加歌、可视化切换与人声开关（Web 路线 + HTDemucs 模型）、快照/命令/查询通道扩展与分期测试（2026-12-22） | 现行 |
 | [plans/player-page-and-mini.md](plans/player-page-and-mini.md) | 播放页布局层与桌面歌词 / 小窗：四锚点落地的四刀（M2-05）、桌面歌词收口 / 新建小窗 / 删除三选项对照与推荐顺序（M2-06） | 计划 |

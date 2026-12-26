@@ -29,9 +29,9 @@ import LatticeChromeBar from './LatticeChromeBar';
 import LatticeNavCluster from './LatticeNavCluster';
 import LatticeMoreMenu from './LatticeMoreMenu';
 import SmartPlaylistPicker from './SmartPlaylistPicker';
-import { BookUser, Disc3, House, Languages, Settings, Type } from 'lucide-react';
+import { BookUser, Disc3, House, Settings, Type } from 'lucide-react';
 import { openSettings } from '../../../stores/useSettingsModalStore';
-import { openLyricsTranslationWorkspace, openLyricsWorkspace } from '../../../stores/useLyricsWorkspaceStore';
+import { openLyricsHub } from '../../../stores/useLyricsWorkspaceStore';
 import { openMetadataWorkspace } from '../../../stores/useMetadataWorkspaceStore';
 import { SMART_PLAYLISTS, smartPlaylistOf } from '../../../services/discover/smartPlaylists';
 import { openQueuePanel } from '../../../stores/useQueuePanelStore';
@@ -358,13 +358,7 @@ export default function Lattice({
                                     id: 'lyrics-workspace',
                                     label: t('options.openLyricsWorkspace'),
                                     icon: Type,
-                                    onSelect: () => openLyricsWorkspace(),
-                                },
-                                {
-                                    id: 'lyrics-translation',
-                                    label: t('options.openLyricsWorkspaceTranslation'),
-                                    icon: Languages,
-                                    onSelect: () => openLyricsTranslationWorkspace(),
+                                    onSelect: () => openLyricsHub(),
                                 },
                                 {
                                     id: 'metadata-workspace',

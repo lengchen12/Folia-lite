@@ -7,7 +7,7 @@ import * as OpenCC from 'opencc-js';
 
 // src/utils/lyrics/matchScore.ts
 
-const t2sConverter = OpenCC.Converter({ from: 't', to: 'cn' });
+export const t2sConverter = OpenCC.Converter({ from: 't', to: 'cn' });
 
 const SCORE_WEIGHTS = {
     title: 45,

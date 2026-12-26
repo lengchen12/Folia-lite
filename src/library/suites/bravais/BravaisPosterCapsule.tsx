@@ -1,11 +1,11 @@
-import { BookUser, House, Languages, Settings, Type } from 'lucide-react';
+import { BookUser, House, Settings, Type } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 import LatticeChromeBar from '../../../components/app/lattice/LatticeChromeBar';
 import LatticeMoreMenu from '../../../components/app/lattice/LatticeMoreMenu';
 import LatticeNavCluster from '../../../components/app/lattice/LatticeNavCluster';
 import WallBackButton from '../../../components/wall/WallBackButton';
 import type { HomeSectionRow } from '../../app/homeSectionRequest';
-import { openLyricsTranslationWorkspace, openLyricsWorkspace } from '../../../stores/useLyricsWorkspaceStore';
+import { openLyricsHub } from '../../../stores/useLyricsWorkspaceStore';
 import { openMetadataWorkspace } from '../../../stores/useMetadataWorkspaceStore';
 import { openSettings } from '../../../stores/useSettingsModalStore';
 
@@ -45,13 +45,7 @@ export default function BravaisPosterCapsule({ onBack, onGoSection, onGoHome }: 
                             id: 'lyrics-workspace',
                             label: t('options.openLyricsWorkspace'),
                             icon: Type,
-                            onSelect: () => openLyricsWorkspace(),
-                        },
-                        {
-                            id: 'lyrics-translation',
-                            label: t('options.openLyricsWorkspaceTranslation'),
-                            icon: Languages,
-                            onSelect: () => openLyricsTranslationWorkspace(),
+                            onSelect: () => openLyricsHub(),
                         },
                         {
                             id: 'metadata-workspace',

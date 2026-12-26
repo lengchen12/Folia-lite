@@ -72,6 +72,12 @@ Content-Type 检查、限流与连接数上限。token 由主进程独占存于 
 `tools/check-release-layout.mjs` 与 `tools/check-offline.mjs` 白名单；其余文件仍不得出现非回环监听绑定。
 hub 的查询/命令白名单可扩展，仍只入站、同源 token 鉴权（2026-12-23 KTV 查询与点歌/舞台命令沿用此例外）。
 
+### I2·例外：AMLL 在线歌词源（2026-12-25）
+
+仅在用户打开「歌词工作台 → AMLL 在线获取」并显式发起搜索/取原文时，主进程 `electron/amllClient.cjs` 才向固定 origin `https://api.amll.dev` 发 GET 请求（`/v1/lyrics/search`、`/v1/lyrics/get`）；渲染层不发网络请求，只经 preload 暴露的 `amll-lyrics-search` / `amll-lyrics-get` / `amll-lyrics-cancel` 三个第一方 IPC 通道。不带 Cookie/凭据/API key，不跟随重定向，不访问其他主机；单请求 8 s 超时、不自动重试，搜索 JSON ≤1 MB、歌词原文 ≤2 MB（超出丢弃）；429 归为 `rate-limited`，其余失败按类返回；用户可中止，主进程用 AbortController 集合立即取消在途请求。不做磁盘缓存，不发送本地路径、设备信息或曲库内容；关闭浮窗不自动请求。
+
+本地写仅限同页的侧车保存：用户逐条点选并确认后，只写音频同目录、同名基线的 `.ttml` 原始文本（已有同名文件须确认覆盖；不删其他文件、不改音频与标签）。失败按类型回显、不落盘、不重试。
+
 ### D2 · 数据根：dev 也改到 `<repo>/data`，一次性迁移 `data/dev`
 
 - 做法：`applyDevDataPaths` 的 `userData` 从 `<repo>/data/dev` 改为 `<repo>/data`；

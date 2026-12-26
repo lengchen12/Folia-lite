@@ -46,6 +46,12 @@ export type LyricsWorkspaceSong = { id: string; title: string; artist: string };
 
 type LyricsWorkspaceState = {
     open: boolean;
+    /** 卡片式歌词工作台导航浮窗。 */
+    hubOpen: boolean;
+    /** AMLL 在线歌词源浮窗。 */
+    amllSourceOpen: boolean;
+    /** 批量导出逐字稿占位浮窗。 */
+    batchExportOpen: boolean;
     mode: LyricsWorkspaceMode;
     section: LyricsWorkspaceSection;
     /** Translation mode's target song: picked from the library, not the playing one. */
@@ -54,6 +60,13 @@ type LyricsWorkspaceState = {
     /** 打开工作台；已开着时只切模式与分区（不重复开）。 */
     openLyricsWorkspace: (mode?: LyricsWorkspaceMode, section?: LyricsWorkspaceSection) => void;
     closeLyricsWorkspace: () => void;
+    openLyricsHub: () => void;
+    closeLyricsHub: () => void;
+    openAmllSource: () => void;
+    closeAmllSource: () => void;
+    openBatchExport: () => void;
+    closeBatchExport: () => void;
+    returnToLyricsHub: () => void;
     setSection: (section: LyricsWorkspaceSection) => void;
     setTimingMode: (mode: LyricsWorkspaceTimingMode) => void;
     selectTranslationSong: (song: LyricsWorkspaceSong | null) => void;
@@ -61,6 +74,9 @@ type LyricsWorkspaceState = {
 
 export const useLyricsWorkspaceStore = create<LyricsWorkspaceState>()(set => ({
     open: false,
+    hubOpen: false,
+    amllSourceOpen: false,
+    batchExportOpen: false,
     mode: 'timing',
     section: 'content',
     timingMode: 'auto',
@@ -76,12 +92,22 @@ export const useLyricsWorkspaceStore = create<LyricsWorkspaceState>()(set => ({
         const needsPick = nextMode === 'translation' && !state.translationSong;
         return {
             open: true,
+            hubOpen: false,
+            amllSourceOpen: false,
+            batchExportOpen: false,
             mode: nextMode,
             section: needsPick ? 'select' : kept,
             timingMode: nextMode === 'timing' ? 'auto' : state.timingMode,
         };
     }),
     closeLyricsWorkspace: () => set({ open: false }),
+    openLyricsHub: () => set({ open: false, hubOpen: true, amllSourceOpen: false, batchExportOpen: false }),
+    closeLyricsHub: () => set({ hubOpen: false }),
+    openAmllSource: () => set({ open: false, hubOpen: false, amllSourceOpen: true, batchExportOpen: false }),
+    closeAmllSource: () => set({ amllSourceOpen: false }),
+    openBatchExport: () => set({ open: false, hubOpen: false, amllSourceOpen: false, batchExportOpen: true }),
+    closeBatchExport: () => set({ batchExportOpen: false }),
+    returnToLyricsHub: () => set({ open: false, hubOpen: true, amllSourceOpen: false, batchExportOpen: false }),
     setSection: section => set({ section }),
     setTimingMode: timingMode => set({ timingMode }),
     selectTranslationSong: translationSong => set({ translationSong }),
@@ -96,6 +122,14 @@ export const openLyricsTranslationWorkspace = (section?: LyricsWorkspaceSection)
     useLyricsWorkspaceStore.getState().openLyricsWorkspace('translation', section);
 
 export const closeLyricsWorkspace = () => useLyricsWorkspaceStore.getState().closeLyricsWorkspace();
+
+export const openLyricsHub = () => useLyricsWorkspaceStore.getState().openLyricsHub();
+export const closeLyricsHub = () => useLyricsWorkspaceStore.getState().closeLyricsHub();
+export const openAmllSource = () => useLyricsWorkspaceStore.getState().openAmllSource();
+export const closeAmllSource = () => useLyricsWorkspaceStore.getState().closeAmllSource();
+export const openBatchExport = () => useLyricsWorkspaceStore.getState().openBatchExport();
+export const closeBatchExport = () => useLyricsWorkspaceStore.getState().closeBatchExport();
+export const returnToLyricsHub = () => useLyricsWorkspaceStore.getState().returnToLyricsHub();
 
 export const setLyricsWorkspaceSection = (section: LyricsWorkspaceSection) =>
     useLyricsWorkspaceStore.getState().setSection(section);

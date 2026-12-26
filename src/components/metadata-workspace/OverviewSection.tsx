@@ -1,6 +1,6 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import { BookOpen, ChevronLeft, ChevronRight, FileAudio, FileText, Gauge, Image as ImageIcon, Layers, ListMusic } from 'lucide-react';
+import { ChevronLeft, ChevronRight, Gauge, Image as ImageIcon, Layers, ListMusic } from 'lucide-react';
 import type { LocalPlaylist } from '../../types';
 import {
     METADATA_PAGE_SIZE,
@@ -17,6 +17,7 @@ import {
 import { analyzeMissingKeyBpm, readKeyBpmCache, type KeyBpmCache } from '../../services/analysis/keyBpmAnalysis';
 import { Bar, Btn, Hint, SearchInput, Select } from './ui';
 import QualityBadge from '../shared/QualityBadge';
+import { LyricsStateIcons } from './LyricsStateIcons';
 import { useSettingsKitTheme } from '../modal/settings/kit/kitTheme';
 
 // src/components/metadata-workspace/OverviewSection.tsx
@@ -39,23 +40,6 @@ type OverviewSectionProps = {
 // 列宽顺序：封面 32 / 标题 / 音质 56 / 专辑 / 备注 / BPM+调性 76 / 歌词三态 90（3×30）/ 产物 64（40+24）/ 问题 86。
 // 用 minmax(0, Nfr) 而不是固定宽度：窗口变窄时文字列一起缩，不会把面板撑出横向滚动条。
 export const ROW_GRID = 'grid grid-cols-[32px_minmax(0,1.9fr)_56px_minmax(0,1.6fr)_minmax(0,1.6fr)_76px_90px_64px_86px] items-center gap-3 px-2';
-
-const LyricsIcon: React.FC<{ on: boolean; tone: string; title: string; source: string; children: React.ReactNode }> = ({
-    on,
-    tone,
-    title,
-    source,
-    children,
-}) => (
-    <span
-        data-lyrics-source={source}
-        data-on={on ? 'true' : 'false'}
-        title={title}
-        className={`flex w-[30px] justify-center ${on ? tone : 'text-[color:var(--st-line)]'}`}
-    >
-        {children}
-    </span>
-);
 
 const ArtifactIcon: React.FC<{ on: boolean; title: string; kind: string; width: number; children: React.ReactNode }> = ({
     on,
@@ -316,15 +300,7 @@ const OverviewSection: React.FC<OverviewSectionProps> = ({ rows, playlists, load
                                     </span>
                                 </span>
                                 <span className="flex items-center" data-metadata-lyrics={row.songId}>
-                                    <LyricsIcon source="library" on={row.lyrics.library} tone="text-[color:var(--st-ok)]" title={t('metadataWorkspace.lyricsLibrary')}>
-                                        <BookOpen size={14} />
-                                    </LyricsIcon>
-                                    <LyricsIcon source="embedded" on={row.lyrics.embedded} tone="text-[color:var(--st-t1)]" title={t('metadataWorkspace.lyricsEmbedded')}>
-                                        <FileAudio size={14} />
-                                    </LyricsIcon>
-                                    <LyricsIcon source="sidecar" on={row.lyrics.sidecar} tone="text-[color:var(--st-t2)]" title={t('metadataWorkspace.lyricsSidecar')}>
-                                        <FileText size={14} />
-                                    </LyricsIcon>
+                                    <LyricsStateIcons lyrics={row.lyrics} />
                                 </span>
                                 <span className="flex items-center" data-metadata-artifacts={row.songId}>
                                     <ArtifactIcon kind="cover" on={row.artifacts.cover} width={40} title={t('metadataWorkspace.artifactCover')}>
