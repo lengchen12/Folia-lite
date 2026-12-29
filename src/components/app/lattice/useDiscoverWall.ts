@@ -19,7 +19,11 @@ import { smartPlaylistOf } from '../../../services/discover/smartPlaylists';
 import { DISCOVER_SECTION_FILL } from '../../../services/discover/limits';
 import type { TodayPick } from '../../../services/discover/todayPicks';
 
-import { ensureTodayReview, todayReviewSignature } from '../../../services/discover/todayReview';
+import {
+    ensureTodayReview,
+    readTodayReviewPreview,
+    todayReviewSignature,
+} from '../../../services/discover/todayReview';
 import { dayKeyOf } from '../../../services/discover/seededDraw';
 import { useSmartPlaylistSettingsStore } from '../../../stores/useSmartPlaylistSettingsStore';
 import { markStartupOnce } from '../../../services/debug/startupTrace';
@@ -227,6 +231,15 @@ export const useDiscoverWall = ({ isOn }: { isOn: boolean }): SmartPlaylistWall 
         }
         const signature = todayReviewSignature({ day: dayKeyOf(data.now), nonce });
         let cancelled = false;
+        // 先显示上一次的评语（哪怕还是换一批/昨天的），等新评语回来再替换；否则冷启动遇到慢请求时
+        // 标题卡会空几十秒。缓存读取失败不打扰主流程。
+        void readTodayReviewPreview()
+            .then(preview => {
+                if (!cancelled && preview) {
+                    setReview(previous => previous?.text === preview ? previous : { key: signature, text: preview });
+                }
+            })
+            .catch(() => undefined);
         void ensureTodayReview({
             signature,
             picks,

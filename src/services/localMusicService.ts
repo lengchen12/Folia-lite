@@ -55,7 +55,10 @@ type EmbeddedMetadata = EmbeddedMetadataResult;
 // 判外挂（见 utils/lyrics/localSongLyricInventory.ts），所以不会被误判成「从来没有外挂」。
 // 14（2026-12-03）：开始采集流派（genres）。升一版让每一行重新读一次标签，否则现有曲库的
 // 「流派 → 纯音乐」标记永远空着；这一次同样只碰行内字段，id 与播放统计不动。
-export const EMBEDDED_METADATA_VERSION = 14;
+// 15（2026-12-29）：music-metadata 13.3.0 升级后，旧版本解析失败的行（例如一组标签完整的
+// FLAC 仍被记成 filename / version 14）不会命中复用条件。升一版让下一次扫描重新读取并
+// 覆盖这些过期的 filename 元数据，行 id 与播放统计仍保持不变。
+export const EMBEDDED_METADATA_VERSION = 15;
 
 /**
  * 这一行说它有歌词，但正文是空的。
@@ -2139,6 +2142,7 @@ async function importFolderContents(dirHandle: FileSystemDirectoryHandle, expect
         }
 
         const importedSongs = [...diffPlan.reusedSongs];
+        let adoptedPresentIds = new Set<string>();
         try {
             const persistStartedAt = performance.now();
             const reusedToWrite = [...reusedNeedingKey, ...reusedNeedingAvailability];
@@ -2154,6 +2158,27 @@ async function importFolderContents(dirHandle: FileSystemDirectoryHandle, expect
             }
             console.log(`[LocalMusic][Import] Persisted ${songsToPersist.length} changed songs in ${formatImportDuration(performance.now() - persistStartedAt)}.`);
             importedSongs.push(...songsToPersist);
+
+            // 库里已经有一个 present 文件与一条 missing 旧行恰好一一对应同一份文件指纹时，
+            // 新扫描/增量扫描不会再给出 arrivals + removed 的成对信号（例如目录改名被拆成两次扫描），
+            // 旧行会永远留在待匹配里。保存成功后按全库做一次严格一对一指纹认领：
+            // 旧行沿用原 id/历史，新行吸收合并；多候选或不可读保留的行都不猜。
+            try {
+                const { adoptUniqueFingerprintMissingRows } = await import('./library/songDockets');
+                const adoption = await adoptUniqueFingerprintMissingRows(diffPlan.keptUnreadableSongIds);
+                if (adoption.adopted.length > 0) {
+                    adoptedPresentIds = new Set(adoption.adopted.map(item => item.presentId));
+                    for (const item of adoption.adopted) {
+                        const merged = await getLocalSong(item.missingId);
+                        const presentIndex = importedSongs.findIndex(song => song.id === item.presentId);
+                        if (!merged) continue;
+                        if (presentIndex >= 0) importedSongs[presentIndex] = merged;
+                    }
+                    console.log(`[LocalMusic][Import] ${adoption.adopted.length} missing row(s) adopted a unique present file by fingerprint.`);
+                }
+            } catch (adoptionError) {
+                console.warn('[LocalMusic][Import] Automatic fingerprint adoption failed; missing rows were left for manual matching.', adoptionError);
+            }
         } catch (saveError) {
             console.error('Failed to save imported songs:', saveError);
             songsToPersist.forEach(song => fileHandleMap.delete(song.id));
@@ -2162,7 +2187,12 @@ async function importFolderContents(dirHandle: FileSystemDirectoryHandle, expect
 
         console.log(`[LocalMusic][Import] Finished importing "${rootFolderName}" with ${importedSongs.length}/${diffPlan.totalAudioFiles} available songs in ${formatImportDuration(performance.now() - importStartedAt)}.`);
         notifyLocalMusicUpdated();
-        void hydrateImportedSongsInBackground(rootFolderName, songsToPersist).catch(error => {
+        // 自动认领会把 present 行合并到一个 missing 旧 id 下；若仍把原 present 行交给后台补全，
+        // 分批保存会把刚合并掉的 present 行重新写回来。
+        const hydrationSongs = adoptedPresentIds.size > 0
+            ? songsToPersist.filter(song => !adoptedPresentIds.has(song.id))
+            : songsToPersist;
+        void hydrateImportedSongsInBackground(rootFolderName, hydrationSongs).catch(error => {
             console.error(`[LocalMusic][Import] Background metadata hydration failed for "${rootFolderName}":`, error);
         });
 

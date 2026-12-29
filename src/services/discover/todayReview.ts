@@ -71,6 +71,17 @@ export const readTodayReview = async (signature: string): Promise<string | null>
 };
 
 /**
+ * The most recent review text already on disk, regardless of which draw it was written for.
+ * The wall shows this immediately on a cold start while the request for today's draw is in flight,
+ * so a changed signature never turns the heading card blank for the duration of a slow model call.
+ */
+export const readTodayReviewPreview = async (): Promise<string | null> => {
+    const cached = await readCache();
+    const previous = cached?.review ?? cached?.fallback;
+    return typeof previous === 'string' && previous.trim() ? previous : null;
+};
+
+/**
  * A set whose call just failed, and when. A page that re-renders must not ask again and again: a
  * broken configuration would otherwise cost one request per render (the wall rebuilds on every
  * listen), and the listener would see a failing card with no way to stop it. Same set, same

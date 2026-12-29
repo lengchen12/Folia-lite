@@ -20,6 +20,12 @@ vi.mock('../../../src/services/discover/discoverSnapshot', () => ({
 vi.mock('../../../src/services/playbackAdapters', () => ({
     buildLocalQueue: (songs: unknown[]) => songs,
 }));
+const reviewMocks = vi.hoisted(() => ({
+    ensureTodayReview: vi.fn(),
+    readTodayReviewPreview: vi.fn(),
+    todayReviewSignature: vi.fn(({ day, nonce }: { day: string; nonce: number }) => `${day}#${nonce}`),
+}));
+vi.mock('../../../src/services/discover/todayReview', () => reviewMocks);
 
 import { useDiscoverWall, type SmartPlaylistWall } from '../../../src/components/app/lattice/useDiscoverWall';
 import { loadDiscoverData, type DiscoverData } from '../../../src/services/discover/loadDiscover';
@@ -27,6 +33,7 @@ import { readDiscoverSnapshot, saveDiscoverSnapshot, type DiscoverSnapshot } fro
 import { smartPlaylistOf } from '../../../src/services/discover/smartPlaylists';
 import { dayKeyOf } from '../../../src/services/discover/seededDraw';
 import { useAppViewStore } from '../../../src/stores/useAppViewStore';
+import { useSmartPlaylistSettingsStore } from '../../../src/stores/useSmartPlaylistSettingsStore';
 import type { LocalSong } from '../../../src/types';
 import type { DiscoverSection } from '../../../src/types/localDiscover';
 
@@ -112,6 +119,8 @@ beforeEach(() => {
     vi.clearAllMocks();
     vi.mocked(readDiscoverSnapshot).mockResolvedValue(null);
     vi.mocked(saveDiscoverSnapshot).mockResolvedValue(undefined);
+    reviewMocks.ensureTodayReview.mockReturnValue(new Promise(() => {}));
+    reviewMocks.readTodayReviewPreview.mockResolvedValue(null);
     useAppViewStore.setState({ discoverPlaylist: 'new', discoverNonce: 0 });
 });
 
@@ -192,5 +201,22 @@ describe('useDiscoverWall — first-paint snapshot', () => {
         expect(wall().sections).toEqual([]);
         expect(wall().canReroll).toBe(false);
         expect(wall().emptyText).toBe(smartPlaylistOf('new').emptyKey);
+    });
+});
+
+describe('useDiscoverWall — review preview', () => {
+    it('shows the previous review while the review for this draw is still in flight', async () => {
+        vi.mocked(loadDiscoverData).mockResolvedValue(freshSongData());
+        reviewMocks.readTodayReviewPreview.mockResolvedValue('previous review');
+        reviewMocks.ensureTodayReview.mockReturnValue(new Promise(() => {}));
+        useAppViewStore.setState({ discoverPlaylist: 'today', discoverNonce: 0 });
+        useSmartPlaylistSettingsStore.setState({ todayReviewEnabled: true });
+
+        const wall = mount();
+        await flushMicrotasks();
+
+        expect(reviewMocks.readTodayReviewPreview).toHaveBeenCalled();
+        expect(Array.from(wall().notes.values())).toContain('previous review');
+        act(() => useSmartPlaylistSettingsStore.setState({ todayReviewEnabled: false }));
     });
 });

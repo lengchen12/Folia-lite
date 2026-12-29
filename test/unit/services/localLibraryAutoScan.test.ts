@@ -9,6 +9,8 @@ import {
     stopLocalLibraryAutoScan,
 } from '@/services/localLibraryAutoScan';
 import { useLocalLibrarySettingsStore } from '@/stores/useLocalLibrarySettingsStore';
+import { usePlaybackStore } from '@/stores/usePlaybackStore';
+import { PlayerState } from '@/types';
 import type { LocalLibraryChangeRecordLike } from '@/types/localLibraryWatch';
 
 // test/unit/services/localLibraryAutoScan.test.ts
@@ -60,7 +62,13 @@ describe('local library auto scan', () => {
         observers.length = 0;
         vi.mocked(resyncFolder).mockReset();
         vi.mocked(getDirHandles).mockReset();
-        vi.stubGlobal('window', { FileSystemObserver: FakeFileSystemObserver, addEventListener: vi.fn(), removeEventListener: vi.fn() });
+        vi.stubGlobal('window', {
+            FileSystemObserver: FakeFileSystemObserver,
+            addEventListener: vi.fn(),
+            removeEventListener: vi.fn(),
+            setTimeout: globalThis.setTimeout,
+            clearTimeout: globalThis.clearTimeout,
+        });
         useLocalLibrarySettingsStore.setState({ autoScanEnabled: true });
         vi.mocked(getDirHandles).mockResolvedValue({
             Music: rootHandle('Music') as unknown as FileSystemDirectoryHandle,
@@ -135,6 +143,19 @@ describe('local library auto scan', () => {
         rescanLocalLibraryRoots();
         await vi.advanceTimersByTimeAsync(1);
 
+        expect(resyncFolder).toHaveBeenCalledWith('Music', { announceUnavailable: false });
+        expect(resyncFolder).toHaveBeenCalledWith('Other', { announceUnavailable: false });
+    });
+
+    it('runs the startup catch-up scan while music is playing', async () => {
+        vi.mocked(resyncFolder).mockResolvedValue([]);
+        usePlaybackStore.setState({ playerState: PlayerState.PLAYING });
+
+        await vi.advanceTimersByTimeAsync(9_000);
+        expect(resyncFolder).not.toHaveBeenCalled();
+
+        await vi.advanceTimersByTimeAsync(1_000);
+        await vi.advanceTimersByTimeAsync(100);
         expect(resyncFolder).toHaveBeenCalledWith('Music', { announceUnavailable: false });
         expect(resyncFolder).toHaveBeenCalledWith('Other', { announceUnavailable: false });
     });
