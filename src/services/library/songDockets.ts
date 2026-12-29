@@ -3,6 +3,8 @@ import type { LocalPlaylist, LocalSong } from '../../types';
 import type { PlayDaily, SongTombstone } from '../../types/localHistory';
 import type { SongAffinity } from '../../types/taste';
 import {
+    findOneWayUniqueFingerprintMatches,
+    fingerprintOfSong,
     identityKeyOfSong,
     normalizeIdentityText,
 } from '../localMusicIdentity';
@@ -614,28 +616,60 @@ const toLegacyPreview = (preview: MergeSongsPreview): SongMatchPreview => ({
     playlistEntries: preview.playlistEntries,
 });
 
-const _internalMerge = async (
-    options: MergeSongsOptions & { legacyTarget?: 'docket' | 'missing' },
-): Promise<SongMergeResult> => {
+type MergeOutcome = {
+    keepId: string;
+    mergeId: string;
+    fileSourceId: string;
+    now: number;
+    merged: LocalSong;
+};
+
+const mergeTransactionTables = () => [
+    appDatabase.local_music,
+    appDatabase.local_music_tombstones,
+    appDatabase.play_events,
+    appDatabase.play_daily,
+    appDatabase.local_playlists,
+    appDatabase.song_affinity,
+    appDatabase.local_library_assignments,
+];
+
+class MergeGroupAbort extends Error {
+    readonly result: SongMergeResult;
+
+    constructor(result: SongMergeResult) {
+        super('merge group rolled back');
+        this.result = result;
+    }
+}
+
+const logMergeOutcome = (outcome: MergeOutcome): void => {
+    console.info('[LocalMusic][Match]', {
+        at: new Date(outcome.now).toISOString(),
+        from: outcome.mergeId,
+        to: outcome.keepId,
+        title: outcome.merged.title,
+        playCount: outcome.merged.playCount ?? 0,
+        addedAt: outcome.merged.addedAt,
+    });
+};
+
+/**
+ * Applies one merge inside the caller's active Dexie transaction. It deliberately does not open a
+ * transaction, finalize caches, or log: pair merges, whole-group merges and automatic adoption all
+ * share this body so a multi-row operation can roll the entire set back if any row is stale.
+ */
+const applyInternalMerge = async (
+    options: MergeSongsOptions & { legacyTarget?: 'docket' | 'missing'; deferFinalize?: boolean },
+): Promise<{ result: SongMergeResult; outcome: MergeOutcome | null }> => {
     const keepId = options.keepId;
     const mergeId = options.mergeId;
     const now = options.now ?? Date.now();
-    if (keepId === mergeId) return { ok: false, reason: 'same-song' };
+    if (keepId === mergeId) return { result: { ok: false, reason: 'same-song' }, outcome: null };
     const fileSourceSide = options.keepFileFrom ?? 'keep';
-    let effect: { fileSourceId: string; merged: LocalSong } | null = null;
+    let effect: MergeOutcome | null = null;
 
-    const result = await appDatabase.transaction(
-        'rw',
-        [
-            appDatabase.local_music,
-            appDatabase.local_music_tombstones,
-            appDatabase.play_events,
-            appDatabase.play_daily,
-            appDatabase.local_playlists,
-            appDatabase.song_affinity,
-            appDatabase.local_library_assignments,
-        ],
-        async (): Promise<SongMergeResult> => {
+    const result = await (async (): Promise<SongMergeResult> => {
             const [keepLocal, mergeLocal, keepDock, mergeDock] = await Promise.all([
                 appDatabase.local_music.get(keepId),
                 appDatabase.local_music.get(mergeId),
@@ -699,27 +733,39 @@ const _internalMerge = async (
             }
             if (keepDock) await appDatabase.local_music_tombstones.delete(keepId);
             if (mergeDock) await appDatabase.local_music_tombstones.delete(mergeId);
-            effect = { fileSourceId: fileSourceSide === 'merge' ? mergeId : keepId, merged };
+            effect = {
+                keepId,
+                mergeId,
+                fileSourceId: fileSourceSide === 'merge' ? mergeId : keepId,
+                now,
+                merged,
+            };
             return {
                 ok: true,
                 mergedId: keepId,
                 absorbedRowAfter: presentKeepLocal && presentMergeLocal ? 'hidden-merged' : 'deleted',
             };
-        },
-    );
-    const outcome = effect as { fileSourceId: string; merged: LocalSong } | null;
-    if (!result.ok || !outcome) return result;
-    await finalizeSongMerge(keepId, mergeId, outcome.fileSourceId);
-    console.info('[LocalMusic][Match]', {
-        at: new Date(now).toISOString(),
-        from: mergeId,
-        to: keepId,
-        title: outcome.merged.title,
-        playCount: outcome.merged.playCount ?? 0,
-        addedAt: outcome.merged.addedAt,
-    });
-    return result;
+        })();
+    const outcome = effect as MergeOutcome | null;
+    return { result, outcome: result.ok ? outcome : null };
 };
+
+const executeInternalMerge = async (
+    options: MergeSongsOptions & { legacyTarget?: 'docket' | 'missing'; deferFinalize?: boolean },
+): Promise<{ result: SongMergeResult; outcome: MergeOutcome | null }> => {
+    const applied = await appDatabase.transaction('rw', mergeTransactionTables(), () => applyInternalMerge(options));
+    if (!applied.result.ok || !applied.outcome) return applied;
+    const { outcome } = applied;
+    if (!options.deferFinalize) {
+        await finalizeSongMerge(outcome.keepId, outcome.mergeId, outcome.fileSourceId);
+    }
+    logMergeOutcome(outcome);
+    return applied;
+};
+
+const _internalMerge = async (
+    options: MergeSongsOptions & { legacyTarget?: 'docket' | 'missing' },
+): Promise<SongMergeResult> => (await executeInternalMerge(options)).result;
 
 /**
  * Merges two library rows (or a row and a legacy docket). The keep id survives, counters are summed,
@@ -765,6 +811,198 @@ export const previewMergeSongs = async (options: MergeSongsOptions): Promise<Mer
     );
 };
 
+export interface MergeSongGroupOptions {
+    keepId: string;
+    /** Every other row in the group; all of them are absorbed into `keepId`. */
+    mergeIds: readonly string[];
+    now?: number;
+}
+
+export interface MergeSongsGroupAbsorbedFile {
+    id: string;
+    filePath: string;
+    fileName: string;
+    durationMs: number;
+}
+
+export interface MergeSongsGroupPreview extends Omit<
+    MergeSongsPreview,
+    'absorbedFilePath' | 'absorbedFileName' | 'absorbedDurationMs' | 'absorbedRowAfter'
+> {
+    absorbedFiles: MergeSongsGroupAbsorbedFile[];
+    absorbedCount: number;
+    absorbedIds: string[];
+}
+
+const chooseRatingAfterGroupMerge = async (
+    keepId: string,
+    mergeIds: readonly string[],
+): Promise<{ chosenShelfId: string | null; before: string[]; after: string[] }> => {
+    const playlists = await appDatabase.local_playlists.toArray();
+    const ratingShelves = playlists.filter(playlist => ratingOfPlaylist(playlist) !== null);
+    const allIds = [keepId, ...mergeIds];
+    const beforeRatings = new Set<number>();
+    for (const playlist of ratingShelves) {
+        if (!allIds.some(id => playlist.songIds.includes(id))) continue;
+        const rating = ratingOfPlaylist(playlist);
+        if (rating !== null) beforeRatings.add(rating);
+    }
+    const pick = (id: string): { shelfId: string | null; rating: SongRating | null } => {
+        let bestRating: SongRating | null = null;
+        let bestShelf: string | null = null;
+        for (const playlist of ratingShelves) {
+            if (!playlist.songIds.includes(id)) continue;
+            const rating = ratingOfPlaylist(playlist);
+            if (rating !== null && (bestRating === null || rating > bestRating)) {
+                bestRating = rating;
+                bestShelf = playlist.id;
+            }
+        }
+        return { shelfId: bestShelf, rating: bestRating };
+    };
+    let chosen = pick(keepId);
+    if (chosen.rating === null) {
+        for (const mergeId of mergeIds) {
+            const candidate = pick(mergeId);
+            if (candidate.rating !== null) {
+                chosen = candidate;
+                break;
+            }
+        }
+    }
+    const before = Array.from(beforeRatings)
+        .sort((a, b) => a - b)
+        .map(rating => ratingShelfName(rating as SongRating));
+    const after = chosen.rating === null ? [] : [ratingShelfName(chosen.rating)];
+    return { chosenShelfId: chosen.shelfId, before, after };
+};
+
+const playlistKeepCountAfterMerges = (
+    songIds: readonly string[],
+    mergeIds: readonly string[],
+    keepId: string,
+): number => {
+    let ids = [...songIds];
+    for (const mergeId of mergeIds) ids = repointSongIds(ids, mergeId, keepId);
+    return ids.filter(id => id === keepId).length;
+};
+
+/**
+ * Preview for merging a whole duplicate group: the kept row supplies file, title, album, cover
+ * and lyrics, while every other member's counters, history, playlists and ratings are combined.
+ */
+export const previewMergeSongGroup = async (
+    options: MergeSongGroupOptions,
+): Promise<MergeSongsGroupPreview | null> => {
+    const keepId = options.keepId;
+    const mergeIds = Array.from(new Set(options.mergeIds)).filter(id => id !== keepId);
+    if (mergeIds.length === 0) return null;
+    const rows = await appDatabase.local_music.bulkGet([keepId, ...mergeIds]);
+    if (rows.some(row => row === undefined)) return null;
+    const presentRows = rows as LocalSong[];
+    const keepRow = presentRows[0];
+    const others = presentRows.slice(1);
+    if (isLocalSongMissing(keepRow) || keepRow.hiddenByUser || keepRow.mergedIntoId) return null;
+    if (others.some(row => isLocalSongMissing(row) || row.hiddenByUser || row.mergedIntoId)) return null;
+
+    const allRows = [keepRow, ...others];
+    const allIds = allRows.map(row => row.id);
+    const [historyEvents, playlists, ratings] = await Promise.all([
+        appDatabase.play_events.where('songId').anyOf(allIds).count(),
+        appDatabase.local_playlists.toArray(),
+        chooseRatingAfterGroupMerge(keepId, mergeIds),
+    ]);
+    const playlistEntries = playlists.reduce((total, playlist) => (
+        total + playlistKeepCountAfterMerges(playlist.songIds, mergeIds, keepId)
+    ), 0);
+    let playCount: number | undefined;
+    let completedCount: number | undefined;
+    let skipCount: number | undefined;
+    let totalHeardMs: number | undefined;
+    let lastPlayedAt: number | undefined;
+    for (const row of allRows) {
+        playCount = sumOptional(playCount, row.playCount);
+        completedCount = sumOptional(completedCount, row.completedCount);
+        skipCount = sumOptional(skipCount, row.skipCount);
+        totalHeardMs = sumOptional(totalHeardMs, row.totalHeardMs);
+        lastPlayedAt = maxDefined(lastPlayedAt, row.lastPlayedAt);
+    }
+    return {
+        playCount: playCount ?? 0,
+        completedCount: completedCount ?? 0,
+        skipCount: skipCount ?? 0,
+        totalHeardMs: totalHeardMs ?? 0,
+        ...(lastPlayedAt === undefined ? {} : { lastPlayedAt }),
+        addedAt: earliestAddedAt(...allRows.map(row => row.addedAt)),
+        historyEvents,
+        playlistEntries,
+        ratingBefore: ratings.before,
+        ratingAfter: ratings.after,
+        keptFilePath: keepRow.filePath,
+        keptFileName: keepRow.fileName,
+        keptFileSize: keepRow.fileSize,
+        keptDurationMs: keepRow.duration,
+        absorbedFiles: others.map(row => ({
+            id: row.id,
+            filePath: row.filePath,
+            fileName: row.fileName,
+            durationMs: row.duration,
+        })),
+        absorbedCount: mergeIds.length,
+        absorbedIds: mergeIds,
+    };
+};
+
+/**
+ * Merges every row in a duplicate group into `keepId`. All rows must still be present and
+ * unmerged; the whole group is validated before the first write and the writes run in one
+ * transaction, so a stale row rolls the earlier pairs back instead of leaving a half-merged group.
+ * The kept row's file and metadata survive and each absorbed present row is kept hidden with
+ * `mergedIntoId`, exactly like a pair merge. Finalization (cache rekey, queue remap, refresh)
+ * runs once after the transaction commits.
+ */
+export const mergeSongGroup = async (options: MergeSongGroupOptions): Promise<SongMergeResult> => {
+    const keepId = options.keepId;
+    const mergeIds = Array.from(new Set(options.mergeIds));
+    if (mergeIds.includes(keepId)) return { ok: false, reason: 'same-song' };
+    if (mergeIds.length === 0) return { ok: false, reason: 'missing-song' };
+    const now = options.now ?? Date.now();
+    const rows = await appDatabase.local_music.bulkGet([keepId, ...mergeIds]);
+    const keepRow = rows[0];
+    if (!keepRow) return { ok: false, reason: 'missing-docket' };
+    if (keepRow.mergedIntoId) return { ok: false, reason: 'merged-song' };
+    if (isLocalSongMissing(keepRow) || keepRow.hiddenByUser) return { ok: false, reason: 'missing-docket' };
+    for (const row of rows.slice(1)) {
+        if (!row) return { ok: false, reason: 'missing-song' };
+        if (row.mergedIntoId) return { ok: false, reason: 'merged-song' };
+        if (isLocalSongMissing(row) || row.hiddenByUser) return { ok: false, reason: 'missing-song' };
+    }
+    let outcomes: MergeOutcome[] = [];
+    try {
+        outcomes = await appDatabase.transaction('rw', mergeTransactionTables(), async () => {
+            const collected: MergeOutcome[] = [];
+            for (const mergeId of mergeIds) {
+                const { result, outcome } = await applyInternalMerge({
+                    keepId,
+                    mergeId,
+                    keepFileFrom: 'keep',
+                    now,
+                    deferFinalize: true,
+                });
+                if (!result.ok) throw new MergeGroupAbort(result);
+                if (outcome) collected.push(outcome);
+            }
+            return collected;
+        });
+    } catch (error) {
+        if (error instanceof MergeGroupAbort) return error.result;
+        throw error;
+    }
+    for (const outcome of outcomes) logMergeOutcome(outcome);
+    await finalizeSongMergeOutcomes(outcomes);
+    return { ok: true, mergedId: keepId, absorbedRowAfter: 'hidden-merged' };
+};
+
 const songScopedTokens = (songId: string): string[] => [
     `local:${songId}`,
     `lyrics_draft_v1_${songId}`,
@@ -796,27 +1034,34 @@ const clearSongScopedCaches = async (songIds: readonly string[]): Promise<void> 
  * survives, the kept id's old entries describe a different file and are dropped instead.
  */
 const migrateSongScopedCaches = async (
-    keepId: string,
-    mergeId: string,
-    resetKeep: boolean,
+    moves: readonly { keepId: string; mergeId: string; resetKeep: boolean }[],
 ): Promise<void> => {
-    const mergeTokens = songScopedTokens(mergeId);
-    const keepTokens = songScopedTokens(keepId);
+    if (moves.length === 0) return;
     for (const table of [appDatabase.api_cache, appDatabase.user_cache, appDatabase.media_cache, appDatabase.metadata_cache]) {
-        const entries = await table.toArray();
-        for (const entry of entries) {
-            const key = entry.key;
-            if (resetKeep && isSongScopedCacheKey(key, [keepId])) {
-                await table.delete(key);
-                continue;
+        const original = await table.toArray();
+        const entries = new Map(original.map(entry => [entry.key, entry]));
+        for (const { keepId, mergeId, resetKeep } of moves) {
+            const mergeTokens = songScopedTokens(mergeId);
+            const keepTokens = songScopedTokens(keepId);
+            if (resetKeep) {
+                for (const key of Array.from(entries.keys())) {
+                    if (isSongScopedCacheKey(key, [keepId])) entries.delete(key);
+                }
             }
-            const tokenIndex = mergeTokens.findIndex(token => key.includes(token));
-            if (tokenIndex < 0) continue;
-            const targetKey = key.replace(mergeTokens[tokenIndex], keepTokens[tokenIndex]);
-            if (!(await table.get(targetKey))) {
-                await table.put({ ...entry, key: targetKey });
+            for (const [key, entry] of Array.from(entries)) {
+                const tokenIndex = mergeTokens.findIndex(token => key.includes(token));
+                if (tokenIndex < 0) continue;
+                const targetKey = key.replace(mergeTokens[tokenIndex], keepTokens[tokenIndex]);
+                if (!entries.has(targetKey)) entries.set(targetKey, { ...entry, key: targetKey });
+                entries.delete(key);
             }
-            await table.delete(key);
+        }
+        const originalByKey = new Map(original.map(entry => [entry.key, entry]));
+        for (const key of originalByKey.keys()) {
+            if (!entries.has(key)) await table.delete(key);
+        }
+        for (const [key, entry] of entries) {
+            if (originalByKey.get(key) !== entry) await table.put(entry);
         }
     }
 };
@@ -854,9 +1099,14 @@ const remapPlaybackQueueAfterMerge = (keepId: string, mergeId: string): void => 
     }
 };
 
-const finalizeSongMerge = async (keepId: string, mergeId: string, fileSourceId: string): Promise<void> => {
-    if (fileSourceId === mergeId) moveLocalSongFileHandle(mergeId, keepId);
-    else deleteLocalSongFileHandle(mergeId);
+const finalizeSongMergeOutcomes = async (
+    outcomes: readonly { keepId: string; mergeId: string; fileSourceId: string }[],
+): Promise<void> => {
+    if (outcomes.length === 0) return;
+    for (const { keepId, mergeId, fileSourceId } of outcomes) {
+        if (fileSourceId === mergeId) moveLocalSongFileHandle(mergeId, keepId);
+        else deleteLocalSongFileHandle(mergeId);
+    }
     const bestEffort = async (work: Promise<unknown>): Promise<void> => {
         try {
             await work;
@@ -866,17 +1116,25 @@ const finalizeSongMerge = async (keepId: string, mergeId: string, fileSourceId: 
         }
     };
     await Promise.all([
-        bestEffort(removeCachedCover(`cover_local_${keepId}`)),
-        bestEffort(removeCachedCover(`cover_local_${mergeId}`)),
-        bestEffort(migrateSongScopedCaches(keepId, mergeId, fileSourceId === mergeId)),
+        ...outcomes.map(({ keepId, mergeId }) => bestEffort(removeCachedCover(`cover_local_${keepId}`))),
+        ...outcomes.map(({ mergeId }) => bestEffort(removeCachedCover(`cover_local_${mergeId}`))),
+        bestEffort(migrateSongScopedCaches(outcomes.map(({ keepId, mergeId, fileSourceId }) => ({
+            keepId,
+            mergeId,
+            resetKeep: fileSourceId === mergeId,
+        })))),
     ]);
-    remapPlaybackQueueAfterMerge(keepId, mergeId);
+    for (const { keepId, mergeId } of outcomes) remapPlaybackQueueAfterMerge(keepId, mergeId);
     notifyLocalMusicUpdated();
     if (typeof window !== 'undefined') {
         void import('../artifactHousekeeping')
             .then(module => module.sweepOrphanArtifacts())
             .catch(() => undefined);
     }
+};
+
+const finalizeSongMerge = async (keepId: string, mergeId: string, fileSourceId: string): Promise<void> => {
+    await finalizeSongMergeOutcomes([{ keepId, mergeId, fileSourceId }]);
 };
 
 /** What the panel shows before the user confirms: the counters after the merge, and what moves. */
@@ -951,6 +1209,176 @@ export const matchSongToMissingRow = async (
     });
     if (!result.ok) return { ok: false, reason: toLegacyMergeErrorReason(result.reason) };
     return { ok: true, mergedId: result.mergedId };
+};
+
+export interface AutomaticFingerprintAdoption {
+    /** 被自动认领/并入的 missing id 与对应 present id；同一 present 可以对应多条 missing。 */
+    adopted: { missingId: string; presentId: string }[];
+}
+
+/** Same recording after a re-tag/re-encode can differ by a frame; keep the metadata fallback tight. */
+const METADATA_ADOPTION_DURATION_TOLERANCE_MS = 500;
+
+type AdoptionMetadata = {
+    title: string;
+    artists: string;
+    album: string;
+    durationMs: number;
+};
+
+const adoptionMetadataOf = (song: LocalSong): AdoptionMetadata => {
+    const fileStem = song.fileName.replace(/\.[^.\\/]+$/, '').trim();
+    const title = normalizeIdentityText(song.title || song.importedMetadata.title || fileStem);
+    const artists = (song.importedMetadata.artistNames ?? [])
+        .map(name => normalizeIdentityText(name))
+        .filter(Boolean)
+        .sort()
+        .join(' ');
+    return {
+        title,
+        artists,
+        album: normalizeIdentityText(song.importedMetadata.albumName),
+        durationMs: Number.isFinite(song.duration) && song.duration > 0 ? song.duration : 0,
+    };
+};
+
+/**
+ * Fallback for old rows whose bytes were re-encoded but whose title, artists and length still
+ * identify one present row uniquely. Requiring title + artists + close duration (and a compatible
+ * album) keeps this from guessing between different takes or same-title songs by other artists.
+ */
+const findUniqueMetadataMissingMatches = (
+    missingRows: readonly LocalSong[],
+    presentRows: readonly LocalSong[],
+): Map<string, string> => {
+    const present = presentRows.map(row => ({ id: row.id, meta: adoptionMetadataOf(row) }));
+    const matches = new Map<string, string>();
+    for (const missing of missingRows) {
+        const meta = adoptionMetadataOf(missing);
+        if (!meta.title || !meta.artists || meta.durationMs <= 0) continue;
+        const candidates = present.filter(candidate => (
+            candidate.meta.title === meta.title
+            && candidate.meta.artists === meta.artists
+            && candidate.meta.durationMs > 0
+            && Math.abs(candidate.meta.durationMs - meta.durationMs) <= METADATA_ADOPTION_DURATION_TOLERANCE_MS
+            && (meta.album === '' || candidate.meta.album === '' || meta.album === candidate.meta.album)
+        ));
+        if (candidates.length === 1) matches.set(missing.id, candidates[0].id);
+    }
+    return matches;
+};
+
+interface AdoptionStep {
+    keepId: string;
+    mergeId: string;
+    keepFileFrom: 'merge' | 'keep';
+    legacyTarget?: 'missing';
+}
+
+const planAutomaticFingerprintAdoption = (
+    rows: readonly LocalSong[],
+    skipMissingIds: ReadonlySet<string>,
+): AutomaticFingerprintAdoption & { steps: AdoptionStep[] } => {
+    const missingRows = rows.filter(row => (
+        isLocalSongMissing(row)
+        && !row.hiddenByUser
+        && !row.mergedIntoId
+        && !skipMissingIds.has(row.id)
+    ));
+    const presentRows = rows.filter(row => (
+        !isLocalSongMissing(row)
+        && !row.hiddenByUser
+        && !row.mergedIntoId
+    ));
+    if (missingRows.length === 0 || presentRows.length === 0) return { adopted: [], steps: [] };
+
+    const fingerprintMatches = findOneWayUniqueFingerprintMatches(
+        missingRows.map(row => ({ id: row.id, fingerprint: fingerprintOfSong(row) })),
+        presentRows.map(row => ({ id: row.id, fingerprint: fingerprintOfSong(row) })),
+    );
+    const metadataMatches = findUniqueMetadataMissingMatches(
+        missingRows.filter(row => !fingerprintMatches.has(row.id)),
+        presentRows,
+    );
+    const matches = new Map([...fingerprintMatches, ...metadataMatches]);
+    const missingById = new Map(missingRows.map(row => [row.id, row]));
+    const missingIdsByPresent = new Map<string, string[]>();
+    for (const [missingId, presentId] of matches) {
+        const list = missingIdsByPresent.get(presentId) ?? [];
+        if (list.length === 0) missingIdsByPresent.set(presentId, list);
+        list.push(missingId);
+    }
+    const adopted: { missingId: string; presentId: string }[] = [];
+    const steps: AdoptionStep[] = [];
+    for (const [presentId, missingIds] of missingIdsByPresent) {
+        const ordered = [...missingIds].sort((leftId, rightId) => {
+            const left = missingById.get(leftId);
+            const right = missingById.get(rightId);
+            const byAddedAt = (left?.addedAt ?? 0) - (right?.addedAt ?? 0);
+            return byAddedAt !== 0 ? byAddedAt : leftId.localeCompare(rightId);
+        });
+        const [survivorId, ...otherMissingIds] = ordered;
+        if (!survivorId) continue;
+        adopted.push({ missingId: survivorId, presentId });
+        steps.push({ keepId: survivorId, mergeId: presentId, keepFileFrom: 'merge', legacyTarget: 'missing' });
+        for (const otherMissingId of otherMissingIds) {
+            adopted.push({ missingId: otherMissingId, presentId });
+            steps.push({ keepId: survivorId, mergeId: otherMissingId, keepFileFrom: 'keep' });
+        }
+    }
+    return { adopted, steps };
+};
+
+/** Read-only count/list for the explicit "auto-adopt old entries" button. */
+export const previewAutomaticFingerprintAdoption = (
+    rows: readonly LocalSong[],
+    skipMissingIds: ReadonlySet<string> = new Set(),
+): AutomaticFingerprintAdoption => ({ adopted: planAutomaticFingerprintAdoption(rows, skipMissingIds).adopted });
+
+/**
+ * 全库范围内，把唯一指纹匹配的 missing 旧行与当前可见的 present 行自动认领。
+ *
+ * 与扫描期的 `claimMovedSongs` 不同，这里不要求同一次扫描同时出现 arrivals + removed：
+ * 目录改名被监听器拆成「新文件出现」和「旧文件消失」两次扫描时，旧行已经标成 missing、
+ * 新行已经是 present，两次扫描之间没有成对信号。每条 missing 行的指纹（字节数 + 时长 ±200ms）
+ * 必须只对应一个 present 唯一候选；同一个 present 可以吸收多条 missing（按 addedAt 最早的保留 id，
+ * 其余 missing 的统计与引用并入）。读不到的目录保留行、用户隐藏行、已合并行都不参与猜测。
+ */
+export const adoptUniqueFingerprintMissingRows = async (
+    skipMissingIds: ReadonlySet<string> = new Set(),
+): Promise<AutomaticFingerprintAdoption> => {
+    const now = Date.now();
+    const adopted: { missingId: string; presentId: string }[] = [];
+    const outcomes: MergeOutcome[] = [];
+    try {
+        await appDatabase.transaction('rw', mergeTransactionTables(), async () => {
+            const rows = await appDatabase.local_music.toArray();
+            const plan = planAutomaticFingerprintAdoption(rows, skipMissingIds);
+            for (const step of plan.steps) {
+                const { result, outcome } = await applyInternalMerge({
+                    keepId: step.keepId,
+                    mergeId: step.mergeId,
+                    keepFileFrom: step.keepFileFrom,
+                    now,
+                    ...(step.legacyTarget ? { legacyTarget: step.legacyTarget } : {}),
+                    deferFinalize: true,
+                });
+                if (!result.ok) throw new MergeGroupAbort(result);
+                if (outcome) outcomes.push(outcome);
+            }
+            adopted.push(...plan.adopted);
+        });
+    } catch (error) {
+        if (error instanceof MergeGroupAbort) {
+            const reason = error.result.ok ? 'unknown' : error.result.reason;
+            console.warn(`[LocalMusic][Adopt] Automatic adoption rolled back: ${reason}`);
+            throw new Error(`Automatic adoption rolled back: ${reason}`);
+        }
+        throw error;
+    }
+    for (const outcome of outcomes) logMergeOutcome(outcome);
+    await finalizeSongMergeOutcomes(outcomes);
+    return { adopted };
 };
 
 export type OldEntryKind = 'missing' | 'docket' | 'hidden';

@@ -170,6 +170,8 @@ interface ImportDiffPlan {
     changedEntries: FileEntryForImport[];
     reusedSongs: LocalSong[];
     removedSongs: LocalSong[];
+    /** 读不到的目录下保留的行；这些行不是消失，不清理它们的 missing 状态。 */
+    keptUnreadableSongIds: Set<string>;
     /** 这次遍历读到的 .foliaignore 规则条数。 */
     ignoreRuleCount: number;
     totalAudioFiles: number;
@@ -1200,6 +1202,7 @@ async function collectImportDiffPlan(
         changedEntries,
         reusedSongs,
         removedSongs,
+        keptUnreadableSongIds,
         ignoreRuleCount: notes.ignoreRuleCount,
         totalAudioFiles: currentAudioPaths.size,
         relevantFileCount: traversalResult.relevantFileCount,
@@ -2042,9 +2045,12 @@ async function importFolderContents(dirHandle: FileSystemDirectoryHandle, expect
         }
 
         // 文件回到原位：清掉上一轮留下的 `missing`（用户主动隐藏的不动，等他取消隐藏）。
+        // 读不到的目录下保留的行必须跳过：它们没有重新扫描到文件，只是沿用旧行，
+        // 清掉 missing 会注销「文件不见了」的证据，下一次扫描又会被重新标成当天缺失。
         const reusedNeedingAvailability: LocalSong[] = [];
         for (const song of diffPlan.reusedSongs) {
             if (song.availability !== 'missing' || song.hiddenByUser) continue;
+            if (diffPlan.keptUnreadableSongIds.has(song.id)) continue;
             clearLocalSongMissingState(song);
             reusedNeedingAvailability.push(song);
         }
@@ -2290,13 +2296,17 @@ export async function unhideSongsByIds(songIds: readonly string[]): Promise<Unhi
     for (const id of uniqueSongIds) {
         const song = songById.get(id);
         if (!song || !song.hiddenByUser || song.mergedIntoId) continue;
-        let restored: LocalSong = { ...song };
-        clearLocalSongMissingState(restored);
         // 文件还没回来：可以取消隐藏（用户的意思要执行），但行仍标 missing，等扫描接回。
         // `markLocalSongMissing` 返回新行，不写回就等于把「不见了的歌」当成可见行存进去。
+        // 这行本来就带着 missingDetectedAt 时，直接沿用它，不能先清空再标记成今天。
+        let restored: LocalSong;
         if (!(await isLocalSongFileStillThere(song))) {
-            restored = markLocalSongMissing(restored, { hiddenByUser: false, now: Date.now() });
+            const { hiddenByUser: _hiddenByUser, ...unhidden } = song;
+            restored = markLocalSongMissing(unhidden, { hiddenByUser: false, now: Date.now() });
             missing += 1;
+        } else {
+            restored = { ...song };
+            clearLocalSongMissingState(restored);
         }
         rows.push(restored);
     }

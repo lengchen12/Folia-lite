@@ -19,10 +19,12 @@ import { scoreSongToMissingSong } from './songDockets';
 //   - same-fingerprint     exact file size + duration within ±200 ms (same bytes, renamed/retagged)
 //   - same-identity-key    title + artists + album + 2 s duration bucket all agree
 //   - title-merely-different  fingerprint agrees while the title does not (retagged upgrade)
-//   - same-title-artist    normalized title and artists agree (title/artist feat placement folded);
-//                          album and duration may differ (e.g. live vs studio takes)
-//   - title-typo           same artists, duration within 10 s, and titles are similar by
-//                          character-level similarity (≥0.6) or CJK bigram Dice (≥0.5)
+//   - same-title-artist    normalized title and artists agree (title/artist feat placement folded),
+//                          the album tags are compatible (equal, or one side has no tag), and the
+//                          duration agrees within ±500 ms
+//   - title-typo           same artists and version qualifiers, album tags compatible, duration
+//                          within 1 s, and titles are similar by character-level similarity (≥0.6)
+//                          or CJK bigram Dice (≥0.5)
 //   - present-missing      a present row against a missing row, reusing the existing
 //                          `scoreSongToMissingSong` ranking at its ≥0.3 suggestion floor
 
@@ -54,8 +56,20 @@ export interface SongDuplicateGroup {
     confidence: SongDuplicateConfidence;
     /** Union of every pair caveat inside the group, in stable priority order. */
     warnings: SongDuplicateWarning[];
+    /** Direct pair evidence. A connected component can contain members without a direct pair. */
+    pairs: SongDuplicatePairEvidence[];
+    /** True when some members only reach each other through an intermediate row. */
+    hasIndirectPairs: boolean;
     /** Present row first, then the most complete metadata, then the earliest arrival. */
     suggestedKeepId: string;
+}
+
+export interface SongDuplicatePairEvidence {
+    leftId: string;
+    rightId: string;
+    evidence: SongDuplicateEvidence[];
+    warnings: SongDuplicateWarning[];
+    confidence: SongDuplicateConfidence;
 }
 
 export interface SongDuplicateDetectionResult {
@@ -84,7 +98,9 @@ export const DEFAULT_DUPLICATE_GROUP_LIMIT = 30;
 const PRESENT_MISSING_SCORE_FLOOR = 0.3;
 
 /** Two lengths this far apart are not the same recording for the typo rule. */
-const TYPO_DURATION_TOLERANCE_MS = 10_000;
+const TYPO_DURATION_TOLERANCE_MS = 1_000;
+/** Same title/artist is only a duplicate when the recording length also agrees closely. */
+const SAME_TITLE_ARTIST_DURATION_TOLERANCE_MS = 500;
 
 const TYPO_CHAR_SIMILARITY_FLOOR = 0.6;
 const TYPO_BIGRAM_SIMILARITY_FLOOR = 0.5;
@@ -154,6 +170,28 @@ const withFeaturedArtists = (artists: string, featured: string): string => {
         .join(' ');
 };
 
+/**
+ * Separates version qualifiers such as "(Live)" or "(Russian)" from the song title itself.
+ * A featured-artist bracket stays in the text so `splitFeaturedTitle` still folds it into artists.
+ * Two rows differing only by a version qualifier are different recordings, not title typos.
+ */
+const extractVersionQualifiers = (rawTitle: string): { title: string; qualifiers: string } => {
+    const qualifiers: string[] = [];
+    const title = rawTitle.normalize('NFKC').replace(
+        /[(\[（【]([^)\]）】]*)[)\]）】]/g,
+        (match, inner: string) => {
+            const normalizedInner = normalizeIdentityText(inner);
+            const marker = normalizedInner.split(' ')[0];
+            if (marker === 'feat' || marker === 'ft' || marker === 'featuring') return match;
+            if (normalizedInner) qualifiers.push(normalizedInner);
+            return ' ';
+        },
+    );
+    return { title, qualifiers: qualifiers.join(' | ') };
+};
+
+const withoutDigits = (text: string): string => text.replace(/\d+/g, '').trim();
+
 /** Character-level similarity on code points, 0..1: 1 - Levenshtein / longer length. */
 const charSimilarity = (left: string, right: string): number => {
     if (!left || !right) return 0;
@@ -204,8 +242,10 @@ const cjkBigramSimilarity = (left: string, right: string): number => {
 };
 
 type SongIdentity = {
-    /** Normalized title with any `feat` credit split out. */
+    /** Normalized title with `feat` and version qualifiers split out. */
     title: string;
+    /** Normalized version qualifiers such as `live` / `russian`, in source order. */
+    qualifiers: string;
     /** Normalized, sorted artists with the title's featured credit folded in. */
     artists: string;
     album: string;
@@ -223,7 +263,8 @@ const readSongIdentity = (song: LocalSong): SongIdentity => {
     const fileName = song.fileName;
     const fileStem = fileName.replace(/\.[^.\\/]+$/, '').trim();
     const rawTitle = (song.title || metadata.title || fileStem || '').trim();
-    const split = splitFeaturedTitle(normalizeIdentityText(rawTitle));
+    const parsedTitle = extractVersionQualifiers(rawTitle);
+    const split = splitFeaturedTitle(normalizeIdentityText(parsedTitle.title));
     const artists = withFeaturedArtists(
         artistTextOf(metadata.artistNames),
         split.featured,
@@ -238,6 +279,7 @@ const readSongIdentity = (song: LocalSong): SongIdentity => {
     });
     return {
         title: split.title,
+        qualifiers: parsedTitle.qualifiers,
         artists,
         album: normalizeIdentityText(metadata.albumName),
         identityKey: computedKey ?? (song.identityKey?.trim() || null),
@@ -272,26 +314,45 @@ const analyzePair = (
     const sameIdentityKey = leftIdentity.identityKey !== null
         && leftIdentity.identityKey === rightIdentity.identityKey;
     const titlesEqual = leftIdentity.title !== ''
-        && leftIdentity.title === rightIdentity.title;
+        && leftIdentity.title === rightIdentity.title
+        && leftIdentity.qualifiers === rightIdentity.qualifiers;
     const artistsEqual = leftIdentity.artists === rightIdentity.artists;
-    const titlesDiffer = leftIdentity.title !== rightIdentity.title;
+    const titlesDiffer = leftIdentity.title !== rightIdentity.title
+        || leftIdentity.qualifiers !== rightIdentity.qualifiers;
+    const durationDiff = leftIdentity.durationMs > 0 && rightIdentity.durationMs > 0
+        ? Math.abs(leftIdentity.durationMs - rightIdentity.durationMs)
+        : null;
 
     if (samePath) evidence.push('same-path');
     if (sameFingerprint) evidence.push('same-fingerprint');
     if (sameIdentityKey) evidence.push('same-identity-key');
     if (sameFingerprint && titlesDiffer) evidence.push('title-merely-different');
-    if (titlesEqual && artistsEqual && leftIdentity.artists !== '') evidence.push('same-title-artist');
-
-    const durationClose = leftIdentity.durationMs > 0
-        && rightIdentity.durationMs > 0
-        && Math.abs(leftIdentity.durationMs - rightIdentity.durationMs) <= TYPO_DURATION_TOLERANCE_MS;
+    const albumConflict = leftIdentity.album !== ''
+        && rightIdentity.album !== ''
+        && leftIdentity.album !== rightIdentity.album;
     if (
-        titlesDiffer
+        titlesEqual
+        && artistsEqual
+        && leftIdentity.artists !== ''
+        && !albumConflict
+        && durationDiff !== null
+        && durationDiff <= SAME_TITLE_ARTIST_DURATION_TOLERANCE_MS
+    ) {
+        evidence.push('same-title-artist');
+    }
+
+    const durationClose = durationDiff !== null
+        && durationDiff <= TYPO_DURATION_TOLERANCE_MS;
+    if (
+        leftIdentity.title !== rightIdentity.title
         && leftIdentity.title !== ''
         && rightIdentity.title !== ''
+        && leftIdentity.qualifiers === rightIdentity.qualifiers
         && leftIdentity.artists !== ''
         && artistsEqual
         && durationClose
+        && !albumConflict
+        && withoutDigits(leftIdentity.title) !== withoutDigits(rightIdentity.title)
         && (
             charSimilarity(leftIdentity.title, rightIdentity.title) >= TYPO_CHAR_SIMILARITY_FLOOR
             || cjkBigramSimilarity(leftIdentity.title, rightIdentity.title) >= TYPO_BIGRAM_SIMILARITY_FLOOR
@@ -322,11 +383,7 @@ const analyzePair = (
         warnings.push('different-duration');
     }
     if (!artistsEqual) warnings.push('different-artists');
-    if (
-        leftIdentity.album !== ''
-        && rightIdentity.album !== ''
-        && leftIdentity.album !== rightIdentity.album
-    ) {
+    if (albumConflict) {
         warnings.push('different-album');
     }
 
@@ -445,13 +502,93 @@ export const detectSongDuplicates = (
         else parent[leftRoot] = rightRoot;
     };
 
+    // Candidate buckets instead of comparing every row with every row. Every rule in analyzePair
+    // has a cheap index key here; pairs that appear in more than one bucket are evaluated once.
     const pairs: { left: number; right: number; analysis: PairAnalysis }[] = [];
-    for (let left = 0; left < active.length; left += 1) {
-        for (let right = left + 1; right < active.length; right += 1) {
-            const analysis = analyzePair(active[left], identities[left], active[right], identities[right]);
-            if (!analysis) continue;
-            pairs.push({ left, right, analysis });
-            union(left, right);
+    const seenPairs = new Set<string>();
+    const propose = (left: number, right: number): void => {
+        if (left === right) return;
+        const first = left < right ? left : right;
+        const second = left < right ? right : left;
+        const key = `${first}:${second}`;
+        if (seenPairs.has(key)) return;
+        seenPairs.add(key);
+        const analysis = analyzePair(active[first], identities[first], active[second], identities[second]);
+        if (!analysis) return;
+        pairs.push({ left: first, right: second, analysis });
+        union(first, second);
+    };
+    const proposeAll = (indices: readonly number[]): void => {
+        for (let leftIndex = 0; leftIndex < indices.length; leftIndex += 1) {
+            for (let rightIndex = leftIndex + 1; rightIndex < indices.length; rightIndex += 1) {
+                propose(indices[leftIndex], indices[rightIndex]);
+            }
+        }
+    };
+    const proposeNearDuration = (indices: readonly number[], toleranceMs: number): void => {
+        const sorted = indices
+            .filter(index => identities[index].durationMs > 0)
+            .sort((left, right) => (
+                identities[left].durationMs - identities[right].durationMs
+                || left - right
+            ));
+        for (let leftIndex = 0; leftIndex < sorted.length; leftIndex += 1) {
+            for (let rightIndex = leftIndex + 1; rightIndex < sorted.length; rightIndex += 1) {
+                const delta = identities[sorted[rightIndex]].durationMs - identities[sorted[leftIndex]].durationMs;
+                if (delta > toleranceMs) break;
+                propose(sorted[leftIndex], sorted[rightIndex]);
+            }
+        }
+    };
+    const addToBucket = (buckets: Map<string | number, number[]>, key: string | number | null, index: number): void => {
+        if (key === null || key === '') return;
+        const bucket = buckets.get(key);
+        if (bucket) bucket.push(index);
+        else buckets.set(key, [index]);
+    };
+
+    const byPath = new Map<string, number[]>();
+    const byIdentityKey = new Map<string, number[]>();
+    const byTitleArtist = new Map<string, number[]>();
+    const byTypo = new Map<string, number[]>();
+    const byFingerprintSize = new Map<number, number[]>();
+    const missingIndices: number[] = [];
+    const presentIndices: number[] = [];
+    for (let index = 0; index < active.length; index += 1) {
+        const identity = identities[index];
+        if (active[index].availability === 'missing') missingIndices.push(index);
+        else presentIndices.push(index);
+        addToBucket(byPath, identity.path, index);
+        addToBucket(byIdentityKey, identity.identityKey, index);
+        if (identity.title && identity.artists) {
+            addToBucket(
+                byTitleArtist,
+                `${identity.title}\u0000${identity.qualifiers}\u0000${identity.artists}`,
+                index,
+            );
+            addToBucket(byTypo, `${identity.artists}\u0000${identity.qualifiers}`, index);
+        }
+        const fingerprint = fingerprintOfSong(active[index]);
+        const size = fingerprint.size;
+        const duration = fingerprint.durationMs;
+        if (
+            typeof size === 'number' && Number.isFinite(size) && size > 0
+            && typeof duration === 'number' && Number.isFinite(duration) && duration > 0
+        ) {
+            addToBucket(byFingerprintSize, size, index);
+        }
+    }
+
+    for (const bucket of byPath.values()) proposeAll(bucket);
+    for (const bucket of byIdentityKey.values()) proposeAll(bucket);
+    for (const bucket of byFingerprintSize.values()) proposeNearDuration(bucket, 200);
+    for (const bucket of byTitleArtist.values()) {
+        proposeNearDuration(bucket, SAME_TITLE_ARTIST_DURATION_TOLERANCE_MS);
+    }
+    for (const bucket of byTypo.values()) proposeNearDuration(bucket, TYPO_DURATION_TOLERANCE_MS);
+    if (missingIndices.length > 0) {
+        for (const missingIndex of missingIndices) {
+            for (const presentIndex of presentIndices) propose(missingIndex, presentIndex);
         }
     }
     if (pairs.length === 0) return { groups: [] };
@@ -470,13 +607,24 @@ export const detectSongDuplicates = (
         const memberSet = new Set(members);
         const evidence = new Set<SongDuplicateEvidence>();
         const warnings = new Set<SongDuplicateWarning>();
+        const groupPairs: SongDuplicatePairEvidence[] = [];
         let confidence: SongDuplicateConfidence = 'medium';
         for (const pair of pairs) {
             if (!memberSet.has(pair.left)) continue;
+            groupPairs.push({
+                leftId: active[pair.left].id,
+                rightId: active[pair.right].id,
+                evidence: pair.analysis.evidence,
+                warnings: pair.analysis.warnings,
+                confidence: pair.analysis.confidence,
+            });
             for (const reason of pair.analysis.evidence) evidence.add(reason);
             for (const warning of pair.analysis.warnings) warnings.add(warning);
             if (pair.analysis.confidence === 'high') confidence = 'high';
         }
+        groupPairs.sort((left, right) => (
+            left.leftId.localeCompare(right.leftId) || left.rightId.localeCompare(right.rightId)
+        ));
 
         const membersSongs = members
             .map(index => active[index])
@@ -486,6 +634,8 @@ export const detectSongDuplicates = (
             evidence: sortEvidence(evidence),
             confidence,
             warnings: sortWarnings(warnings),
+            pairs: groupPairs,
+            hasIndirectPairs: members.length > 2 && groupPairs.length < (members.length * (members.length - 1)) / 2,
             suggestedKeepId: membersSongs[0].id,
         });
     }

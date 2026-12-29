@@ -4,6 +4,8 @@ import {
     IDENTITY_DURATION_BUCKET_MS,
     carryPlayStats,
     claimMovedSongs,
+    findOneWayUniqueFingerprintMatches,
+    findUniqueFingerprintMatches,
     fingerprintOfSong,
     identityKeyOf,
     identityKeyOfSong,
@@ -172,6 +174,75 @@ describe('fingerprints', () => {
         expect(isSameFingerprint({ size: 1_000, durationMs: 0 }, { size: 1_000, durationMs: 0 })).toBe(false);
         expect(isSameFingerprint(null, { size: 1_000, durationMs: 240_000 })).toBe(false);
         expect(isSameFingerprint({ size: 1_000, durationMs: 240_000 }, undefined)).toBe(false);
+    });
+});
+
+describe('findUniqueFingerprintMatches', () => {
+    it('matches a one-to-one pair inside the duration tolerance', () => {
+        const matches = findUniqueFingerprintMatches(
+            [{ id: 'old', fingerprint: { size: 1_000, durationMs: 240_000 } }],
+            [{ id: 'new', fingerprint: { size: 1_000, durationMs: 240_000 + FINGERPRINT_DURATION_TOLERANCE_MS } }],
+        );
+
+        expect(Array.from(matches.entries())).toEqual([['old', 'new']]);
+    });
+
+    it('does not guess when either side has more than one candidate', () => {
+        expect(findUniqueFingerprintMatches(
+            [
+                { id: 'old1', fingerprint: { size: 1_000, durationMs: 240_000 } },
+                { id: 'old2', fingerprint: { size: 1_000, durationMs: 240_100 } },
+            ],
+            [{ id: 'new', fingerprint: { size: 1_000, durationMs: 240_000 } }],
+        ).size).toBe(0);
+        expect(findUniqueFingerprintMatches(
+            [{ id: 'old', fingerprint: { size: 1_000, durationMs: 240_000 } }],
+            [
+                { id: 'new1', fingerprint: { size: 1_000, durationMs: 240_000 } },
+                { id: 'new2', fingerprint: { size: 1_000, durationMs: 240_050 } },
+            ],
+        ).size).toBe(0);
+    });
+
+    it('ignores unusable fingerprints and size or duration misses', () => {
+        expect(findUniqueFingerprintMatches(
+            [
+                { id: 'no-print', fingerprint: null },
+                { id: 'zero', fingerprint: { size: 0, durationMs: 240_000 } },
+                { id: 'other-size', fingerprint: { size: 1_001, durationMs: 240_000 } },
+                { id: 'far', fingerprint: { size: 1_000, durationMs: 240_000 + FINGERPRINT_DURATION_TOLERANCE_MS + 1 } },
+            ],
+            [{ id: 'new', fingerprint: { size: 1_000, durationMs: 240_000 } }],
+        ).size).toBe(0);
+    });
+});
+
+describe('findOneWayUniqueFingerprintMatches', () => {
+    it('lets one present file claim several missing rows that each have a single candidate', () => {
+        const matches = findOneWayUniqueFingerprintMatches(
+            [
+                { id: 'old1', fingerprint: { size: 1_000, durationMs: 240_000 } },
+                { id: 'old2', fingerprint: { size: 1_000, durationMs: 240_150 } },
+            ],
+            [{ id: 'new', fingerprint: { size: 1_000, durationMs: 240_000 } }],
+        );
+
+        expect(Array.from(matches.entries())).toEqual([['old1', 'new'], ['old2', 'new']]);
+    });
+
+    it('still skips a missing row with more than one present candidate', () => {
+        const matches = findOneWayUniqueFingerprintMatches(
+            [
+                { id: 'old', fingerprint: { size: 1_000, durationMs: 240_000 } },
+                { id: 'other', fingerprint: { size: 1_000, durationMs: 240_000 } },
+            ],
+            [
+                { id: 'new1', fingerprint: { size: 1_000, durationMs: 240_000 } },
+                { id: 'new2', fingerprint: { size: 1_000, durationMs: 240_050 } },
+            ],
+        );
+
+        expect(matches.size).toBe(0);
     });
 });
 

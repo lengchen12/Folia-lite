@@ -21,6 +21,7 @@ import IssuesSection from './IssuesSection';
 import ArtistsSection from './ArtistsSection';
 import { Btn, Hint } from './ui';
 import { LOCAL_MUSIC_SCAN_PROGRESS_EVENT, LOCAL_MUSIC_UPDATED_EVENT } from '../../services/localMusicService';
+import { LOCAL_FAVORITES_CHANGED } from '../../services/localFavorites';
 
 // src/components/metadata-workspace/MetadataWorkspacePanel.tsx
 // 元数据工作台：浮在播放页上的一块玻璃面板，和歌词工作台同一个壳（FloatingPanelFrame）。
@@ -74,6 +75,14 @@ const MetadataWorkspacePanel: React.FC<MetadataWorkspacePanelProps> = ({ isDayli
     useEffect(() => {
         if (!open) return;
         void reload();
+    }, [open, reload]);
+
+    // 评级变了（点红心/星级）：评级筛选依赖它，面板开着时也要跟着重读。
+    useEffect(() => {
+        if (!open) return;
+        const onRatingsChanged = (): void => { void reload(true); };
+        window.addEventListener(LOCAL_FAVORITES_CHANGED, onRatingsChanged);
+        return () => window.removeEventListener(LOCAL_FAVORITES_CHANGED, onRatingsChanged);
     }, [open, reload]);
 
     // 面板开着的时候曲库又变了（扫描完成、删歌、重扫文件夹），也要跟着重读——但只读一次：

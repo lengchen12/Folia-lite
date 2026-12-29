@@ -1228,6 +1228,7 @@ describe('localMusicService', () => {
             expect(await unhideSongsByIds(['song-gone'])).toEqual({ restored: 0, missing: 1 });
             expect(writtenRows()[0]).toEqual(expect.objectContaining({ availability: 'missing' }));
             expect(writtenRows()[0]?.hiddenByUser).toBeUndefined();
+            expect(writtenRows()[0]?.missingDetectedAt).toBe(500);
         });
 
         it('leaves rows the scanner marked missing alone', async () => {
@@ -1377,6 +1378,27 @@ describe('localMusicService', () => {
             const saved = vi.mocked(saveLocalLibrarySnapshot).mock.calls.at(-1)?.[0] as LocalLibrarySnapshot;
             expect(flattenPaths(saved)).toEqual(flattenPaths(snapshot));
             expect(useStatusMessageStore.getState().message).toBeNull();
+        });
+
+        it('keeps an already-missing row under an unreadable subfolder missing with its original time', async () => {
+            const { songs } = await importOnce(twoDiscs());
+            const missing = songs.find(song => song.filePath.includes('Track 02')) as LocalSong;
+            vi.mocked(getLocalSongs).mockResolvedValue(songs.map(song => (
+                song.id === missing.id
+                    ? { ...song, availability: 'missing', missingDetectedAt: 500 }
+                    : song
+            )));
+            setRootHandle(new FakeDirectoryHandle('Music', [
+                new FakeDirectoryHandle('Disc 1', [new FakeFileHandle('Track 01.mp3')], 'library-root:disc-1'),
+                unreadable(new FakeDirectoryHandle('Disc 2', [], 'library-root:disc-2')),
+            ], 'library-root'));
+
+            const resynced = await resyncFolder('Music') as LocalSong[];
+
+            expect(resynced.find(row => row.id === missing.id)).toEqual(expect.objectContaining({
+                availability: 'missing',
+                missingDetectedAt: 500,
+            }));
         });
 
         it('keeps the songs under an unreadable subfolder even when there is no earlier snapshot of it', async () => {

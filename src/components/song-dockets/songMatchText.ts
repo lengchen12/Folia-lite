@@ -223,6 +223,9 @@ export const previewLine = (
 
 export type MatchStatus =
     | { kind: 'done'; title: string }
+    | { kind: 'adopted'; count: number }
+    | { kind: 'adopt-none' }
+    | { kind: 'adopt-failed' }
     | { kind: 'failed'; reason: MatchReason }
     | { kind: 'delete-failed' }
     | { kind: 'stale' }
@@ -236,6 +239,12 @@ export const statusText = (status: MatchStatus | null, t: Translate): string | n
     switch (status.kind) {
         case 'done':
             return t('settings.matchSongs.done', { title: status.title });
+        case 'adopted':
+            return t('settings.matchSongs.autoAdoptDone', { count: status.count });
+        case 'adopt-none':
+            return t('settings.matchSongs.autoAdoptNone');
+        case 'adopt-failed':
+            return t('settings.matchSongs.autoAdoptFailed');
         case 'failed':
             return t('settings.matchSongs.failed', { reason: t(matchReasonKey(status.reason)) });
         case 'delete-failed':

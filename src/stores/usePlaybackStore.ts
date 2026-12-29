@@ -5,6 +5,7 @@ import { createCoverUrlResolver } from '../components/app/playback/createCoverUr
 import type { AutomixTransitionEnd } from '../services/automix/automixSession';
 import type { PlaybackRoute } from '../types/hifi';
 import type { PlaybackQueueSource } from '../types/playback';
+import { readStoredString } from './storagePrimitives';
 
 /** The now-playing picture, frozen for as long as a transition is running. */
 export interface TransitionDisplay {
@@ -121,8 +122,7 @@ const resolve = <T,>(next: React.SetStateAction<T>, previous: T): T => (
 );
 
 const readStoredReplayGainMode = (): ReplayGainMode => {
-    if (typeof window === 'undefined') return 'off';
-    const saved = localStorage.getItem('local_replaygain_mode');
+    const saved = readStoredString('local_replaygain_mode');
     return saved === 'track' || saved === 'album' || saved === 'auto' ? saved : 'off';
 };
 

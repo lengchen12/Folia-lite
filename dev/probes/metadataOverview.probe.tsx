@@ -43,6 +43,7 @@ const ROWS: MetadataRow[] = QUALITIES.map(([qualityTier, qualitySpec], index) =>
     lossless: true,
     qualityTier,
     qualitySpec,
+    rating: null,
 }));
 
 type ProbeProps = { width?: number; theme?: 'dark' | 'light' };

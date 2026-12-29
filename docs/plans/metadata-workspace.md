@@ -56,6 +56,8 @@
 
 `key-missing` 是**分组筛选**，等于「上面四个关键字段缺任意一个」，不是一种独立问题。
 
+`high-rated-low-quality` 也是组合筛选：评级 4 星及以上（评级来自内置评级歌单，重复导入的副本 id 按 canonical 对齐），且音质档位低于最高档 `cd-plus-plus`（`cd-plus` / `cd` / `lossy-plus` / `lossy` / `lossy-minus`）。未评级和 `unknown` 不算「低音质」。行上的 `rating` 在 `loadMetadataWorkspace` 时补齐，面板开着收到评级变更事件会重读。
+
 `artist-unsplit` 的正则刻意不把 `.` 当分隔符：`Mr. Children` 是名字不是两个人。
 
 ## 四、筛选与排序

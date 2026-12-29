@@ -34,7 +34,7 @@ const row = (overrides: Partial<MetadataRow> & { songId: string }): MetadataRow 
     artifacts: { cover: false, lyrics: false, stems: false },
     issues: [],
     format: 'FLAC',
-    fileSizeBytes: 42 * 1024 * 1024,
+    fileSizeBytes: null,
     duplicateCount: 0,
     artistVariants: [],
     genres: [],
@@ -43,6 +43,7 @@ const row = (overrides: Partial<MetadataRow> & { songId: string }): MetadataRow 
     lossless: null,
     qualityTier: 'unknown',
     qualitySpec: '',
+    rating: null,
     ...overrides,
 });
 
@@ -80,7 +81,7 @@ describe('formatOf / fileSizeLabel', () => {
 });
 
 describe('annotateDuplicates', () => {
-    it('标题 + 歌手相同、时长相差 4 秒内算重复', () => {
+    it('标题 + 歌手且录制长度接近算重复，时长差太远不拆组', () => {
         const rows = annotateDuplicates([
             row({ songId: 'a', title: 'Faded', artistDisplay: 'Alan Walker', durationMs: 200000 }),
             row({ songId: 'b', title: 'faded', artistDisplay: 'alan walker', durationMs: 201500 }),
@@ -89,7 +90,7 @@ describe('annotateDuplicates', () => {
         expect(rows[0].duplicateCount).toBe(1);
         expect(rows[0].issues).toContain('duplicate');
         expect(rows[1].duplicateCount).toBe(1);
-        // 时长差 2 分钟：同一标题也不行，那是另一个版本。
+        // 与「匹配旧歌曲」共用 detectSongDuplicates：同标题+歌手但时长差太远不算重复。
         expect(rows[2].duplicateCount).toBe(0);
         expect(rows[2].issues).not.toContain('duplicate');
     });
@@ -108,6 +109,22 @@ describe('annotateDuplicates', () => {
             row({ songId: 'b', title: 'Hello', artistDisplay: 'Lionel Richie' }),
         ]);
         expect(rows.map(item => item.duplicateCount)).toEqual([0, 0]);
+    });
+
+    it('相同文件大小与时长（同指纹）即使标题不同也算重复', () => {
+        const rows = annotateDuplicates([
+            row({ songId: 'a', title: 'Faded', artistDisplay: 'Alan Walker', fileSizeBytes: 12_345_678, durationMs: 200000 }),
+            row({ songId: 'b', title: 'Faded (Remaster)', artistDisplay: 'Alan Walker', fileSizeBytes: 12_345_678, durationMs: 200120 }),
+        ]);
+        expect(rows.map(item => item.duplicateCount)).toEqual([1, 1]);
+    });
+
+    it('同歌手、时长相近、标题只差一个字也算重复', () => {
+        const rows = annotateDuplicates([
+            row({ songId: 'a', title: '千千阙歌', artistDisplay: '陈慧娴', durationMs: 200000 }),
+            row({ songId: 'b', title: '千千阕歌', artistDisplay: '陈慧娴', durationMs: 201000 }),
+        ]);
+        expect(rows.map(item => item.duplicateCount)).toEqual([1, 1]);
     });
 });
 
@@ -271,7 +288,7 @@ describe('selectIssueGroups', () => {
             .toEqual(['Adele', 'Zara']);
     });
 
-    it('疑似重复：同一簇合成一组，时长差太远的不并组', () => {
+    it('疑似重复：同标题同歌手且时长接近的一组，时长差太远的行不并入', () => {
         const rows = annotateDuplicates([
             row({ songId: 'a', title: 'Faded', artistDisplay: 'Alan Walker', durationMs: 200000 }),
             row({ songId: 'b', title: 'faded', artistDisplay: 'alan walker', durationMs: 201500 }),

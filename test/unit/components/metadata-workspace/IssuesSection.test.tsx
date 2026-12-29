@@ -47,7 +47,7 @@ const row = (overrides: Partial<MetadataRow> & { songId: string }): MetadataRow 
     artifacts: { cover: false, lyrics: false, stems: false },
     issues: [],
     format: 'FLAC',
-    fileSizeBytes: 42 * 1024 * 1024,
+    fileSizeBytes: null,
     duplicateCount: 0,
     artistVariants: [],
     genres: [],
@@ -56,6 +56,7 @@ const row = (overrides: Partial<MetadataRow> & { songId: string }): MetadataRow 
     lossless: null,
     qualityTier: 'unknown',
     qualitySpec: '',
+    rating: null,
     ...overrides,
 });
 
@@ -196,6 +197,23 @@ describe('IssuesSection 分组视图', () => {
         expect(group.textContent).toContain('Faded');
         expect(group.textContent).toContain('metadataWorkspace.groupMetaDuplicate');
         expect(container!.querySelector('[data-metadata-issue-group="c"]')).toBeNull();
+    });
+
+    it('筛出四星以上且音质低于最高档的歌曲', async () => {
+        const rows = [
+            row({ songId: 'low', title: 'Low Quality', album: 'Album', rating: 5, qualityTier: 'cd', issues: [] }),
+            row({ songId: 'top', title: 'Top Quality', album: 'Album', rating: 5, qualityTier: 'cd-plus-plus', issues: [] }),
+            row({ songId: 'three', title: 'Three Stars', album: 'Album', rating: 3, qualityTier: 'lossy', issues: [] }),
+        ];
+        await renderSection(rows);
+        await pickFilter('high-rated-low-quality');
+
+        expect(container!.querySelectorAll('[data-metadata-issue-row]')).toHaveLength(1);
+        expect(container!.querySelector('[data-metadata-issue-row="low"]')).not.toBeNull();
+        expect(container!.textContent).toContain('Low Quality');
+        expect(container!.textContent).not.toContain('Top Quality');
+        expect(container!.textContent).not.toContain('Three Stars');
+        expect(container!.textContent).toContain('metadataWorkspace.issue-high-rated-low-quality');
     });
 
     it('分组按行数预算翻页：一页尽量塞满，组不拆开', async () => {

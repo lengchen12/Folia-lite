@@ -55,6 +55,7 @@ const row = (overrides: Partial<MetadataRow> & { songId: string }): MetadataRow 
     lossless: true,
     qualityTier: 'cd',
     qualitySpec: 'FLAC · 16bit · 44.1kHz',
+    rating: null,
     ...overrides,
 });
 

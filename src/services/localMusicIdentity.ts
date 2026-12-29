@@ -161,6 +161,81 @@ export type IdentityClaimResult = {
     orphanedIds: string[];
 };
 
+export type FingerprintCandidate = {
+    id: string;
+    fingerprint?: SongFingerprint | null;
+};
+
+const fingerprintCandidatesByLeft = (
+    left: readonly FingerprintCandidate[],
+    right: readonly FingerprintCandidate[],
+): { leftId: string; rightIds: string[] }[] => {
+    const rightBySize = new Map<number, { id: string; durationMs: number }[]>();
+    for (const row of right) {
+        const print = usableFingerprint(row.fingerprint);
+        if (!print) continue;
+        const list = rightBySize.get(print.size);
+        if (list) list.push({ id: row.id, durationMs: print.durationMs });
+        else rightBySize.set(print.size, [{ id: row.id, durationMs: print.durationMs }]);
+    }
+    if (rightBySize.size === 0) return [];
+
+    const candidatesByLeft: { leftId: string; rightIds: string[] }[] = [];
+    for (const row of left) {
+        const print = usableFingerprint(row.fingerprint);
+        if (!print) continue;
+        const sameSize = rightBySize.get(print.size);
+        if (!sameSize) continue;
+        const rightIds = sameSize
+            .filter(candidate => Math.abs(candidate.durationMs - print.durationMs) <= FINGERPRINT_DURATION_TOLERANCE_MS)
+            .map(candidate => candidate.id);
+        if (rightIds.length === 0) continue;
+        candidatesByLeft.push({ leftId: row.id, rightIds });
+    }
+    return candidatesByLeft;
+};
+
+/**
+ * 两份行集之间按文件大小 + 时长（±200 ms）做严格一对一匹配。
+ *
+ * 只有两侧都恰好剩一个候选才算：多个候选说明无法判断谁是谁，不猜。返回值是
+ * `leftId -> rightId`，两个方向都唯一。
+ */
+export const findUniqueFingerprintMatches = (
+    left: readonly FingerprintCandidate[],
+    right: readonly FingerprintCandidate[],
+): Map<string, string> => {
+    const candidatesByLeft = fingerprintCandidatesByLeft(left, right);
+    const leftCountByRight = new Map<string, number>();
+    for (const { rightIds } of candidatesByLeft) {
+        for (const id of rightIds) leftCountByRight.set(id, (leftCountByRight.get(id) ?? 0) + 1);
+    }
+    const matches = new Map<string, string>();
+    for (const { leftId, rightIds } of candidatesByLeft) {
+        if (rightIds.length !== 1) continue;
+        const [rightId] = rightIds;
+        if ((leftCountByRight.get(rightId) ?? 0) !== 1) continue;
+        matches.set(leftId, rightId);
+    }
+    return matches;
+};
+
+/**
+ * 单向唯一指纹匹配：每个 `left` 只接受恰好一个 `right` 候选，但同一个 `right` 可以被多个
+ * `left` 指向（用于把多个同名旧缺失行走一起认领到同一个现存文件）。多个 `right` 候选时仍跳过。
+ */
+export const findOneWayUniqueFingerprintMatches = (
+    left: readonly FingerprintCandidate[],
+    right: readonly FingerprintCandidate[],
+): Map<string, string> => {
+    const matches = new Map<string, string>();
+    for (const { leftId, rightIds } of fingerprintCandidatesByLeft(left, right)) {
+        if (rightIds.length !== 1) continue;
+        matches.set(leftId, rightIds[0]);
+    }
+    return matches;
+};
+
 /**
  * The second pass: same byte size and a length within the tolerance, one arrival and one departure.
  *
@@ -175,42 +250,14 @@ const claimByFingerprint = (
     claimedArrivalIds: ReadonlySet<string>,
     claimedDepartureIds: ReadonlySet<string>,
 ): Map<string, string> => {
-    const departedBySize = new Map<number, { id: string; durationMs: number }[]>();
-    for (const row of departures) {
-        if (claimedDepartureIds.has(row.id)) continue;
-        const print = usableFingerprint(row.fingerprint);
-        if (!print) continue;
-        const list = departedBySize.get(print.size);
-        if (list) list.push({ id: row.id, durationMs: print.durationMs });
-        else departedBySize.set(print.size, [{ id: row.id, durationMs: print.durationMs }]);
-    }
-    if (departedBySize.size === 0) return new Map();
-
-    const candidatesByArrival: { arrivalId: string; departedIds: string[] }[] = [];
-    const arrivalCountByDeparture = new Map<string, number>();
-    for (const row of arrivals) {
-        if (claimedArrivalIds.has(row.id)) continue;
-        const print = usableFingerprint(row.fingerprint);
-        if (!print) continue;
-        const sameSize = departedBySize.get(print.size);
-        if (!sameSize) continue;
-        const departedIds = sameSize
-            .filter(candidate => Math.abs(candidate.durationMs - print.durationMs) <= FINGERPRINT_DURATION_TOLERANCE_MS)
-            .map(candidate => candidate.id);
-        if (departedIds.length === 0) continue;
-        candidatesByArrival.push({ arrivalId: row.id, departedIds });
-        for (const id of departedIds) arrivalCountByDeparture.set(id, (arrivalCountByDeparture.get(id) ?? 0) + 1);
-    }
-
-    const inherited = new Map<string, string>();
-    for (const { arrivalId, departedIds } of candidatesByArrival) {
-        if (departedIds.length !== 1) continue;
-        const [departedId] = departedIds;
-        if ((arrivalCountByDeparture.get(departedId) ?? 0) !== 1) continue;
-        if (alreadyInherited.has(arrivalId)) continue;
-        inherited.set(arrivalId, departedId);
-    }
-    return inherited;
+    return findUniqueFingerprintMatches(
+        arrivals
+            .filter(row => !alreadyInherited.has(row.id) && !claimedArrivalIds.has(row.id))
+            .map(row => ({ id: row.id, fingerprint: row.fingerprint })),
+        departures
+            .filter(row => !claimedDepartureIds.has(row.id))
+            .map(row => ({ id: row.id, fingerprint: row.fingerprint })),
+    );
 };
 
 /**

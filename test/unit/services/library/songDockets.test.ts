@@ -6,11 +6,15 @@ import type { LocalPlaylist, LocalSong } from '@/types';
 import type { PlayDaily, PlayEvent, SongTombstone } from '@/types/localHistory';
 import type { SongAffinity } from '@/types/taste';
 import {
+    adoptUniqueFingerprintMissingRows,
     deleteOldEntry,
     deleteSongDocket,
     listSongDockets,
     matchSongToDocket,
     matchSongToMissingRow,
+    mergeSongGroup,
+    previewAutomaticFingerprintAdoption,
+    previewMergeSongGroup,
     previewSongMatch,
     previewSongToMissingRow,
     scoreSongDocket,
@@ -556,5 +560,195 @@ describe('previewSongToMissingRow / matchSongToMissingRow', () => {
             if (originalNavigator) Object.defineProperty(globalThis, 'navigator', originalNavigator);
             else delete (globalThis as { navigator?: unknown }).navigator;
         }
+    });
+});
+
+describe('adoptUniqueFingerprintMissingRows', () => {
+    const missing = (overrides: Partial<LocalSong> = {}): LocalSong => song({
+        id: 'local_missing',
+        filePath: 'Library/Old/Song.flac',
+        fileSize: 41_102_271,
+        availability: 'missing',
+        missingDetectedAt: NOW,
+        addedAt: 1_700_000_000_000,
+        playCount: 7,
+        ...overrides,
+    });
+
+    it('claims a present row into the unique missing fingerprint match in the whole library', async () => {
+        await appDatabase.local_music.put(song({ id: 'local_new', playCount: 3 }));
+        await appDatabase.local_music.put(missing());
+        await appDatabase.local_music.put(song({
+            id: 'unrelated',
+            fileSize: 999,
+            duration: 100_000,
+            title: 'Other',
+        }));
+        await appDatabase.local_playlists.put(playlist('p1', ['local_new']));
+
+        const plan = previewAutomaticFingerprintAdoption(await appDatabase.local_music.toArray());
+        expect(plan.adopted).toEqual([{ missingId: 'local_missing', presentId: 'local_new' }]);
+        expect(await appDatabase.local_music.get('local_missing')).toMatchObject({ availability: 'missing' });
+
+        const result = await adoptUniqueFingerprintMissingRows();
+
+        expect(result.adopted).toEqual([{ missingId: 'local_missing', presentId: 'local_new' }]);
+        const merged = await appDatabase.local_music.get('local_missing');
+        expect(merged).toMatchObject({
+            id: 'local_missing',
+            filePath: 'Library/Album/Song.flac',
+            fileSize: 41_102_271,
+            playCount: 10,
+        });
+        expect(merged?.availability).toBeUndefined();
+        expect(await appDatabase.local_music.get('local_new')).toBeUndefined();
+        expect(await appDatabase.local_music.get('unrelated')).toBeTruthy();
+        expect((await appDatabase.local_playlists.get('p1'))?.songIds).toEqual(['local_missing']);
+    });
+
+    it('does not adopt when the fingerprint has more than one candidate on either side', async () => {
+        await appDatabase.local_music.put(song({ id: 'new1' }));
+        await appDatabase.local_music.put(song({ id: 'new2', filePath: 'Library/Other/Song.flac', duration: 240_100 }));
+        await appDatabase.local_music.put(missing());
+
+        expect((await adoptUniqueFingerprintMissingRows()).adopted).toEqual([]);
+        expect(await appDatabase.local_music.get('local_missing')).toBeTruthy();
+        expect(await appDatabase.local_music.get('new1')).toBeTruthy();
+
+        await appDatabase.local_music.clear();
+        await appDatabase.local_music.put(song({ id: 'new1' }));
+        await appDatabase.local_music.put(missing({ id: 'missing1' }));
+        await appDatabase.local_music.put(missing({ id: 'missing2', filePath: 'Library/Other/Song.flac', duration: 240_100 }));
+
+        const adopted = await adoptUniqueFingerprintMissingRows();
+        expect(adopted.adopted).toEqual([
+            { missingId: 'missing1', presentId: 'new1' },
+            { missingId: 'missing2', presentId: 'new1' },
+        ]);
+        const survivor = await appDatabase.local_music.get('missing1');
+        expect(survivor).toMatchObject({
+            id: 'missing1',
+            filePath: 'Library/Album/Song.flac',
+            playCount: 14,
+        });
+        expect(survivor?.availability).toBeUndefined();
+        expect(await appDatabase.local_music.get('missing2')).toBeUndefined();
+        expect(await appDatabase.local_music.get('new1')).toBeUndefined();
+    });
+
+    it('skips unreachable, hidden and already-merged rows', async () => {
+        await appDatabase.local_music.put(song({ id: 'new1' }));
+        await appDatabase.local_music.put(missing({ id: 'skip', fileSize: 41_102_271 }));
+        await appDatabase.local_music.put(missing({ id: 'hidden', hiddenByUser: true }));
+        await appDatabase.local_music.put(missing({ id: 'merged', mergedIntoId: 'legacy' }));
+
+        const result = await adoptUniqueFingerprintMissingRows(new Set(['skip']));
+
+        expect(result.adopted).toEqual([]);
+        expect(await appDatabase.local_music.get('new1')).toBeTruthy();
+        expect(await appDatabase.local_music.get('skip')).toBeTruthy();
+        expect(await appDatabase.local_music.get('hidden')).toBeTruthy();
+        expect(await appDatabase.local_music.get('merged')).toBeTruthy();
+    });
+
+    it('adopts a re-encoded row when title, artists and duration match one present row uniquely', async () => {
+        await appDatabase.local_music.put(song({
+            id: 'local_new',
+            fileSize: 99_999_999,
+            duration: 240_200,
+            title: 'Song',
+        }));
+        await appDatabase.local_music.put(missing({
+            fileSize: 41_102_271,
+            duration: 240_000,
+            title: 'Song',
+        }));
+
+        const result = await adoptUniqueFingerprintMissingRows();
+
+        expect(result.adopted).toEqual([{ missingId: 'local_missing', presentId: 'local_new' }]);
+        expect(await appDatabase.local_music.get('local_missing')).toMatchObject({
+            filePath: 'Library/Album/Song.flac',
+            fileSize: 99_999_999,
+        });
+        expect(await appDatabase.local_music.get('local_new')).toBeUndefined();
+    });
+
+    it('does not adopt by metadata when two present rows fit the same title/artist/duration', async () => {
+        await appDatabase.local_music.put(song({ id: 'new1', fileSize: 99_999_998, title: 'Song' }));
+        await appDatabase.local_music.put(song({ id: 'new2', fileSize: 99_999_999, title: 'Song' }));
+        await appDatabase.local_music.put(missing({ fileSize: 41_102_271, title: 'Song' }));
+
+        expect((await adoptUniqueFingerprintMissingRows()).adopted).toEqual([]);
+        expect(await appDatabase.local_music.get('local_missing')).toBeTruthy();
+    });
+});
+
+describe('mergeSongGroup / previewMergeSongGroup', () => {
+    it('merges every group member in one preview and one operation, keeping the selected row', async () => {
+        const a = song({ id: 'a', title: 'A', fileName: 'A.flac', filePath: 'Library/A.flac', fileSize: 111, playCount: 2, addedAt: 1_000 });
+        const b = song({ id: 'b', title: 'B', fileName: 'B.flac', filePath: 'Library/B.flac', fileSize: 222, duration: 241_000, playCount: 3, addedAt: 2_000 });
+        const c = song({ id: 'c', title: 'C', fileName: 'C.flac', filePath: 'Library/C.flac', fileSize: 333, playCount: 4, addedAt: 3_000 });
+        await appDatabase.local_music.bulkPut([a, b, c]);
+        await appDatabase.local_playlists.put(playlist('p1', ['a', 'b', 'c']));
+
+        const preview = await previewMergeSongGroup({ keepId: 'b', mergeIds: ['a', 'c'] });
+        expect(preview).toMatchObject({
+            playCount: 9,
+            playlistEntries: 1,
+            absorbedCount: 2,
+            absorbedIds: ['a', 'c'],
+            keptFilePath: 'Library/B.flac',
+            absorbedFiles: [
+                { id: 'a', filePath: 'Library/A.flac', fileName: 'A.flac', durationMs: 240_000 },
+                { id: 'c', filePath: 'Library/C.flac', fileName: 'C.flac', durationMs: 240_000 },
+            ],
+        });
+
+        const result = await mergeSongGroup({ keepId: 'b', mergeIds: ['a', 'c'] });
+        expect(result).toEqual({ ok: true, mergedId: 'b', absorbedRowAfter: 'hidden-merged' });
+        const kept = await appDatabase.local_music.get('b');
+        expect(kept).toMatchObject({
+            id: 'b',
+            title: 'B',
+            filePath: 'Library/B.flac',
+            fileSize: 222,
+            playCount: 9,
+        });
+        expect(kept?.availability).toBeUndefined();
+        expect(await appDatabase.local_music.get('a')).toMatchObject({ availability: 'missing', hiddenByUser: true, mergedIntoId: 'b' });
+        expect(await appDatabase.local_music.get('c')).toMatchObject({ availability: 'missing', hiddenByUser: true, mergedIntoId: 'b' });
+        expect((await appDatabase.local_playlists.get('p1'))?.songIds).toEqual(['b']);
+    });
+
+    it('refuses a whole-group merge before writing when one member is gone', async () => {
+        await appDatabase.local_music.put(song({ id: 'a', title: 'A' }));
+        await appDatabase.local_music.put(song({ id: 'b', title: 'B' }));
+
+        const result = await mergeSongGroup({ keepId: 'a', mergeIds: ['b', 'missing'] });
+
+        expect(result).toEqual({ ok: false, reason: 'missing-song' });
+        expect(await appDatabase.local_music.get('a')).toBeTruthy();
+        expect(await appDatabase.local_music.get('b')).toBeTruthy();
+    });
+
+    it('rolls the whole group transaction back when a later pair fails mid-write', async () => {
+        const a = song({ id: 'a', title: 'A', fileName: 'A.flac', filePath: 'Library/A.flac', playCount: 2 });
+        const b = song({ id: 'b', title: 'B', fileName: 'B.flac', filePath: 'Library/B.flac', playCount: 3 });
+        const c = song({ id: 'c', title: 'C', fileName: 'C.flac', filePath: 'Library/C.flac', playCount: 4 });
+        await appDatabase.local_music.bulkPut([a, b, c]);
+        await appDatabase.local_playlists.put(playlist('p1', ['a', 'b', 'c']));
+        let failOnC = true;
+        appDatabase.local_music.hook('updating', (_modifications, primKey) => {
+            if (failOnC && primKey === 'c') throw new Error('forced write failure');
+        });
+
+        await expect(mergeSongGroup({ keepId: 'b', mergeIds: ['a', 'c'] })).rejects.toThrow('forced write failure');
+        failOnC = false;
+        expect(await appDatabase.local_music.get('a')).toMatchObject({ id: 'a', playCount: 2 });
+        expect(await appDatabase.local_music.get('b')).toMatchObject({ id: 'b', playCount: 3 });
+        expect(await appDatabase.local_music.get('c')).toMatchObject({ id: 'c', playCount: 4 });
+        expect(await appDatabase.local_music.get('a')).not.toHaveProperty('mergedIntoId');
+        expect((await appDatabase.local_playlists.get('p1'))?.songIds).toEqual(['a', 'b', 'c']);
     });
 });

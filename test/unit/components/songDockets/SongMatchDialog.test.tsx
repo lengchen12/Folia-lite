@@ -14,12 +14,14 @@ import { getLocalSongs } from '../../../../src/services/db';
 import { getLocalPlaylists } from '../../../../src/services/localPlaylistService';
 import { detectSongDuplicates } from '../../../../src/services/library/songDuplicates';
 import {
+    adoptUniqueFingerprintMissingRows,
     deleteOldEntry,
     listSongDockets,
     matchSongToDocket,
     matchSongToMissingRow,
-    mergeSongs,
-    previewMergeSongs,
+    mergeSongGroup,
+    previewAutomaticFingerprintAdoption,
+    previewMergeSongGroup,
     previewOldEntryDelete,
     previewSongMatch,
     previewSongToMissingRow,
@@ -50,6 +52,7 @@ vi.mock('../../../../src/services/localPlaylistService', () => ({
     removeSongsFromLocalPlaylist: vi.fn(),
 }));
 vi.mock('../../../../src/services/library/songDockets', () => ({
+    adoptUniqueFingerprintMissingRows: vi.fn(),
     deleteOldEntry: vi.fn(),
     listSongDockets: vi.fn(),
     matchSongToDocket: vi.fn(),
@@ -57,10 +60,14 @@ vi.mock('../../../../src/services/library/songDockets', () => ({
     previewSongMatch: vi.fn(),
     previewSongToMissingRow: vi.fn(),
     previewOldEntryDelete: vi.fn(),
-    previewMergeSongs: vi.fn(),
-    mergeSongs: vi.fn(),
+    previewMergeSongGroup: vi.fn(),
+    previewAutomaticFingerprintAdoption: vi.fn(),
+    mergeSongGroup: vi.fn(),
     scoreSongDocket: vi.fn(),
     scoreSongToMissingSong: vi.fn(),
+}));
+vi.mock('../../../../src/services/localLibraryFolderIgnore', () => ({
+    runLocalFolderMutation: vi.fn(async <T,>(task: () => Promise<T>) => task()),
 }));
 vi.mock('../../../../src/services/library/songDuplicates', () => ({
     detectSongDuplicates: vi.fn(() => ({ groups: [] })),
@@ -181,6 +188,8 @@ beforeAll(async () => {
 });
 
 beforeEach(() => {
+    vi.mocked(adoptUniqueFingerprintMissingRows).mockResolvedValue({ adopted: [] });
+    vi.mocked(previewAutomaticFingerprintAdoption).mockReturnValue({ adopted: [] });
     vi.mocked(getLocalPlaylists).mockResolvedValue([]);
     vi.mocked(getLocalSongs).mockResolvedValue([SONG]);
     vi.mocked(listSongDockets).mockResolvedValue([DOCKET]);
@@ -189,14 +198,19 @@ beforeEach(() => {
     vi.mocked(previewSongMatch).mockResolvedValue(PREVIEW);
     vi.mocked(previewSongToMissingRow).mockResolvedValue(PREVIEW);
     vi.mocked(detectSongDuplicates).mockReturnValue({ groups: [] });
-    vi.mocked(previewMergeSongs).mockResolvedValue({
+    vi.mocked(previewMergeSongGroup).mockResolvedValue({
         ...PREVIEW,
         ratingBefore: [], ratingAfter: ['rating_5'],
         keptFilePath: SONG.filePath, keptFileName: SONG.fileName, keptFileSize: 100, keptDurationMs: 1000,
-        absorbedFilePath: SONG_TWO.filePath, absorbedFileName: SONG_TWO.fileName, absorbedDurationMs: 2000,
-        absorbedRowAfter: 'hidden-merged',
+        absorbedFiles: [{
+            id: SONG_TWO.id,
+            filePath: SONG_TWO.filePath,
+            fileName: SONG_TWO.fileName,
+            durationMs: SONG_TWO.duration,
+        }],
+        absorbedCount: 1, absorbedIds: ['song-two'],
     });
-    vi.mocked(mergeSongs).mockResolvedValue({ ok: true, mergedId: 'song-new', absorbedRowAfter: 'hidden-merged' });
+    vi.mocked(mergeSongGroup).mockResolvedValue({ ok: true, mergedId: 'song-new', absorbedRowAfter: 'hidden-merged' });
     vi.mocked(matchSongToDocket).mockResolvedValue({ ok: true, mergedId: 'song-old' });
     vi.mocked(matchSongToMissingRow).mockResolvedValue({ ok: true, mergedId: 'local_missing' });
     vi.mocked(deleteOldEntry).mockResolvedValue(true);
@@ -379,6 +393,63 @@ describe('SongMatchDialog', () => {
         expect(textOf('[data-song-match-empty]')).toContain('从左边选一条旧条目');
     });
 
+    it('打开面板不自动认领；没有候选时按钮禁用', async () => {
+        await renderDialog();
+
+        expect($$('[data-song-match-docket]')).toHaveLength(1);
+        expect(adoptUniqueFingerprintMissingRows).not.toHaveBeenCalled();
+        expect(($('[data-song-match-adopt]') as HTMLButtonElement).disabled).toBe(true);
+    });
+
+    it('自动认领只在用户显式点击后执行', async () => {
+        const adopted = [{ missingId: 'local_missing', presentId: 'song-new' }];
+        vi.mocked(previewAutomaticFingerprintAdoption).mockReturnValue({ adopted });
+        const gate = deferred<{ adopted: { missingId: string; presentId: string }[] }>();
+        vi.mocked(adoptUniqueFingerprintMissingRows).mockReturnValueOnce(gate.promise);
+        await renderDialog();
+
+        expect(adoptUniqueFingerprintMissingRows).not.toHaveBeenCalled();
+        const button = $('[data-song-match-adopt]') as HTMLButtonElement;
+        expect(button.disabled).toBe(false);
+        expect(textOf('[data-song-match-adopt]')).toContain('1');
+        await click(button);
+        expect(adoptUniqueFingerprintMissingRows).toHaveBeenCalledTimes(1);
+        expect(button.disabled).toBe(true);
+        await act(async () => {
+            gate.resolve({ adopted });
+        });
+        await flush();
+        expect(textOf('[data-song-match-status]')).toBe('已自动认领 1 条旧条目');
+    });
+
+    it('自动认领进行中禁用认领确认，点击也不会调用 matchSongToDocket', async () => {
+        const adopted = [{ missingId: 'local_missing', presentId: 'song-new' }];
+        vi.mocked(previewAutomaticFingerprintAdoption).mockReturnValue({ adopted });
+        const gate = deferred<{ adopted: { missingId: string; presentId: string }[] }>();
+        vi.mocked(adoptUniqueFingerprintMissingRows).mockReturnValueOnce(gate.promise);
+        await renderDialog();
+
+        await click($('[data-song-match-docket-select]'));
+        await click($('[data-song-match-candidate="song-new"]'));
+        await flush();
+        expect(($('[data-song-match-confirm]') as HTMLButtonElement).disabled).toBe(false);
+
+        await click($('[data-song-match-adopt]'));
+        await flush();
+        const confirm = $('[data-song-match-confirm]') as HTMLButtonElement;
+        expect(confirm.disabled).toBe(true);
+        await act(async () => {
+            confirm.click();
+        });
+        expect(matchSongToDocket).not.toHaveBeenCalled();
+
+        await act(async () => {
+            gate.resolve({ adopted });
+        });
+        await flush();
+        expect(adoptUniqueFingerprintMissingRows).toHaveBeenCalledTimes(1);
+    });
+
     it('重复页签先预演再合并，并允许切换保留行', async () => {
         vi.mocked(getLocalPlaylists).mockResolvedValueOnce([
             { id: 'rating_5', name: '收藏', kind: 'favorite', songIds: ['song-new'], createdAt: 1, updatedAt: 1 } as unknown as LocalPlaylist,
@@ -386,9 +457,11 @@ describe('SongMatchDialog', () => {
         vi.mocked(detectSongDuplicates).mockReturnValue({
             groups: [{
                 songs: [SONG, SONG_TWO],
-                evidence: [{ kind: 'title-artist', score: 0.9 }],
+                evidence: ['same-title-artist'],
                 confidence: 'high',
                 warnings: [],
+                pairs: [{ leftId: SONG.id, rightId: SONG_TWO.id, evidence: ['same-title-artist'], warnings: [], confidence: 'high' }],
+                hasIndirectPairs: false,
                 suggestedKeepId: SONG.id,
             } as never],
         });
@@ -398,16 +471,54 @@ describe('SongMatchDialog', () => {
         await click($('[data-song-match-tab="duplicates"]'));
         await flush();
         expect($$('[data-song-dup-member]')).toHaveLength(2);
+        expect(adoptUniqueFingerprintMissingRows).not.toHaveBeenCalled();
         expect($('[data-song-dup-member="song-new"]')?.textContent).toContain('评级 5');
         expect($('[data-song-merge-confirm]')).not.toBeNull();
         expect((($('[data-song-merge-confirm]') as HTMLButtonElement).disabled)).toBe(false);
+        expect($$('[data-song-dup-merge]')).toHaveLength(0);
+        expect(container.querySelector('input[type="radio"]')).toBeNull();
 
         await click($('[data-song-dup-keep="song-two"]'));
         await flush();
         await click($('[data-song-merge-confirm]'));
         await flush();
-        expect(mergeSongs).toHaveBeenCalledWith({ keepId: 'song-two', mergeId: 'song-new', keepFileFrom: 'keep' });
-        expect(previewMergeSongs).toHaveBeenCalledWith({ keepId: 'song-two', mergeId: 'song-new', keepFileFrom: 'keep' });
+        expect(mergeSongGroup).toHaveBeenCalledWith({ keepId: 'song-two', mergeIds: ['song-new'] });
+        expect(previewMergeSongGroup).toHaveBeenCalledWith({ keepId: 'song-two', mergeIds: ['song-new'] });
+    });
+
+    it('三人重复组只让用户选保留行，其余成员一次全部并入', async () => {
+        const third = { ...SONG_TWO, id: 'song-third', title: '夜曲 (remaster)', fileName: '夜曲 remaster.flac' };
+        vi.mocked(detectSongDuplicates).mockReturnValue({
+            groups: [{
+                songs: [SONG, SONG_TWO, third],
+                evidence: ['same-title-artist'],
+                confidence: 'high',
+                warnings: [],
+                pairs: [
+                    { leftId: SONG.id, rightId: SONG_TWO.id, evidence: ['same-title-artist'], warnings: [], confidence: 'high' },
+                    { leftId: SONG_TWO.id, rightId: third.id, evidence: ['title-typo'], warnings: [], confidence: 'medium' },
+                ],
+                hasIndirectPairs: true,
+                suggestedKeepId: SONG.id,
+            } as never],
+        });
+        vi.mocked(getLocalSongs).mockResolvedValueOnce([SONG, SONG_TWO, third]);
+        await renderDialog();
+
+        await click($('[data-song-match-tab="duplicates"]'));
+        await flush();
+        expect($$('[data-song-dup-keep]')).toHaveLength(3);
+        expect($$('[data-song-dup-merge]')).toHaveLength(0);
+        expect($$('[data-song-dup-member]')).toHaveLength(3);
+        expect($('[data-song-dup-indirect]')).not.toBeNull();
+        expect($$('[data-song-dup-pair]')).toHaveLength(2);
+
+        await click($('[data-song-dup-keep="song-two"]'));
+        await flush();
+        await click($('[data-song-merge-confirm]'));
+        await flush();
+        expect(previewMergeSongGroup).toHaveBeenLastCalledWith({ keepId: 'song-two', mergeIds: ['song-new', 'song-third'] });
+        expect(mergeSongGroup).toHaveBeenCalledWith({ keepId: 'song-two', mergeIds: ['song-new', 'song-third'] });
     });
 
     it('列出仍在库里但文件缺失的行，显示可读元数据而不是数据库 id', async () => {

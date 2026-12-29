@@ -15,6 +15,7 @@ import {
     matchesIssueFilter,
     metadataFilterOptions,
     metadataIssueCounts,
+    metadataRatingsOf,
     metadataPageCount,
     metadataPageRows,
     rowOf,
@@ -83,6 +84,7 @@ const row = (overrides: Partial<MetadataRow> & { issues?: MetadataRow['issues'] 
     lossless: null,
     qualityTier: 'unknown',
     qualitySpec: '',
+    rating: null,
     ...overrides,
 } as MetadataRow);
 
@@ -383,6 +385,40 @@ describe('selectIssueRows', () => {
         expect(selectIssueRows(rows, 'all', 'issues').map(r => r.songId)).toEqual(['b', 'c']);
         expect(selectIssueRows(rows, 'no-lyrics', 'issues').map(r => r.songId)).toEqual(['b']);
         expect(selectIssueRows(rows, 'key-missing', 'issues').map(r => r.songId)).toEqual(['b']);
+    });
+
+    it('filters high-rated low-quality songs without relying on row issues', () => {
+        const rows = [
+            row({ songId: 'a', rating: 5, qualityTier: 'cd' }),
+            row({ songId: 'b', rating: 4, qualityTier: 'lossy', issues: ['lossy-audio'] }),
+            row({ songId: 'c', rating: 4, qualityTier: 'cd-plus-plus' }),
+            row({ songId: 'd', rating: 3, qualityTier: 'lossy' }),
+            row({ songId: 'e', rating: null, qualityTier: 'cd' }),
+            row({ songId: 'f', rating: 5, qualityTier: 'unknown' }),
+        ];
+        expect(selectIssueRows(rows, 'high-rated-low-quality', 'issues').map(r => r.songId).sort()).toEqual(['a', 'b']);
+        expect(metadataIssueCounts(rows)['high-rated-low-quality']).toBe(2);
+        expect(matchesIssueFilter(rows[0], 'high-rated-low-quality')).toBe(true);
+        expect(matchesIssueFilter(rows[2], 'high-rated-low-quality')).toBe(false);
+        expect(matchesIssueFilter(rows[4], 'high-rated-low-quality')).toBe(false);
+        expect(matchesIssueFilter(rows[5], 'high-rated-low-quality')).toBe(false);
+    });
+});
+
+describe('metadataRatingsOf', () => {
+    it('attaches ratings from the shelves and carries them to duplicate copies', () => {
+        const songs = [
+            song({ id: 'canonical', fileName: 'a.flac', filePath: 'Music/a.flac', fileSize: 123, fileLastModified: 456 }),
+            song({ id: 'copy', fileName: 'a.flac', filePath: 'Music (1)/a.flac', fileSize: 123, fileLastModified: 456 }),
+        ];
+        const playlists = [
+            { id: 'r4', name: '4 hearts', kind: 'rating', builtinStars: 4, songIds: ['canonical'] },
+        ] as unknown as LocalPlaylist[];
+        const ratings = metadataRatingsOf(songs, playlists);
+        expect(ratings.get('canonical')).toBe(4);
+        expect(ratings.get('copy')).toBe(4);
+        expect(rowOf(songs[1], {}, ratings.get('copy') ?? null).rating).toBe(4);
+        expect(rowOf(songs[0]).rating).toBeNull();
     });
 });
 

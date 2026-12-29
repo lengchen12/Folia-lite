@@ -6,7 +6,7 @@ import { detectSongDuplicates } from '@/services/library/songDuplicates';
 
 // test/unit/services/library/songDuplicates.test.ts
 // Pure duplicate detection against constructed rows. The cases that matter are the user's real
-// examples (千千阙歌/千千阕歌, 孤儿/孤儿仔, feat rewrite, live vs studio, retagged same file, same
+// examples (千千阙歌/千千阕歌, 孤儿/孤儿仔, feat rewrite, live vs studio are not duplicates, retagged same file, same
 // filePath), the rows that must stay out (hidden, missing by default, merged), grouping by connected
 // components, evidence/warning tokens, suggested survivor order and the 30-group cap.
 
@@ -92,6 +92,27 @@ describe('detectSongDuplicates', () => {
         expect(group.confidence).toBe('medium');
     });
 
+    it('does not treat near-identical titles on different albums as the same song', () => {
+        const result = detectSongDuplicates([
+            makeSong({ id: 'wing-a', title: '有形的翅膀', artists: ['张韶涵'], album: '有形的翅膀', duration: 216_107 }),
+            makeSong({ id: 'wing-b', title: '隐形的翅膀', artists: ['张韶涵'], album: '潘朵拉', duration: 224_081 }),
+            makeSong({ id: 'dad', title: '听爸爸的话', artists: ['周杰伦'], album: '哎呦，不错哦', duration: 263_373 }),
+            makeSong({ id: 'mom', title: '听妈妈的话', artists: ['周杰伦'], album: '依然范特西', duration: 265_573 }),
+        ]);
+
+        expect(result.groups).toEqual([]);
+    });
+
+    it('still groups a title typo when one side has no album tag', () => {
+        const result = detectSongDuplicates([
+            makeSong({ id: 'que', title: '千千阙歌', artists: ['陈慧娴'], album: '', duration: 296_000 }),
+            makeSong({ id: 'que-typo', title: '千千阕歌', artists: ['陈慧娴'], album: '永远是你的朋友', duration: 296_400 }),
+        ]);
+
+        expect(result.groups).toHaveLength(1);
+        expect(result.groups[0].evidence).toContain('title-typo');
+    });
+
     it('groups a feat rewrite: featured artist moved from the title into artistNames', () => {
         const result = detectSongDuplicates([
             makeSong({
@@ -116,18 +137,13 @@ describe('detectSongDuplicates', () => {
         expect(group.confidence).toBe('medium');
     });
 
-    it('keeps a live take and a studio take as one candidate with duration and album warnings', () => {
+    it('does not group a live take and a studio take with different album and duration', () => {
         const result = detectSongDuplicates([
             makeSong({ id: 'live', title: '晴天', artists: ['周杰伦'], album: 'Live', duration: 269_000 }),
             makeSong({ id: 'studio', title: '晴天', artists: ['周杰伦'], album: '叶惠美', duration: 249_000 }),
         ]);
 
-        expect(result.groups).toHaveLength(1);
-        const [group] = result.groups;
-        expect(idsOf(group.songs)).toEqual(['live', 'studio']);
-        expect(group.evidence).toContain('same-title-artist');
-        expect(group.warnings).toEqual(['different-duration', 'different-album']);
-        expect(group.confidence).toBe('medium');
+        expect(result.groups).toEqual([]);
     });
 
     it('marks a retagged file as same fingerprint with a different title', () => {
@@ -435,10 +451,22 @@ describe('detectSongDuplicates', () => {
         ]).groups).toEqual([]);
     });
 
-    it('does not call a title typo when the durations are more than 10 s apart', () => {
+    it('does not call a title typo when the durations are more than 1 s apart', () => {
         expect(detectSongDuplicates([
             makeSong({ id: 't-a', title: '千千阙歌', artists: ['陈慧娴'], album: 'A', duration: 296_000 }),
             makeSong({ id: 't-b', title: '千千阕歌', artists: ['陈慧娴'], album: 'A', duration: 320_000 }),
         ]).groups).toEqual([]);
+    });
+
+    it('scans a large unrelated library without quadratic pair explosion', () => {
+        const songs = Array.from({ length: 3_000 }, (_, index) => makeSong({
+            id: `bulk-${index}`,
+            title: `Bulk song ${index}`,
+            artists: [`Bulk artist ${index}`],
+            duration: 120_000 + index * 37,
+        }));
+        const startedAt = performance.now();
+        expect(detectSongDuplicates(songs).groups).toEqual([]);
+        expect(performance.now() - startedAt).toBeLessThan(2_000);
     });
 });

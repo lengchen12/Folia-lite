@@ -14,21 +14,24 @@ import type { LocalSong } from '../../types';
 import { getLocalPlaylists } from '../../services/localPlaylistService';
 import { collectSongRatings, type SongRating } from '../../services/songRating';
 import {
+    adoptUniqueFingerprintMissingRows,
     deleteOldEntry,
     listSongDockets,
     matchSongToDocket,
     matchSongToMissingRow,
-    mergeSongs,
-    previewMergeSongs,
+    mergeSongGroup,
+    previewAutomaticFingerprintAdoption,
+    previewMergeSongGroup,
     previewOldEntryDelete,
     previewSongMatch,
     previewSongToMissingRow,
-    type MergeSongsPreview,
+    type MergeSongsGroupPreview,
     type OldEntryDeletePreview,
     type SongDocket,
     type SongMatchPreview,
     type SongMatchResult,
 } from '../../services/library/songDockets';
+import { runLocalFolderMutation } from '../../services/localLibraryFolderIgnore';
 import { detectSongDuplicates, type SongDuplicateGroup } from '../../services/library/songDuplicates';
 import { FIELD_CLASS } from '../modal/settings/kit/TextField';
 import { settingsTokens } from '../modal/settings/kit/kitTheme';
@@ -66,21 +69,23 @@ interface PreviewState {
 
 interface MergePreviewState {
     status: 'idle' | 'loading' | 'ready' | 'missing';
-    data: MergeSongsPreview | null;
+    data: MergeSongsGroupPreview | null;
     keepId: string | null;
-    mergeId: string | null;
-    keepFileFrom: 'keep' | 'merge';
+    groupId: string | null;
 }
 
 const IDLE_MERGE_PREVIEW: MergePreviewState = {
-    status: 'idle', data: null, keepId: null, mergeId: null, keepFileFrom: 'keep',
+    status: 'idle', data: null, keepId: null, groupId: null,
 };
 
-const previewSignature = (preview: MergeSongsPreview): string => JSON.stringify([
+const previewSignature = (preview: MergeSongsGroupPreview): string => JSON.stringify([
     preview.keptFilePath, preview.keptFileSize, preview.keptDurationMs,
-    preview.absorbedFilePath, preview.absorbedFileName, preview.absorbedDurationMs,
-    preview.absorbedRowAfter, preview.playCount, preview.addedAt,
-    preview.historyEvents, preview.playlistEntries, preview.ratingAfter,
+    preview.absorbedFiles.map(file => [file.id, file.filePath, file.fileName, file.durationMs]),
+    preview.playCount, preview.addedAt,
+    preview.historyEvents, preview.playlistEntries,
+    preview.completedCount, preview.skipCount, preview.totalHeardMs,
+    preview.ratingBefore, preview.ratingAfter, preview.keptFileName,
+    preview.absorbedCount, preview.absorbedIds,
 ]);
 
 const groupKey = (group: SongDuplicateGroup): string => group.songs.map(song => song.id).sort().join('|');
@@ -110,6 +115,9 @@ const SURFACE_STYLE: CSSProperties = {
 
 const STATUS_TONE: Record<MatchStatus['kind'], string> = {
     done: 'text-[color:var(--st-accent)]',
+    adopted: 'text-[color:var(--st-accent)]',
+    'adopt-none': 'text-[color:var(--st-t3)]',
+    'adopt-failed': 'text-[#ffb4b4]',
     failed: 'text-[#ffb4b4]',
     'delete-failed': 'text-[#ffb4b4]',
     stale: 'text-[#ffd08a]',
@@ -127,6 +135,7 @@ const SongMatchDialog: React.FC<SongMatchDialogProps> = ({ isOpen, onClose }) =>
     const canPickFile = typeof window.electron?.pickSongDocketFile === 'function';
 
     const [songs, setSongs] = React.useState<LocalSong[] | null>(null);
+    const [allSongs, setAllSongs] = React.useState<LocalSong[] | null>(null);
     const [dockets, setDockets] = React.useState<SongDocket[] | null>(null);
     const [missingSongs, setMissingSongs] = React.useState<LocalSong[] | null>(null);
     const [hiddenSongs, setHiddenSongs] = React.useState<LocalSong[] | null>(null);
@@ -135,8 +144,6 @@ const SongMatchDialog: React.FC<SongMatchDialogProps> = ({ isOpen, onClose }) =>
     const [groups, setGroups] = React.useState<SongDuplicateGroup[] | null>(null);
     const [groupId, setGroupId] = React.useState<string | null>(null);
     const [keepId, setKeepId] = React.useState<string | null>(null);
-    const [mergeId, setMergeId] = React.useState<string | null>(null);
-    const [keepFileFrom, setKeepFileFrom] = React.useState<'keep' | 'merge'>('keep');
     const [mergePreview, setMergePreview] = React.useState<MergePreviewState>(IDLE_MERGE_PREVIEW);
     const [mergeBusy, setMergeBusy] = React.useState(false);
     const mergingRef = React.useRef(false);
@@ -152,10 +159,11 @@ const SongMatchDialog: React.FC<SongMatchDialogProps> = ({ isOpen, onClose }) =>
     const [status, setStatus] = React.useState<MatchStatus | null>(null);
     const [pendingDelete, setPendingDelete] = React.useState<OldEntryDeletePreview | null>(null);
     const [deleting, setDeleting] = React.useState(false);
+    const [adopting, setAdopting] = React.useState(false);
     const claimingRef = React.useRef(false);
 
-    const load = React.useCallback(async () => {
-        setLoading(true);
+    const loadBase = React.useCallback(async (showLoading = true) => {
+        if (showLoading) setLoading(true);
         setLoadFailed(false);
         try {
             const [library, archive, playlists] = await Promise.all([
@@ -170,8 +178,13 @@ const SongMatchDialog: React.FC<SongMatchDialogProps> = ({ isOpen, onClose }) =>
             const nextMissing = library.filter(song => song.availability === 'missing' && !song.hiddenByUser && !song.mergedIntoId)
                 .sort((a, b) => (b.missingDetectedAt ?? b.addedAt) - (a.missingDetectedAt ?? a.addedAt));
             const nextDockets = [...archive].sort((a, b) => b.deletedAt - a.deletedAt);
-            const nextGroups = detectSongDuplicates(library, { includeMissing: false, includeHidden: false }).groups;
+            const nextGroups = detectSongDuplicates(library, {
+                includeMissing: false,
+                includeHidden: false,
+                limit: library.length,
+            }).groups;
             const nextRatings = collectSongRatings(playlists);
+            setAllSongs(library);
             setSongs(nextSongs);
             setDockets(nextDockets);
             setMissingSongs(nextMissing);
@@ -183,9 +196,38 @@ const SongMatchDialog: React.FC<SongMatchDialogProps> = ({ isOpen, onClose }) =>
             setLoadFailed(true);
             return null;
         } finally {
-            setLoading(false);
+            if (showLoading) setLoading(false);
         }
     }, []);
+
+    const load = React.useCallback(async () => loadBase(), [loadBase]);
+
+    // 自动认领是显式动作：只统计当前真正能唯一认领的旧条目，不读库、不写库。
+    const adoptableCount = React.useMemo(
+        () => (allSongs === null ? 0 : previewAutomaticFingerprintAdoption(allSongs).adopted.length),
+        [allSongs],
+    );
+
+    const adoptMissing = async () => {
+        if (
+            adopting || adoptableCount === 0 || busy || deleting || pendingDelete !== null
+            || claimingRef.current || mergingRef.current
+        ) return;
+        setAdopting(true);
+        setStatus(null);
+        try {
+            const adoption = await runLocalFolderMutation(() => adoptUniqueFingerprintMissingRows());
+            setStatus(adoption.adopted.length > 0
+                ? { kind: 'adopted', count: adoption.adopted.length }
+                : { kind: 'adopt-none' });
+        } catch (error) {
+            console.warn('[SongMatch] Auto-adopt failed', error);
+            setStatus({ kind: 'adopt-failed' });
+        } finally {
+            setAdopting(false);
+            await load();
+        }
+    };
 
     // 每次打开都重新读：别的地方可能已经认领/删过档案。
     React.useEffect(() => {
@@ -197,8 +239,6 @@ const SongMatchDialog: React.FC<SongMatchDialogProps> = ({ isOpen, onClose }) =>
         setTab('match');
         setGroupId(null);
         setKeepId(null);
-        setMergeId(null);
-        setKeepFileFrom('keep');
         setMergePreview(IDLE_MERGE_PREVIEW);
         setStatus(null);
         setPendingDelete(null);
@@ -317,7 +357,10 @@ const SongMatchDialog: React.FC<SongMatchDialogProps> = ({ isOpen, onClose }) =>
     };
 
     const confirm = async () => {
-        if (activeEntry === null || songId === null || !previewReady || claimingRef.current) return;
+        if (
+            activeEntry === null || songId === null || !previewReady || claimingRef.current
+            || adopting || busy || deleting || pendingDelete !== null || mergingRef.current
+        ) return;
         const claimedTitle = activeEntry.title;
         claimingRef.current = true;
         setBusy(true);
@@ -341,7 +384,7 @@ const SongMatchDialog: React.FC<SongMatchDialogProps> = ({ isOpen, onClose }) =>
 
     const confirmDelete = async () => {
         const target = pendingDelete;
-        if (target === null || deleting) return;
+        if (target === null || deleting || adopting || busy || claimingRef.current || mergingRef.current) return;
         setDeleting(true);
         try {
             const ok = await deleteOldEntry(target.kind, target.id);
@@ -372,60 +415,71 @@ const SongMatchDialog: React.FC<SongMatchDialogProps> = ({ isOpen, onClose }) =>
     }, [duplicateGroup]);
 
     React.useEffect(() => {
-        if (tab !== 'duplicates' || keepId === null || mergeId === null || keepId === mergeId) {
+        if (
+            tab !== 'duplicates'
+            || keepId === null
+            || duplicateGroup === null
+            || duplicateGroup.songs.length < 2
+            || !duplicateGroup.songs.some(song => song.id === keepId)
+        ) {
             setMergePreview(IDLE_MERGE_PREVIEW);
             return;
         }
+        const key = groupKey(duplicateGroup);
+        const mergeIds = duplicateGroup.songs.filter(song => song.id !== keepId).map(song => song.id);
         let cancelled = false;
-        setMergePreview({ status: 'loading', data: null, keepId, mergeId, keepFileFrom });
-        previewMergeSongs({ keepId, mergeId, keepFileFrom })
+        setMergePreview({ status: 'loading', data: null, keepId, groupId: key });
+        previewMergeSongGroup({ keepId, mergeIds })
             .then(data => {
                 if (cancelled) return;
                 setMergePreview({
                     status: data ? 'ready' : 'missing',
                     data,
                     keepId,
-                    mergeId,
-                    keepFileFrom,
+                    groupId: key,
                 });
             })
             .catch(() => {
                 if (cancelled) return;
-                setMergePreview({ status: 'missing', data: null, keepId, mergeId, keepFileFrom });
+                setMergePreview({ status: 'missing', data: null, keepId, groupId: key });
                 setStatus({ kind: 'failed', reason: 'error' });
             });
         return () => {
             cancelled = true;
         };
-    }, [tab, keepId, mergeId, keepFileFrom]);
+    }, [tab, keepId, duplicateGroup]);
 
     const mergePreviewReady =
         mergePreview.status === 'ready' &&
         mergePreview.data !== null &&
         mergePreview.keepId === keepId &&
-        mergePreview.mergeId === mergeId &&
-        mergePreview.keepFileFrom === keepFileFrom;
+        mergePreview.groupId === groupId;
     const previewData = mergePreviewReady ? mergePreview.data : null;
 
     const confirmMerge = async () => {
-        if (!previewData || keepId === null || mergeId === null || mergingRef.current) return;
+        if (
+            !previewData || keepId === null || duplicateGroup === null || mergingRef.current
+            || adopting || busy || deleting || claimingRef.current
+        ) return;
+        const mergeIds = duplicateGroup.songs.filter(song => song.id !== keepId).map(song => song.id);
+        if (mergeIds.length === 0) return;
         const shown = previewData;
         mergingRef.current = true;
         setMergeBusy(true);
         setStatus(null);
         try {
-            const fresh = await previewMergeSongs({ keepId, mergeId, keepFileFrom });
+            const fresh = await previewMergeSongGroup({ keepId, mergeIds });
             if (fresh === null) {
                 setStatus({ kind: 'stale' });
-                setMergePreview({ status: 'missing', data: null, keepId, mergeId, keepFileFrom });
+                setMergePreview({ status: 'missing', data: null, keepId, groupId: groupId });
                 return;
             }
             if (previewSignature(fresh) !== previewSignature(shown)) {
                 setStatus({ kind: 'stale' });
-                setMergePreview({ status: 'ready', data: fresh, keepId, mergeId, keepFileFrom });
+                setMergePreview({ status: 'ready', data: fresh, keepId, groupId: groupId });
                 return;
             }
-            const result = await mergeSongs({ keepId, mergeId, keepFileFrom });
+            const result = await mergeSongGroup({ keepId, mergeIds });
             if (!result.ok) {
                 setStatus({ kind: 'failed', reason: result.reason });
             } else {
@@ -433,7 +487,6 @@ const SongMatchDialog: React.FC<SongMatchDialogProps> = ({ isOpen, onClose }) =>
             }
             setGroupId(null);
             setKeepId(null);
-            setMergeId(null);
             setMergePreview(IDLE_MERGE_PREVIEW);
         } catch {
             setStatus({ kind: 'failed', reason: 'error' });
@@ -446,11 +499,8 @@ const SongMatchDialog: React.FC<SongMatchDialogProps> = ({ isOpen, onClose }) =>
 
     const selectDuplicateGroup = (group: SongDuplicateGroup) => {
         const suggested = group.songs.find(song => song.id === group.suggestedKeepId) ?? group.songs[0];
-        const other = group.songs.find(song => song.id !== suggested.id) ?? null;
         setGroupId(groupKey(group));
         setKeepId(suggested.id);
-        setMergeId(other?.id ?? null);
-        setKeepFileFrom('keep');
         setMergePreview(IDLE_MERGE_PREVIEW);
         setStatus(null);
     };
@@ -518,9 +568,22 @@ const SongMatchDialog: React.FC<SongMatchDialogProps> = ({ isOpen, onClose }) =>
                     onClose={onClose}
                     closeLabel={t('ui.close')}
                 />
-                <p className="shrink-0 px-1 text-[10.5px] leading-[15px] text-[color:var(--st-t3)]">
-                    {t('settings.matchSongs.note')}
-                </p>
+                <div className="flex shrink-0 items-center gap-2 px-1">
+                    <p className="flex-1 text-[10.5px] leading-[15px] text-[color:var(--st-t3)]">
+                        {t('settings.matchSongs.note')}
+                    </p>
+                    <button
+                        type="button"
+                        onClick={() => void adoptMissing()}
+                        disabled={adopting || allSongs === null || adoptableCount === 0}
+                        className="shrink-0 rounded-md border border-[color:var(--st-line)] px-2.5 py-1 text-[11px] text-[color:var(--st-t2)] transition-colors hover:bg-[var(--st-fill)] disabled:cursor-not-allowed disabled:opacity-40"
+                        data-song-match-adopt=""
+                    >
+                        {adopting
+                            ? t('settings.matchSongs.autoAdoptBusy')
+                            : t('settings.matchSongs.autoAdopt', { count: adoptableCount })}
+                    </button>
+                </div>
                 <div className="flex shrink-0 gap-1 rounded-lg border border-[color:var(--st-line)] p-1" role="tablist">
                     <button
                         type="button"
@@ -577,11 +640,34 @@ const SongMatchDialog: React.FC<SongMatchDialogProps> = ({ isOpen, onClose }) =>
                             ) : (
                                 <>
                                     <p className="shrink-0 text-[10.5px] leading-[15px] text-[color:var(--st-t3)]">{t('settings.matchSongs.duplicatesNote')}</p>
+                                    {duplicateGroup.hasIndirectPairs ? (
+                                        <p className="shrink-0 text-[10.5px] leading-[15px] text-[#ffd08a]" data-song-dup-indirect="">
+                                            {t('settings.matchSongs.dupIndirectHint')}
+                                        </p>
+                                    ) : null}
+                                    {duplicateGroup.pairs.length > 0 ? (
+                                        <div className="max-h-24 shrink-0 overflow-y-auto rounded-lg border border-[color:var(--st-line)] px-2 py-1 text-[10.5px] leading-[15px] text-[color:var(--st-t3)]" data-song-dup-pairs="">
+                                            {duplicateGroup.pairs.map(pair => {
+                                                const left = duplicateMembers.find(song => song.id === pair.leftId);
+                                                const right = duplicateMembers.find(song => song.id === pair.rightId);
+                                                return (
+                                                    <div key={`${pair.leftId}|${pair.rightId}`} data-song-dup-pair={`${pair.leftId}|${pair.rightId}`}>
+                                                        {left?.title || t('settings.matchSongs.untitled')}
+                                                        {' ↔ '}
+                                                        {right?.title || t('settings.matchSongs.untitled')}
+                                                        {' · '}
+                                                        {pair.evidence.map(reason => t(`settings.matchSongs.dupEvidence.${reason}`)).join(' / ')}
+                                                    </div>
+                                                );
+                                            })}
+                                        </div>
+                                    ) : null}
                                     <div className="min-h-0 flex-1 overflow-y-auto rounded-lg border border-[color:var(--st-line)] p-2">
                                         {duplicateMembers.map(song => {
                                             const parts = songParts(song);
+                                            const isKept = keepId === song.id;
                                             return (
-                                                <div key={song.id} className="mb-2 rounded-md border border-[color:var(--st-line)] p-2 text-[11px]" data-song-dup-member={song.id}>
+                                                <div key={song.id} className={`mb-2 rounded-md border p-2 text-[11px] ${isKept ? 'border-[color:var(--st-accent)]' : 'border-[color:var(--st-line)]'}`} data-song-dup-member={song.id}>
                                                     <div className="flex items-center justify-between gap-2">
                                                         <span className="truncate font-medium text-[color:var(--st-t1)]">{parts.title || t('settings.matchSongs.untitled')}</span>
                                                         <div className="flex shrink-0 gap-1">
@@ -590,26 +676,12 @@ const SongMatchDialog: React.FC<SongMatchDialogProps> = ({ isOpen, onClose }) =>
                                                                 data-song-dup-keep={song.id}
                                                                 onClick={() => {
                                                                     setKeepId(song.id);
-                                                                    if (mergeId === song.id) setMergeId(duplicateMembers.find(other => other.id !== song.id)?.id ?? null);
                                                                     setMergePreview(IDLE_MERGE_PREVIEW);
                                                                     setStatus(null);
                                                                 }}
-                                                                className={`rounded px-2 py-0.5 ${keepId === song.id ? 'bg-[var(--st-accent)] text-[color:var(--st-on-accent)]' : 'border border-[color:var(--st-line)] text-[color:var(--st-t2)]'}`}
+                                                                className={`rounded px-2 py-0.5 ${isKept ? 'bg-[var(--st-accent)] text-[color:var(--st-on-accent)]' : 'border border-[color:var(--st-line)] text-[color:var(--st-t2)]'}`}
                                                             >
                                                                 {t('settings.matchSongs.keepThis')}
-                                                            </button>
-                                                            <button
-                                                                type="button"
-                                                                data-song-dup-merge={song.id}
-                                                                onClick={() => {
-                                                                    setMergeId(song.id);
-                                                                    if (keepId === song.id) setKeepId(duplicateMembers.find(other => other.id !== song.id)?.id ?? null);
-                                                                    setMergePreview(IDLE_MERGE_PREVIEW);
-                                                                    setStatus(null);
-                                                                }}
-                                                                className={`rounded px-2 py-0.5 ${mergeId === song.id ? 'bg-[var(--st-accent)] text-[color:var(--st-on-accent)]' : 'border border-[color:var(--st-line)] text-[color:var(--st-t2)]'}`}
-                                                            >
-                                                                {t('settings.matchSongs.mergeThis')}
                                                             </button>
                                                         </div>
                                                     </div>
@@ -623,20 +695,14 @@ const SongMatchDialog: React.FC<SongMatchDialogProps> = ({ isOpen, onClose }) =>
                                                             rating: songRatings.get(song.id) ?? '—',
                                                         })}
                                                     </div>
+                                                    {!isKept ? (
+                                                        <div className="mt-1 text-[10px] text-[color:var(--st-t3)]">
+                                                            {t('settings.matchSongs.willBeMerged')}
+                                                        </div>
+                                                    ) : null}
                                                 </div>
                                             );
                                         })}
-                                        <div className="mt-2 flex items-center gap-3 text-[11px] text-[color:var(--st-t2)]">
-                                            <span>{t('settings.matchSongs.fileSource')}</span>
-                                            <label className="flex items-center gap-1">
-                                                <input type="radio" name="merge-file-source" checked={keepFileFrom === 'keep'} onChange={() => { setKeepFileFrom('keep'); setMergePreview(IDLE_MERGE_PREVIEW); }} />
-                                                {t('settings.matchSongs.fileSourceKeep')}
-                                            </label>
-                                            <label className="flex items-center gap-1">
-                                                <input type="radio" name="merge-file-source" checked={keepFileFrom === 'merge'} onChange={() => { setKeepFileFrom('merge'); setMergePreview(IDLE_MERGE_PREVIEW); }} disabled={mergeId === null || duplicateMembers.find(song => song.id === mergeId)?.availability === 'missing'} />
-                                                {t('settings.matchSongs.fileSourceMerge')}
-                                            </label>
-                                        </div>
                                     </div>
                                     <div className="shrink-0 rounded-lg border border-[color:var(--st-line)] px-3 py-2" data-song-merge-preview={mergePreview.status}>
                                         <p className="text-[11px] leading-[17px] text-[color:var(--st-t2)]">
@@ -645,7 +711,7 @@ const SongMatchDialog: React.FC<SongMatchDialogProps> = ({ isOpen, onClose }) =>
                                                 : previewData !== null
                                                     ? t('settings.matchSongs.mergePreviewLine', {
                                                         kept: previewData.keptFileName,
-                                                        absorbed: previewData.absorbedFileName || t('settings.matchSongs.untitled'),
+                                                        count: previewData.absorbedCount,
                                                         plays: previewData.playCount,
                                                         playlists: previewData.playlistEntries,
                                                         history: previewData.historyEvents,
@@ -658,7 +724,7 @@ const SongMatchDialog: React.FC<SongMatchDialogProps> = ({ isOpen, onClose }) =>
                                         <button
                                             type="button"
                                             onClick={() => void confirmMerge()}
-                                            disabled={!mergePreviewReady || mergeBusy}
+                                            disabled={!mergePreviewReady || mergeBusy || adopting}
                                             className="rounded-md bg-[var(--st-accent)] px-3 py-1 text-[11px] font-medium text-[color:var(--st-on-accent)] disabled:cursor-not-allowed disabled:opacity-40"
                                             data-song-merge-confirm=""
                                         >
@@ -828,7 +894,7 @@ const SongMatchDialog: React.FC<SongMatchDialogProps> = ({ isOpen, onClose }) =>
                                     <button
                                         type="button"
                                         onClick={() => void confirm()}
-                                        disabled={!previewReady || busy}
+                                        disabled={!previewReady || busy || adopting}
                                         className="rounded-md bg-[var(--st-accent)] px-3 py-1 text-[11px] font-medium text-[color:var(--st-on-accent)] transition-opacity hover:opacity-90 disabled:cursor-not-allowed disabled:opacity-40"
                                         data-song-match-confirm=""
                                     >

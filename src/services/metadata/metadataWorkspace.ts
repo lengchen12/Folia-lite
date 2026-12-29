@@ -1,7 +1,9 @@
 import type { LocalPlaylist, LocalSong } from '../../types';
 import { getLocalSongs } from '../db';
-import { getLocalPlaylists } from '../localPlaylistService';
+import { buildCanonicalLocalSongIdIndex, getLocalPlaylists } from '../localPlaylistService';
 import { getLocalCoverAssetUrl } from '../localCoverAssetUrl';
+import { collectSongRatings, type SongRating } from '../songRating';
+import { detectSongDuplicates } from '../library/songDuplicates';
 import { readLocalSongLyricInventory } from '../../utils/lyrics/localSongLyricInventory';
 import { looksMojibake, looksTraditional } from './tagScript';
 import { normalizeSearchText, tokenizeSearchQuery } from '../../library/search/searchLocalLibrary';
@@ -84,11 +86,12 @@ export const METADATA_ISSUE_KINDS: readonly MetadataIssueKind[] = [
     'no-year',
 ];
 
-/** 下拉里的「一项」：单类毛病，或者「关键元数据缺失」这种一组。 */
-export type MetadataIssueFilter = 'all' | 'key-missing' | MetadataIssueKind;
+/** 下拉里的「一项」：单类毛病，或者「关键元数据缺失」这种一组 / 按评级与音质的组合项。 */
+export type MetadataIssueFilter = 'all' | 'high-rated-low-quality' | 'key-missing' | MetadataIssueKind;
 
 export const METADATA_ISSUE_FILTERS: readonly MetadataIssueFilter[] = [
     'all',
+    'high-rated-low-quality',
     'no-cover',
     'cover-small',
     'album-cover-mismatch',
@@ -145,6 +148,12 @@ export type MetadataRow = {
     format: string | null;
     /** 文件字节数；老记录可能没有。 */
     fileSizeBytes: number | null;
+    /** 文件路径；只给重复检测判断「同一路径」用，手工构造的行可以缺省。 */
+    filePath?: string | null;
+    /** 文件名；只给重复检测在标题为空时回退用。 */
+    fileName?: string | null;
+    /** 扫描时写入的元数据指纹；只给重复检测用。 */
+    identityKey?: string | null;
     /** 疑似重复：同组里另外还有几首（0 = 不重复）。 */
     duplicateCount: number;
     /** 同一歌手的其它写法（不含自己）。 */
@@ -164,6 +173,8 @@ export type MetadataRow = {
     qualityTier: AudioQualityTier;
     /** tooltip 规格串（`FLAC · 24bit · 192kHz · 4.8Mbps`）；判不出来时是空串。 */
     qualitySpec: string;
+    /** 用户评级（1–5 心，来自内置评级歌单）；null = 没评过级。 */
+    rating: SongRating | null;
     durationMs: number;
     addedAt: number;
     coverUrl: string | null;
@@ -370,7 +381,11 @@ export const issuesOf = (
     return issues;
 };
 
-export const rowOf = (song: LocalSong, coverSizes: CoverSizeMap = {}): MetadataRow => {
+export const rowOf = (
+    song: LocalSong,
+    coverSizes: CoverSizeMap = {},
+    rating: SongRating | null = null,
+): MetadataRow => {
     const quality = audioQualityInfoOf(song);
     return {
         songId: song.id,
@@ -379,6 +394,9 @@ export const rowOf = (song: LocalSong, coverSizes: CoverSizeMap = {}): MetadataR
         artistDisplay: artistDisplayOf(song),
         format: formatOf(song),
         fileSizeBytes: Number.isFinite(song.fileSize) && song.fileSize > 0 ? song.fileSize : null,
+        filePath: song.filePath,
+        fileName: song.fileName,
+        identityKey: song.identityKey ?? null,
         duplicateCount: 0,
         artistVariants: [],
         album: nonEmpty(song.importedMetadata.albumName),
@@ -393,6 +411,7 @@ export const rowOf = (song: LocalSong, coverSizes: CoverSizeMap = {}): MetadataR
         lossless: losslessOf(song),
         qualityTier: quality.tier,
         qualitySpec: quality.spec,
+        rating,
         durationMs: Number.isFinite(song.duration) ? song.duration : 0,
         addedAt: Number.isFinite(song.addedAt) ? song.addedAt : 0,
         coverUrl: getLocalCoverAssetUrl(song.localCoverAssetId, 96),
@@ -412,9 +431,6 @@ export const fileSizeLabel = (bytes: number | null): string | null => {
     if (bytes >= 1024 * 1024) return `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
     return `${Math.max(1, Math.round(bytes / 1024))} KB`;
 };
-
-/** 「疑似重复」的时长容差：同一首歌的不同音质版本，长度一般只差一两秒。 */
-export const DUPLICATE_DURATION_TOLERANCE_MS = 4000;
 
 /** 比对用归一化：NFKC、小写、去掉空白与标点 —— 「Hey Jude!」「hey jude」算同一首。 */
 const normalizeForMatch = (text: string): string => (
@@ -446,13 +462,39 @@ export const compareIssueGroupTitle = (a: string, b: string): number => {
         || (a < b ? -1 : a > b ? 1 : 0);
 };
 
-const duplicateKeyOf = (row: MetadataRow): string => (
-    `${normalizeForMatch(row.title)}\u0000${normalizeForMatch(row.artistDisplay)}`
-);
+/**
+ * 把工作台行缩成重复检测需要的字段。行本来就是 present 行（`loadMetadataWorkspace` 只读
+ * `getLocalSongs()` 默认过滤 missing/merged），这里只补检测函数会读的元数据字段。
+ */
+const duplicateCandidateOf = (row: MetadataRow): LocalSong => ({
+    id: row.songId,
+    fileName: row.fileName ?? '',
+    filePath: row.filePath ?? '',
+    duration: row.durationMs,
+    fileSize: row.fileSizeBytes ?? 0,
+    mimeType: '',
+    addedAt: row.addedAt,
+    title: row.title,
+    titleOrigin: 'import',
+    importedMetadata: {
+        title: row.title,
+        titleSource: 'embedded',
+        // 旧实现按 artistDisplay 比对；真实行两者一致，手工构造的行常只填 artistDisplay。
+        artistNames: row.artistDisplay.trim()
+            ? row.artistDisplay.split(/\s*\/\s*/).map(name => name.trim()).filter(Boolean)
+            : row.artists,
+        albumName: row.album ?? undefined,
+    },
+    identityKey: row.identityKey ?? undefined,
+    localCoverAssetId: row.coverAssetId ?? undefined,
+    localLyricsContent: row.lyrics.library ? 'present' : undefined,
+    releaseYear: row.year ?? undefined,
+    availability: 'present',
+});
 
 /**
- * 标「疑似重复」：标题 + 歌手归一化后相同，且时长相差不超过 `DUPLICATE_DURATION_TOLERANCE_MS`。
- * 故意不看 md5 / 文件大小 —— 同一首歌的 FLAC 与 MP3 本来就该被认成同一首。
+ * 标「疑似重复」：复用歌曲库统一的重复检测（`detectSongDuplicates`），
+ * 与「匹配旧歌曲」弹窗的重复规则保持一致，不在工作台另立一套。
  */
 export const annotateDuplicates = (rows: MetadataRow[]): MetadataRow[] => {
     const clusters = duplicateClustersOf(rows);
@@ -468,34 +510,17 @@ export const annotateDuplicates = (rows: MetadataRow[]): MetadataRow[] => {
     });
 };
 
-/** 同一首歌的多个版本按标题+歌手+时长容差聚成簇；每组至少两首。 */
+/** 复用 `detectSongDuplicates` 的连接分量，把歌 id 映射回工作台行；每组至少两首。 */
 const duplicateClustersOf = (rows: MetadataRow[]): MetadataRow[][] => {
-    const groups = new Map<string, MetadataRow[]>();
-    for (const row of rows) {
-        const key = duplicateKeyOf(row);
-        if (!key.trim()) continue;
-        const bucket = groups.get(key);
-        if (bucket) bucket.push(row);
-        else groups.set(key, [row]);
-    }
+    if (rows.length < 2) return [];
+    const rowsById = new Map(rows.map(row => [row.songId, row]));
+    const detection = detectSongDuplicates(rows.map(duplicateCandidateOf), { limit: rows.length });
     const clusters: MetadataRow[][] = [];
-    for (const bucket of groups.values()) {
-        if (bucket.length < 2) continue;
-        const sorted = [...bucket].sort((a, b) => a.durationMs - b.durationMs);
-        let cluster: MetadataRow[] = [];
-        const flush = () => {
-            if (cluster.length > 1) clusters.push(cluster);
-            cluster = [];
-        };
-        for (const row of sorted) {
-            if (cluster.length === 0) { cluster = [row]; continue; }
-            const anchor = cluster[cluster.length - 1].durationMs;
-            const known = row.durationMs > 0 && anchor > 0;
-            const same = known ? row.durationMs - anchor <= DUPLICATE_DURATION_TOLERANCE_MS : row.durationMs === anchor;
-            if (same) cluster.push(row);
-            else { flush(); cluster = [row]; }
-        }
-        flush();
+    for (const group of detection.groups) {
+        const members = group.songs
+            .map(song => rowsById.get(song.id))
+            .filter((row): row is MetadataRow => row !== undefined);
+        if (members.length >= 2) clusters.push(members);
     }
     return clusters;
 };
@@ -646,13 +671,34 @@ export type MetadataWorkspaceData = {    rows: MetadataRow[];
     playlists: LocalPlaylist[];
 };
 
+/**
+ * 歌单里的评级 → 每首歌的评级。评级歌单里存的是 canonical id，重复导入留下的副本 id
+ * 也要能读到同一档（与 `localFavorites.ts` 共用同一套换算）。
+ */
+export const metadataRatingsOf = (
+    songs: LocalSong[],
+    playlists: readonly LocalPlaylist[],
+): Map<string, SongRating> => {
+    const ratings = new Map(collectSongRatings(playlists));
+    buildCanonicalLocalSongIdIndex(songs).forEach((canonicalId, songId) => {
+        const rating = ratings.get(canonicalId);
+        if (rating !== undefined && !ratings.has(songId)) ratings.set(songId, rating);
+    });
+    return ratings;
+};
+
 /** 读一次库，返回工作台需要的全部行与歌单（组件只读这一个结果）。 */
 export const loadMetadataWorkspace = async (): Promise<MetadataWorkspaceData> => {
     const [songs, playlists] = await Promise.all([getLocalSongs(), getLocalPlaylists()]);
     const coverSizes = readCoverSizes();
+    const ratings = metadataRatingsOf(songs, playlists);
     return {
         rows: annotateAlbumCoverMismatch(
-            annotateArtistVariants(annotateDuplicates(songs.map(song => rowOf(song, coverSizes)))),
+            annotateArtistVariants(annotateDuplicates(songs.map(song => rowOf(
+                song,
+                coverSizes,
+                ratings.get(song.id) ?? null,
+            )))),
         ),
         playlists: playlists.filter(playlist => playlist.songIds.length > 0),
     };
@@ -678,9 +724,29 @@ const sortedIssues = (issues: MetadataIssueKind[]): MetadataIssueKind[] => (
     [...new Set(issues)].sort((a, b) => issueRank(a) - issueRank(b))
 );
 
-/** 一行是否命中某个下拉项。`key-missing` 是「四项缺任意一项」的组合项。 */
+/** 音质徽标最高档（CD++）；组合筛要看「低于最高档」，不能只排除最高档而把未知算进来。 */
+const QUALITY_TIERS_BELOW_HIGHEST: readonly AudioQualityTier[] = [
+    'cd-plus',
+    'cd',
+    'lossy-plus',
+    'lossy',
+    'lossy-minus',
+];
+
+/** 高评分低音质：评级 4 星及以上，且音质档位低于最高档（未知音质不算「低」）。 */
+export const isHighRatedLowQuality = (row: Pick<MetadataRow, 'rating' | 'qualityTier'>): boolean => (
+    row.rating !== null
+    && row.rating >= 4
+    && QUALITY_TIERS_BELOW_HIGHEST.includes(row.qualityTier)
+);
+
+/**
+ * 一行是否命中某个下拉项。`key-missing` 是「四项缺任意一项」的组合项；
+ * `high-rated-low-quality` 是评级与音质档位的组合项（不看 `row.issues`）。
+ */
 export const matchesIssueFilter = (row: MetadataRow, filter: MetadataIssueFilter): boolean => {
     if (filter === 'all') return row.issues.length > 0;
+    if (filter === 'high-rated-low-quality') return isHighRatedLowQuality(row);
     if (filter === 'key-missing') return KEY_METADATA_ISSUES.some(kind => row.issues.includes(kind));
     return row.issues.includes(filter);
 };
