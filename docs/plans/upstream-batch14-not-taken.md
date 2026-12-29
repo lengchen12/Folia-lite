@@ -106,7 +106,7 @@ wallpaperTextInput: {
    - 本仓壁纸模式**仅支持 Windows**（`docs/wallpaper-mode.md`：「Linux / macOS 路径已删除」），`electron/wallpaper/` 只有 5 个 Windows 相关文件：`wallpaperDisplay.cjs`、`wallpaperEntryRequest.cjs`、`windowsWallpaperController.cjs`、`windowsWallpaperMouse.cjs`、`windowsWallpaperTarget.cjs`。
    - 本地没有 `src/hooks/useMacWallpaperHitRegions.ts`、`electron/wallpaper/macWallpaperHitPanels.cjs` 等 macOS 路径；上游 PR 的跨平台说明、Wayland 禁用分支在本地没有落点。
    - 本仓只有 3 份语言文件（`en.ts` / `in.ts` / `zh-CN.ts`，没有 `vi.ts`）；上游文案改动涉及 4 份。
-   - 本仓 `electron/main.cjs` 与 `electron/preload.cjs` 已因去掉在线/模组等能力分叉；`dev/dedicatus/formalModels.mjs` 与 `test/formal/` 在本仓不存在（形式化模型测试无处登记）。
+   - 本仓 `electron/main.cjs` 与 `electron/preload.cjs` 已因去掉在线/模组等能力分叉；`test/formal/` 与 explorer 已有，但 `dev/dedicatus/formalModels.mjs` 尚未迁入（新模型清单无处登记）。
    - 本仓 `docs/wallpaper-mode.md` 当前明确写着「键盘/IME 不可达」，取用本 PR 需要重写这段契约和交互边界，而不是单纯加一个 hook。
    - 本仓 `src/App.tsx`、IPC 登记表、`vite.config.ts`、i18n、d.ts 都要按本地现状手工解冲突/重挂。
 3. **工作量与风险**：
@@ -318,7 +318,7 @@ wallpaperTextInput: {
    - 本仓是 `folia-lite`（独立 fork/productName `Folia`、AGPL-3.0），不是该授权文本里被点名的「Folia」主体；直接随包分发这两份 CC BY-NC-ND 权重需要向权利人确认授权是否覆盖 folia-lite，不能默认继承上游的授权。若沿用本地「用户自管模型」方案，用户自行提供权重虽然绕开「我们分发」，但 NC-ND 本身仍限制商业使用与修改，需单独评估且要由用户自备/导入，不能作为随包功能默认提供。
    - 本地模型分发政策（`docs/plans/optional-assets.md` 第六节结论、`docs/packaging.md`）：beat_this / htdemucs / align-en / align-zh 等全部**改为不随包**，权重放 `<data>/components/models`（用户自备、组件页下载或导入）；`packaging/portable/electron-builder.json` 的 `extraResources` 不带任何 `.bin`。而上游 #1359 最终提交 `9c95d22db` 恰恰把两份笔画模型和 LICENSE 打进安装包（新增约 23.6 MB），方向与本仓相反。若要跟，需重做模型分发路径，并先解决许可。
 3. **本地架构差异**：
-   - 本仓没有 `src/services/analysis/strokesWgsl/`、`src/services/fontStrokes/`、`src/components/visualizer/fontStrokes/`、`dev/strokes-wgsl/`、`test/formal/`、`dev/dedicatus/formalModels.mjs`；`src/services/analysis/beatThisGpu.ts` 当前只支持 `beat_this` 与 `htdemucs` 两个 GPU 模型；`src/workers/beatThisGpu.worker.ts` 没有 `StrokesJob` 分支。
+   - 本仓没有 `src/services/analysis/strokesWgsl/`、`src/services/fontStrokes/`、`src/components/visualizer/fontStrokes/`、`dev/strokes-wgsl/`；`test/formal/` 与 explorer 已有，但 `dev/dedicatus/formalModels.mjs` 尚未迁入；`src/services/analysis/beatThisGpu.ts` 当前只支持 `beat_this` 与 `htdemucs` 两个 GPU 模型；`src/workers/beatThisGpu.worker.ts` 没有 `StrokesJob` 分支。
    - 本地 `build/fetchModels.mjs` 的 `urlsFor(model)` 只处理 `kind === 'directory'` 与 `manifest.mirrors`（`build/fetchModels.mjs:60-62`），不支持上游新增的逐模型 `urls` 字段；本地 `shared/modelManifest.json` 的结构已加入 `kind: "directory"` 与 `files[]`，与上游版本分叉。
    - 本地 `electron/analysis/host.cjs`、`electron/analysis/modelPaths.cjs`、`electron/preload.cjs` 已按本地组件/模型方案分叉（`modelsDirs()`、`resolveModelFile`、`getModelsDirs` 等）；`src/services/db.ts`、`src/types.ts`、`src/utils/appearanceCodec.ts`、`src/components/command-palette/`、`src/components/visualizer/*` 均有本地改动。
    - 本地只有 3 份语言文件（无 `vi.ts`）；本地没有上游 `test/unit/visualizer/fumeHandwriting` 等对应测试骨架，形式化模型测试无登记处。
@@ -331,7 +331,7 @@ wallpaperTextInput: {
    - **按本地模型方案落地**：若保留本地「用户自备」路线，需要在本地 `shared/modelManifest.json` 增加 `kind`/`files` 适配或对应组件条目、扩展 `build/fetchModels.mjs` 的 `urlsFor`、在 `docs/plans/optional-assets.md`/组件页登记为可选组件，并把 `<data>/components/models` 的读取路径接入 `electron/analysis/host.cjs` / `modelPaths.cjs`；若决定随包，则修改 `packaging/portable/electron-builder.json` 的 `extraResources`、许可文件落点（`models/strokes-LICENSE.md`）与 `docs/packaging.md` 的体积账。
    - **GPU/服务适配**：扩本地 `src/workers/beatThisGpu.worker.ts` 与 `src/services/analysis/beatThisGpu.ts`（加 `'strokes'` 模型、`runStrokesGpu`、`strokesGpuUnavailable`、预算与空闲回收），移植 `strokesWgsl/` 与 `fontStrokes/`，在 `dev/dedicatus/ipcChannels.mjs` 登记 `nebbia-strokes-gpu-weights`，在 `electron/preload.cjs` 加 `getStrokesGpuWeights` 并在 `src/vite-env.d.ts` 补类型；确认本地 `createSenderGuardedHandler` / `isTrustedSender` 语义。
    - **界面适配**：5 个样式的 `tuning.ts`/设置面板/types 增加 `handwriting`，`appearanceCodec.ts` 增加 `hw`，补 `en`/`in`/`zh-CN` 三语文案（`options.handwriting*`、`options.fumeHandwriting*`、命令面板 `clear-handwriting-stroke-cache`），登记/更新命令面板快照与 `storeContract`/`storedSettingsPins` 快照，更新 `src/services/db.ts` 的缓存占用与清空分类。
-   - **测试与验收**：补齐本地可运行的单测/组件测试（本地无 `test/formal` 时可去掉形式化模型，或先引入对应基础设施），实机验收至少覆盖：有无 WebGPU 设备、不同显存、中文字体/上传字体/系统字体/内置字体、100–900 字重、汉字与假名、5 个样式开关与字号/缩放、冷启动首次计算与预取、缓存命中/淘汰/清除、歌曲切换/拖动/暂停后的书写时序、GPU 占用与空闲回收、安装包/用户目录占用与清除缓存占用。
+   - **测试与验收**：补齐本地可运行的单测/组件测试（本地有 `test/formal` 基础但缺 `dev/dedicatus/formalModels.mjs` 登记表，可先补登记或按技术选型去掉形式化模型），实机验收至少覆盖：有无 WebGPU 设备、不同显存、中文字体/上传字体/系统字体/内置字体、100–900 字重、汉字与假名、5 个样式开关与字号/缩放、冷启动首次计算与预取、缓存命中/淘汰/清除、歌曲切换/拖动/暂停后的书写时序、GPU 占用与空闲回收、安装包/用户目录占用与清除缓存占用。
 
 ---
 
@@ -350,3 +350,78 @@ wallpaperTextInput: {
 | #1523 | `76de49248` | 2026-12-20 | chthollyphile | `fix(spotify): Soloist 在结尾前几秒换到自己的下一首也算播完，不再暂停` | 4 文件，+175 / −7 | 改 Spotify 的 `sources/spotify/main/soloist.cjs` 与在线外部播放桥 `src/services/onlineMusic/externalPlayback.ts`；本地没有在线音源/Spotify/Soloist 与外部播放桥。 |
 
 > 备注：本表只列本批中分类为「无本地对应 / 不适用 / 在线 / updater」的未取 PR；同批其余提交按各自判定另行处理，不在本文重复。
+
+---
+
+## 五、2026-12-27 复核：0.8.5–0.8.6 的 Miro/Nebbia 直接手写与可替代数据
+
+本节记录用户 2026-12-27 复核「Miro / Nebbia 直接手写、字体笔画」时的盘点结论；**尚未改动代码**，Miro/Nebbia 直接手写仍未移植。
+
+### 5.1 为什么不取上游链路
+
+- 上游 0.8.5–0.8.6 的 Miro 与 Nebbia direct-glass / 直接手写依赖 `strokes-full6-wgsl.bin`、`strokes-own2-wgsl.bin` 等 FontStroke 权重和整套 `src/services/analysis/strokesWgsl/`、`src/services/fontStrokes/`、`src/components/visualizer/fontStrokes/` 加载/推理链路。`build/strokesModels.LICENSE.md` 说明权重的 CC BY-NC-ND 4.0 授权只覆盖「随 Folia 官方应用、原文件、不修改、不单独出售」，明确不延及脱离 Folia 的使用、修改或再分发；本仓是独立 fork `folia-lite`（AGPL-3.0），没有该授权，且本地 `shared/modelManifest.json` 本就禁止 CC-BY-NC 模型随包分发（权重走用户自备/组件页可选资产）。相关修改前还要求核验权利人账号。
+- 第十四批已由用户明确拍板 **#1359 字体笔画不取**（见本文 3.6）；这次复核没有推翻该决定。在没有明确授权确认前，不把两份权重、`fontStrokes` 服务、WGSL 推理链路或 `getStrokesGpuWeights` 一类 IPC 搬进 folia-lite，也不能从上游安装包提取。
+- 本地现状：没有 `src/components/visualizer/miro/`、`src/components/fontStrokes/`、`src/services/fontStrokes/`、`src/services/analysis/strokesWgsl/`；本地有 `src/components/visualizer/nebbia/`（雪天/白天等既有样式），但没有 FontStroke 探测与直接手写接线。
+
+### 5.2 上游 Miro 的依赖
+
+- 上游 Miro 本体约 6 个文件、584 行；`VisualizerMiro.tsx` 依赖 `useStrokeWriteSource`、`resolveSourceGlyphState`、`drawStrokeWriteGlyph`、`placeLeftMiddleGlyph`，`miroTiming.ts` 依赖 `resolveWriteWindowEnd`，因此不能只复制 Miro 文件，还要有替代的笔画数据与渲染层。
+- 上游字体笔画卖点是「按用户当前选择的主题字体生成手写笔画」；替代的静态笔顺数据只能是固定字形，不能任意换字体或覆盖生僻字，二者不是等价替换。
+
+### 5.3 可选替代数据（许可与限制）
+
+| 方案 | 能做什么 | 限制 / 许可 |
+|---|---|---|
+| Make Me a Hanzi / Hanzi Writer Data | 简繁汉字笔画 SVG 路径、笔画中线、笔顺，约 9,000 字，可做逐笔书写动画 | 字形来自 Arphic 字体，数据按 Arphic Public License（APL）；Hanzi Writer 库本身 MIT。数据不是用户当前选择的字体。 |
+| KanjiVG | 日文汉字及假名矢量笔画与笔顺 | CC BY-SA 3.0，有署名与相同方式共享义务；适合日文歌词或假名补位。 |
+| CNS11643 全字库 | 台湾官方全字库，属性资料含笔顺，覆盖字量大 | 可按政府资料开放授权或 OFL 1.1 使用；格式重，需自行转换并核对目标字笔顺字段质量。 |
+| 教育部笔顺资料 | 笔顺数据 | CC BY-NC-ND，不适合本项目直接采用。 |
+
+参考：
+
+- Make Me a Hanzi / Hanzi Writer Data：<https://github.com/skishore/makemeahanzi>、<https://www.npmjs.com/package/hanzi-writer-data>
+- KanjiVG 许可：<https://kanjivg.tagaini.net/license.html>
+- CNS11643 资料集：<https://www.cns11643.gov.tw/>
+
+### 5.4 本地许可证与 `hanzi-writer-data@2.0.1` 实测
+
+- 本仓 `package.json` 的 `"license"` 为 `AGPL-3.0`；根目录 `LICENSE` 是 GNU AGPL-3.0。
+- `hanzi-writer-data@2.0.1` 声明 `"license": "SEE LICENSE IN ARPHICPL.TXT"`，tarball 内带 `ARPHICPL.TXT`（6,900 字节）。APL 的主要限制：
+  - 原样分发需附带 `ARPHICPL.TXT`；
+  - 如只保留常用字、转紧凑格式或拆分文件等修改数据，需在每个被修改文件写明变更说明，修改后的数据仍按 APL 提供，并保留生成脚本；
+  - 不能把该数据重新声明为 AGPL/GPL 许可，应作为独立数据文件与许可证一起分发并保留独立归属；
+  - 代码只读取数据、不修改数据时，风险主要来自数据文件本身的许可与声明，而不是调用代码的许可。
+- 以上不是正式法律意见，按项目现有做法最稳妥的处理是：数据放独立目录、原始许可证随包走；做子集时附变更说明。
+- 实测（从 npm tarball 解包；未写入 `package.json`，未新增依赖）：
+
+| 指标 | 数值 |
+|---|---|
+| tarball | 13,484,680 字节（约 12.9 MiB） |
+| 字符 JSON 数量 | 9,531 个（另有 package.json） |
+| JSON 原始总量 | 32,137,382 字节（约 30.6 MiB） |
+| 单字平均 | 约 3.37 KB |
+| 全部 JSON 拼接后 `gzip -9` | 12,375,282 字节（约 11.8 MiB） |
+| 当前便携版 7z | 100,082,661 字节（约 95.5 MiB） |
+| 全量 9,531 字估算 | 安装后约 +31 MB，压缩包约 +12 MB（7z 约 +12%） |
+| 3,500 个常用字子集估算 | 原始约 11.8 MB，压缩后约 4.5 MB，7z 约 +4.5% |
+
+单字 JSON 结构为 `{ "strokes": [...], "medians": [...] }`（如 `一.json` 有一组 SVG 路径和一组中心线）；按 `medians` 的进度逐笔绘制 `strokes` 即可做逐笔动画。
+
+### 5.5 原型范围与偏差
+
+如果用户要做，建议走「Make Me a Hanzi 数据 + 轻量 SVG 笔画渲染」路线，不引 npm 运行时依赖，数据离线随包并提供懒加载，缺字回退普通文本；预计 6–8 个源码文件加数据与许可证（约 0.5–1 天可验证视觉与门禁）：
+
+1. 新增 `src/components/visualizer/miro/miroStrokes.ts`：读字符数据、按 `medians` 进度绘制 `strokes`、完成字符定位，缺字时回退普通文字。
+2. 改造 `VisualizerMiro.tsx`：去掉 FontStroke 导入，改用上述模块；移植 `miroPaper.ts`；把 `miroTiming.ts` 的书写结束时间改为本地实现。
+3. 注册新模式：新增 `miro/entry.tsx`；`src/types/visualizerModes.ts` 加 `'miro'`；补 `ui.visualizerMiro` 与命令面板文案（en / in / zh-CN；本地无 vi 源文件）；更新注册表、命令面板与内置模式清单测试/快照。
+4. 数据资源：选全量或 3,500 字子集，本地静态资源动态分片/懒加载，附带 `ARPHICPL.TXT` 和来源/变更说明；不新增 npm 运行时依赖、不产生出网请求。
+5. 测试：移植并调整上游三条 Miro 时间线测试；补数据查找与缺字回退单测；跑 typecheck、相关测试、dedicatus、check-offline。
+
+**不纳入原型**：`fontStrokes/*`、笔画模型权重、`getStrokesGpuWeights` 与 Nebbia 直接手写/直接玻璃（它们绕不开上游 FontStroke 权重及许可）。
+
+**已知偏差与风险**：
+
+- Miro 原本用 FontStroke 配合主题字体，替代方案用 Make Me a Hanzi 固定字形，视觉与上游不同，也不能跟随任意系统/主题字体变化。
+- 3,500 字子集是对 APL 数据的修改，需附变更说明与许可声明；使用全量数据会明显增大安装体积与首屏/资源体积。
+- 缺字只回退普通文本，不从网络补字；原型不是 0.8.6 原样对齐。
+- 是否开工、用全量还是子集尚待用户确认；截至 2026-12-27 未产生代码改动。

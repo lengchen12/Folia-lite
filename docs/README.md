@@ -33,11 +33,13 @@
 - [plans/lyric-timing-fusion.md](plans/lyric-timing-fusion.md) — 逐字时间的三层证据（MFA 字级 / 人声起音 / 节拍网格）：融合规则、Beat This 只做约束不做决定、P0–P4 分期与不做清单
 - [plans/word-onset-refinement.md](plans/word-onset-refinement.md) — 词起点起音细化（实验臂 F）：算法/阈值、只动起点的产品语义、配对读数（行内 −6 ms、行首 +32 ms）与「不默认开启」的结论（2026-12-03）
 - [plans/word-timing-boundaries.md](plans/word-timing-boundaries.md) — 逐字时间的正确顺序：先定行首/行尾、再行内均分、最后微调；把已有工作按三层归位，附边界实测（MAE 0.678 → 0.545，完美边界 0.222）与 P1–P3（2026-12-03）
+- [plans/word-timing-sidecar-benchmark.md](plans/word-timing-sidecar-benchmark.md) — 逐字时间真值基准：用曲库 7 首带逐字时间的外挂歌词评估 ASR 对齐链路，25 s / 5 s / 5 s+去重对比、修复与默认窗口变更（2026-12-28）
 - [plans/key-bpm.md](plans/key-bpm.md) — 每首曲的 BPM 与 Camelot 调性（第一版）：自写 FFT/自相关、12 音级 chroma + Krumhansl、缓存接口、20 首真实歌曲读数与已知不准（2026-12-03）
 | [plans/optional-assets.md](plans/optional-assets.md) | 外部组件与权重盘点、全部改为用户自备、设置里的「组件」页、mpv 绿色版分析（M3-22） | 现行 |
 | `plans/audio-workspace.md` | 音频处理工作台：按意图分五区（听感/改造/衔接/看/输出）、入口三处、A/B 分工与 P0–P6 排期（M2-38） |
 | [plans/audio-inspect-spectrum.md](plans/audio-inspect-spectrum.md) | 音频工作台「看这首」可视化升级：64 段 + 4096 FFT、整曲声谱图、频谱峰值/平均、六频带能量、LUFS-I+峰值、波形/瞬态与立体声相位（Web 实时 / HiFi 离线）（2026-12-21） | 计划 |
 | [plans/lyrics-workspace-amll-source.md](plans/lyrics-workspace-amll-source.md) | 歌词工作台浮窗与卡片导航、入口统一，以及 AMLL 在线歌词源（选择歌曲 / 批量获取限速与中止 / 预览写入曲库 / 原始 TTML 侧车保存）（2026-12-25） | 现行 |
+| [plans/lyrics-batch-export.md](plans/lyrics-batch-export.md) | 歌词工作台「批量导出」实装：歌单 / 已有逐字稿 / 最喜爱 Top50 / 最近常听 Top50 / 搜索筛选、全来源收集、同目录侧车多格式写入与同名文件跳过/覆盖确认、ZIP 备选、并发取消与契约例外（2026-12-26；2026-12-28 修复侧车定位并收口旧入口） | 现行 |
 | [plans/lan-remote-task-book.md](plans/lan-remote-task-book.md) | 任务书：局域网手机遥控页——默认关闭的独立入站 LAN hub（32110 端口、独立于 3000 与 dist）、token/二维码轮换、零外部资源的 H5 手机页、白名单遥控命令、简单防火墙/AP 隔离教程、离线/发布契约例外登记（2026-12-21） | 现行 |
 | [plans/ktv-remote-plan.md](plans/ktv-remote-plan.md) | 改进策划书：局域网 KTV 场景——大屏唱/手机点，手机端去大封面与歌词、点歌搜索、歌单选择与加歌、可视化切换与人声开关（Web 路线 + HTDemucs 模型）、快照/命令/查询通道扩展与分期测试（2026-12-22） | 现行 |
 | [plans/player-page-and-mini.md](plans/player-page-and-mini.md) | 播放页布局层与桌面歌词 / 小窗：四锚点落地的四刀（M2-05）、桌面歌词收口 / 新建小窗 / 删除三选项对照与推荐顺序（M2-06） | 计划 |
@@ -91,7 +93,8 @@
 | [shadow-spectrum-brief.md](plans/shadow-spectrum-brief.md) | **对外专项**：影子频谱的已验证事实、走过的六条弯路、三条候选架构对照、十个待专家回答的问题与复现方法 | 现行 |
 | [karaoke.md](plans/karaoke.md) | K 歌 / 伴奏的交互与流程（未开工） | 计划 |
 | [upstream-watch.md](plans/upstream-watch.md) | 怎么判断上游提交值不值得摘 | 现行 |
-| [upstream-batch14-not-taken.md](plans/upstream-batch14-not-taken.md) | 上游第十四批「权衡后不取」记录：PR #1496 壁纸输入浮窗、PR #1359 字体笔画手写 CJK 的提交/文件/许可与重考前提，及无本地对应/在线/updater 未取 PR 简表 | 现行 |
+| [upstream-batch14-not-taken.md](plans/upstream-batch14-not-taken.md) | 上游第十四批「权衡后不取」记录：PR #1496 壁纸输入浮窗、PR #1359 字体笔画手写 CJK 的提交/文件/许可与重考前提，及无本地对应/在线/updater 未取 PR 简表；第五节记录 0.8.5–0.8.6 Miro/Nebbia 直接手写与 Make Me a Hanzi 等替代数据的许可、体积与原型范围 | 现行 |
+| [upstream-086-sync-summary.md](plans/upstream-086-sync-summary.md) | 2026-12-27 对齐上游 0.8.6 的盘点文章：起点缺失项、今天移植的 4 笔提交、FIA 编辑器与歌词工作台逐字稿对比、当前差距复核与「能取却没取」清单 | 现行 |
 | [wallpaper-mode.md](wallpaper-mode.md) | 壁纸模式（仅 Windows）：helper、WorkerW 挂载、多屏目标与交互边界 | 现行 |
 | [technical.md](technical.md) | 技术栈、进程边界、播放数据流、构建命令 | 现行 |
 

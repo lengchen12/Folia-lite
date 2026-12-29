@@ -574,7 +574,7 @@
       "count": 1
     },
     "@typescript-eslint/no-misused-promises": {
-      "count": 13
+      "count": 12
     },
     "@typescript-eslint/no-unsafe-member-access": {
       "count": 1
@@ -6033,11 +6033,6 @@
       "count": 1
     }
   },
-  "src/stores/usePlaybackStore.ts": {
-    "dedicatus/restricted-apis": {
-      "count": 1
-    }
-  },
   "src/stores/usePlayingSongLocatorStore.ts": {
     "dedicatus/restricted-apis": {
       "count": 2
@@ -6397,7 +6392,7 @@
   },
   "src/utils/lyrics/foliaLyricDocument.ts": {
     "@typescript-eslint/no-unnecessary-type-assertion": {
-      "count": 3
+      "count": 2
     }
   },
   "src/utils/lyrics/formatDetection.ts": {
@@ -6727,11 +6722,6 @@
   },
   "test/component/latticeTitle.spec.ts": {
     "@typescript-eslint/consistent-type-imports": {
-      "count": 1
-    }
-  },
-  "test/component/monetPortraitImage.spec.ts": {
-    "@typescript-eslint/no-unused-vars": {
       "count": 1
     }
   },
