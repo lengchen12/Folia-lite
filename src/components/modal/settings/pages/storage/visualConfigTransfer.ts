@@ -317,6 +317,18 @@ export const applyImportedConfig = (config: any, keys: string[], theme: ConfigTh
     if (has('followSystemTheme')) {
         storeThemeSettings.setFollowSystemTheme(Boolean(config.followSystemTheme));
     }
+    const configRecord = config as Record<string, unknown>;
+    if (has('aiThemeDecorationsEnabled')) {
+        const enabled = Boolean(configRecord.aiThemeDecorationsEnabled);
+        storeThemeSettings.handleToggleAiThemeWordColors(enabled);
+        storeThemeSettings.handleToggleAiThemeLyricsIcons(enabled);
+    }
+    if (has('aiThemeWordColorsEnabled')) {
+        storeThemeSettings.handleToggleAiThemeWordColors(Boolean(configRecord.aiThemeWordColorsEnabled));
+    }
+    if (has('aiThemeLyricsIconsEnabled')) {
+        storeThemeSettings.handleToggleAiThemeLyricsIcons(Boolean(configRecord.aiThemeLyricsIconsEnabled));
+    }
 
     // The bravais wall: the collections' stack edges, the seam's material and direction, and the picture behind
     // the wall, through the setters the Bravais group on the 主页与歌单 page uses. The seam style

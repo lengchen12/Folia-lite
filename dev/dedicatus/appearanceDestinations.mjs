@@ -69,6 +69,9 @@ export const APPEARANCE_DESTINATIONS = {
     'disable_home_dynamic_background': { config: null, why: '首页动态背景，OBS 页面没有首页（用户 2026-11-08 定：配置码也用于 web 版 OBS 链接，只加 OBS 页面看得到的）' },
     'enable_home_dynamic_background': { config: null, why: '旧键：只在迁移成 disable_home_dynamic_background 时读一次（用户 2026-11-08 定：配置码也用于 web 版 OBS 链接，只加 OBS 页面看得到的）' },
     'follow_system_theme': { config: 'followSystemTheme' },
+    'ai_theme_decorations_enabled': { config: 'aiThemeDecorationsEnabled' },
+    'ai_theme_word_colors_enabled': { config: 'aiThemeWordColorsEnabled' },
+    'ai_theme_lyrics_icons_enabled': { config: 'aiThemeLyricsIconsEnabled' },
     'static_mode': { config: 'staticMode' },
     'use_cover_color_bg': { config: 'useCoverColorBg' },
     // src/stores/useTypographySettingsStore.ts

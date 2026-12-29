@@ -40,6 +40,12 @@ const getSelectedDualTheme = (dualTheme: DualTheme, isDaylight: boolean) => (
     isDaylight ? dualTheme.light : dualTheme.dark
 );
 
+// Keep the stored theme's AI decoration arrays when only its animation intensity changes.
+export const applyAnimationIntensityChange = (currentTheme: Theme, changedTheme: Theme): Theme => {
+    if (changedTheme.animationIntensity === currentTheme.animationIntensity) return changedTheme;
+    return { ...currentTheme, animationIntensity: changedTheme.animationIntensity };
+};
+
 const buildThemeSourceOption = (
     source: ThemeSourceKind,
     theme: Theme | null,

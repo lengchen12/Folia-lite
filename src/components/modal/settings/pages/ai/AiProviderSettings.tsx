@@ -6,6 +6,7 @@ import { openAIEndpointOf } from '../../../../../utils/openAIEndpoint';
 import { Button, Group, NumberField, Reveal, Row, Select, TextField, Toggle, Value, option, parseNumberText, type SettingsGroupDef, type SettingsOptionDef } from '../../kit';
 import { AiConnectionTestReply, AiConnectionTestStatus, useAiConnectionTest } from '../AiConnectionTest';
 import { useSettingsPage, type AiApiKeyName, type ElectronSettingsState } from '../settingsPageContext';
+import { useThemeSettingsStore } from '../../../../../stores/useThemeSettingsStore';
 import { AiModelPicker } from './AiModelPicker';
 
 // AI connection settings, separated from appearance layout; requests stay behind services/aiText.
@@ -13,6 +14,11 @@ const AI: SettingsGroupDef = {
     id: 'electronSettings',
     tab: { id: 'ai', titleKey: 'options.settingsTabAi' },
     titleKey: 'options.settingsHeadingAiProvider',
+    electronOnly: true,
+};
+const AI_THEME: SettingsGroupDef = {
+    id: 'aiThemeDecorations',
+    titleKey: 'options.settingsHeadingAiThemeDecorations',
     electronOnly: true,
 };
 const O = {
@@ -27,6 +33,8 @@ const O = {
     temperature: option(AI, 'openaiApiTemperature', 'options.openaiApiTemperature'),
     stream: option(AI, 'openaiApiStream', 'options.openaiApiStream'),
     proxy: option(AI, 'useSystemProxyAI', 'options.useSystemProxyAI'),
+    aiThemeWordColors: option(AI_THEME, 'aiThemeWordColors', 'options.aiThemeWordColors'),
+    aiThemeLyricsIcons: option(AI_THEME, 'aiThemeLyricsIcons', 'options.aiThemeLyricsIcons'),
 };
 export const AI_SETTINGS_OPTIONS: SettingsOptionDef[] = Object.values(O);
 
@@ -69,6 +77,10 @@ const AiKeyField: React.FC<{ value: string; saved: boolean; onChange: (key: stri
 const AiProviderSettings: React.FC = () => {
     const { t } = useTranslation();
     const { electronSettings: settings, setElectronSettings, onSaveElectronSettings, electronSaveStatus, savedAiApiKeys, savedOpenAIKeyEndpoint, onClearAiApiKey } = useSettingsPage().viewProps.desktop.model;
+    const aiThemeWordColorsEnabled = useThemeSettingsStore(state => state.aiThemeWordColorsEnabled);
+    const aiThemeLyricsIconsEnabled = useThemeSettingsStore(state => state.aiThemeLyricsIconsEnabled);
+    const setAiThemeWordColors = useThemeSettingsStore(state => state.handleToggleAiThemeWordColors);
+    const setAiThemeLyricsIcons = useThemeSettingsStore(state => state.handleToggleAiThemeLyricsIcons);
     const preset = resolveAiProviderPreset(settings);
     const gemini = preset.protocol === 'gemini';
     const keyName: AiApiKeyName = gemini ? 'GEMINI_API_KEY' : 'OPENAI_API_KEY';
@@ -142,6 +154,7 @@ const AiProviderSettings: React.FC = () => {
     const temperature = adapter.temperature;
 
     return (
+        <>
         <Group def={AI}>
             <Row option={O.currentProvider}>
                 <Value>{t('options.aiProvider_' + preset.id)}</Value>
@@ -205,6 +218,15 @@ const AiProviderSettings: React.FC = () => {
                 </Button>
             </Row>
         </Group>
+            <Group def={AI_THEME}>
+                <Row option={O.aiThemeWordColors} note={t('options.aiThemeWordColorsDesc')}>
+                    <Toggle checked={aiThemeWordColorsEnabled} onChange={setAiThemeWordColors} />
+                </Row>
+                <Row option={O.aiThemeLyricsIcons} note={t('options.aiThemeLyricsIconsDesc')}>
+                    <Toggle checked={aiThemeLyricsIconsEnabled} onChange={setAiThemeLyricsIcons} />
+                </Row>
+            </Group>
+        </>
     );
 };
 

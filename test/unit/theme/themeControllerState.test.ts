@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import {
+    applyAnimationIntensityChange,
     buildThemeSourceModel,
     buildDefaultCustomDualTheme,
     buildBuiltinDualTheme,
@@ -316,5 +317,27 @@ describe('themeControllerState', () => {
         expect(getHueDistance(hexToHsl(coolTheme.dark.backgroundColor)!.h, 203)).toBeLessThan(30);
         expect(warmTheme.dark.name).not.toBe(coolTheme.dark.name);
         expect(warmTheme.light.accentColor).not.toBe(coolTheme.light.accentColor);
+    });
+
+    it('keeps saved AI lyric decorations when only animation intensity changes', () => {
+        const stored: Theme = {
+            ...defaultTheme,
+            animationIntensity: 'normal',
+            wordColors: [{ word: 'kept', color: '#abcdef' }],
+            lyricsIcons: ['moon'],
+        };
+        const changed: Theme = {
+            ...stored,
+            animationIntensity: 'chaotic',
+            wordColors: [],
+            lyricsIcons: [],
+        };
+
+        const result = applyAnimationIntensityChange(stored, changed);
+
+        expect(result.animationIntensity).toBe('chaotic');
+        expect(result.wordColors).toEqual(stored.wordColors);
+        expect(result.lyricsIcons).toEqual(stored.lyricsIcons);
+        expect(applyAnimationIntensityChange(stored, stored)).toBe(stored);
     });
 });

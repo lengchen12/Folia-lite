@@ -651,6 +651,9 @@ export const compressConfig = (config: any): string => {
     if (config.songThemeAutoGenerateEnabled !== undefined) minified.stag = config.songThemeAutoGenerateEnabled;
     if (config.themeGenerationSource !== undefined) minified.tgs = config.themeGenerationSource;
     if (config.followSystemTheme !== undefined) minified.fst = config.followSystemTheme;
+    if ((config as ConfigFields).aiThemeDecorationsEnabled !== undefined) (minified as ConfigFields).atd = (config as ConfigFields).aiThemeDecorationsEnabled;
+    if ((config as ConfigFields).aiThemeWordColorsEnabled !== undefined) (minified as ConfigFields).atwc = (config as ConfigFields).aiThemeWordColorsEnabled;
+    if ((config as ConfigFields).aiThemeLyricsIconsEnabled !== undefined) (minified as ConfigFields).atli = (config as ConfigFields).aiThemeLyricsIconsEnabled;
     if (config.libraryWallStackEdges !== undefined) minified.lwse = config.libraryWallStackEdges;
     if (config.libraryWallSeamClear !== undefined) minified.lwsc = config.libraryWallSeamClear;
     if (config.libraryWallSeamStyle !== undefined) minified.lwss = config.libraryWallSeamStyle;
@@ -688,6 +691,7 @@ export const decompressConfig = (str: string): any => {
     if (!parsed || typeof parsed !== 'object') {
         throw new Error('Invalid format');
     }
+    const parsedFields = parsed as ConfigFields;
 
     const isMinified = isCompressedShortcode
         || parsed.t !== undefined
@@ -717,6 +721,9 @@ export const decompressConfig = (str: string): any => {
         || parsed.snt !== undefined
         || parsed.smb !== undefined
         || parsed.fst !== undefined
+        || parsedFields.atd !== undefined
+        || parsedFields.atwc !== undefined
+        || parsedFields.atli !== undefined
         // The bravais wall's collection stack edges, info strip and backdrop, for the same reason.
         || parsed.lwse !== undefined
         || parsed.lwsc !== undefined
@@ -729,6 +736,7 @@ export const decompressConfig = (str: string): any => {
         || parsed.phb !== undefined
     if (isMinified) {
         const decompressed: any = {};
+        const decompressedFields = decompressed as ConfigFields;
         if (parsed.t) {
             decompressed.theme = {
                 light: decompressTheme(parsed.t.l),
@@ -798,6 +806,9 @@ export const decompressConfig = (str: string): any => {
         if (parsed.stag !== undefined) decompressed.songThemeAutoGenerateEnabled = parsed.stag;
         if (parsed.tgs !== undefined) decompressed.themeGenerationSource = parsed.tgs;
         if (parsed.fst !== undefined) decompressed.followSystemTheme = parsed.fst;
+        if (parsedFields.atd !== undefined) decompressedFields.aiThemeDecorationsEnabled = parsedFields.atd;
+        if (parsedFields.atwc !== undefined) decompressedFields.aiThemeWordColorsEnabled = parsedFields.atwc;
+        if (parsedFields.atli !== undefined) decompressedFields.aiThemeLyricsIconsEnabled = parsedFields.atli;
         if (parsed.lwse !== undefined) decompressed.libraryWallStackEdges = parsed.lwse;
         if (parsed.lwsc !== undefined) decompressed.libraryWallSeamClear = parsed.lwsc;
         if (parsed.lwss !== undefined) decompressed.libraryWallSeamStyle = parsed.lwss;
@@ -827,6 +838,7 @@ export const decompressConfig = (str: string): any => {
             'pendoloTuning', 'sonnetTuning', 'smartBeat', 'temperaTuning', 'lumiereTuning',
             'urlBackgroundList', 'urlBackgroundSelectedId',
             'songThemeAutoSwitchEnabled', 'songThemeAutoGenerateEnabled', 'themeGenerationSource', 'followSystemTheme',
+            'aiThemeDecorationsEnabled', 'aiThemeWordColorsEnabled', 'aiThemeLyricsIconsEnabled',
             'libraryWallStackEdges',
             'libraryWallSeamClear', 'libraryWallSeamStyle', 'libraryWallBackdropLyrics', 'libraryWallBackdropBlur',
             'libraryWallSeamDirection', 'libraryWallSeamBlur', 'libraryWallSeamOpacity',

@@ -138,6 +138,9 @@ const FIELD_GROUPS: Record<string, ImportGroup> = {
     songThemeAutoGenerateEnabled: 'songTheme',
     themeGenerationSource: 'songTheme',
     followSystemTheme: 'theme',
+    aiThemeDecorationsEnabled: 'songTheme',
+    aiThemeWordColorsEnabled: 'songTheme',
+    aiThemeLyricsIconsEnabled: 'songTheme',
 
     // Its own group rather than folded into visualizer: the wall styles the library, not the
     // picture, and someone taking a configuration for its colours has a reason to leave it alone.
