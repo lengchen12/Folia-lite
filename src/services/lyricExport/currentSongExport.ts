@@ -41,7 +41,7 @@ type RawLyrics = { lyrics: LyricData; source: FoliaLyricDocumentSource; isPureMu
 const readLocalLyrics = async (
     song: SongResult,
     priority: LocalLyricsPriority,
-): Promise<{ raw: RawLyrics | null; localPath?: string }> => {
+): Promise<{ raw: RawLyrics | null; localPath?: string; localSongId?: string }> => {
     if (!isLocalPlaybackSong(song)) return { raw: null };
     const localSong = (await getLocalSongs()).find(entry => entry.id === song.localRef.songId);
     if (!localSong) return { raw: null };
@@ -59,6 +59,7 @@ const readLocalLyrics = async (
         // Named after the audio file whatever the source: a single export of a local song is most
         // often meant to be saved right next to it.
         localPath: getLocalLyricExportPath(localSong),
+        localSongId: localSong.id,
     };
 };
 
@@ -88,6 +89,7 @@ export const buildCurrentSongExportEntry = async ({
         source: picked.source,
         song: { ...songToExportMetadata(song), key: songKey },
         offsetKey: song.id,
+        ...(local.localSongId ? { localSongId: local.localSongId } : {}),
         ...(local.localPath ? { localPath: local.localPath } : {}),
     });
 };

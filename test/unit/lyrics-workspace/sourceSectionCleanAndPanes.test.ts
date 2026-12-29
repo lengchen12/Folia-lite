@@ -269,7 +269,7 @@ describe('第 1 步「清洗」按钮', () => {
         expect(document.lyrics.lines[0].fullText).toBe('夜风起的时候');
         expect(document.lyrics.lines[0].translation).toBe('hello');
         expect(document.lyrics.lines[0].startTime).toBe(1);
-        expect(setSectionMock).toHaveBeenCalledWith('content');
+        expect(setSectionMock).toHaveBeenCalledWith('timing');
     });
 
     it('候选缓存按 manual + timed 写回，关掉面板再回来不会丢清洗结果', async () => {

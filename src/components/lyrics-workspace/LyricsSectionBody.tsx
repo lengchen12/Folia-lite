@@ -8,7 +8,6 @@ import TranslationSourceSection from './sections/TranslationSourceSection';
 import ContentSection from './sections/ContentSection';
 import TimingSection from './sections/TimingSection';
 import BatchSection from './sections/BatchSection';
-import TestSection from './sections/TestSection';
 import TranslationPreviewSection from './sections/TranslationPreviewSection';
 import StyleSection from './sections/StyleSection';
 import PipelineHeader, { nextStepOf } from './PipelineHeader';
@@ -26,7 +25,11 @@ const LyricsSectionBody: React.FC = () => {
     const stored = useLyricsWorkspaceStore(state => state.section);
     const setSection = useLyricsWorkspaceStore(state => state.setSection);
     // 切模式时如果原来那一区不存在（比如翻译模式里没有时间轴），落到稿子那一区。
-    const section = isSectionInMode(mode, stored) ? stored : 'content';
+    const section = isSectionInMode(mode, stored)
+        ? stored
+        : mode === 'translation'
+            ? 'select'
+            : 'source';
     const body = section === 'select'
         ? <SelectSection />
         : section === 'source'
@@ -40,9 +43,7 @@ const LyricsSectionBody: React.FC = () => {
                     : section === 'batch'
                         ? <BatchSection />
                         : section === 'test'
-                            ? mode === 'translation'
-                                ? <TranslationPreviewSection />
-                                : <TestSection />
+                            ? <TranslationPreviewSection />
                             : <StyleSection />;
 
     // 时间轴与测试页自己就是纵向滚动区（页面内的条固定、时间轴单独滚），外层再套一个
@@ -50,7 +51,7 @@ const LyricsSectionBody: React.FC = () => {
     // 第 2 步是一对一对的歌词，也是自己的滚动区（左右共用一条轴），同样交给它自己滚。
     // 翻译模式的第 1 步同理：那张表要撑满面板剩余高度（用户 2026-12-11 指出表格下面留一大片空），
     // 所以由表格自己滚，外层只裁剪。
-    const scrolls = section !== 'timing' && section !== 'test'
+    const scrolls = section !== 'timing'
         && !(mode === 'translation' && (section === 'source' || section === 'select'));
     const next = nextStepOf(mode, section);
 

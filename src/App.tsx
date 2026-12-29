@@ -8,6 +8,7 @@ import { useCommandPaletteContext } from './hooks/useCommandPaletteContext';
 import { useReducedMotionFor } from './hooks/useReducedMotionFor';
 import AppShell from './components/app/AppShell';
 import PlayerPanel from './components/app/PlayerPanel';
+import { FiaEditorHost } from './components/fiaEditor/FiaEditorHost';
 import ThemeQuickEditorHost from './components/panelTab/ThemeQuickEditor';
 import AppDialogs from './components/app/dialogs/AppDialogs';
 import type { SettingsDialogDeps } from './components/app/dialogs/buildSettingsDialogModel';
@@ -31,7 +32,6 @@ import { preloadLibraryStage, preloadLibrarySurface } from './library/registry';
 import { useLibrarySuiteStore } from './library/core/suite/useLibrarySuiteStore';
 import { whenIdle } from './utils/whenIdle';
 import LegacyModelsPrompt from './components/modal/LegacyModelsPrompt';
-import LyricExportDialogHost from './components/panelTab/LyricExportDialogHost';
 import HistoryDayPanel from './components/app/overlays/history-day/HistoryDayPanel';
 import EffectsPanel from './components/effects-panel/EffectsPanel';
 import QueuePanel from './components/app/overlays/queue-panel/QueuePanel';
@@ -1238,6 +1238,10 @@ export default function App() {
         visualizerMode,
     ]);
     const isNowPlayingControlDisabled = false;
+    const applyFiaLyrics = useCallback(
+        (content: string, name: string) => handleUpdateLocalLyrics(content, false, name),
+        [handleUpdateLocalLyrics],
+    );
     const playbackRoute = usePlaybackStore(state => state.playbackRoute);
     const hasHifiTrack = useHifiTrackStore(state => state.current !== null);
 
@@ -2212,6 +2216,15 @@ export default function App() {
             </>}
         >
 
+            <FiaEditorHost
+                audioRef={audioRef}
+                listenFrom={handleMonetLyricLineSeek}
+                toggle={togglePlay}
+                disabled={isNowPlayingControlDisabled}
+                isDaylight={isDaylight}
+                preview={setLyricsStable}
+                apply={applyFiaLyrics}
+            >
             {/* Home Mount Point */}
             <HomeMountLayer
                 model={homeModel}
@@ -2332,7 +2345,6 @@ export default function App() {
 
             {/* 旧版 automix 模型留在用户自选目录里时，问一次要不要删；没有就什么都不画。 */}
             <LegacyModelsPrompt isDaylight={isDaylight} />
-            <LyricExportDialogHost isDaylight={isDaylight} accent={theme.secondaryColor} />
 
             {/* 热力图点一格浮出来的「那一天」。挂在 App 上：看板在首页、歌词页在播放页，
                 这块面板与当前视图无关，也不该被侧边面板的开合牵着走。 */}
@@ -2420,6 +2432,7 @@ export default function App() {
             {/* With 自动 AI 分词 on, segments a song that has no saved split by itself (issue #960). */}
             <AutoLyricSegmentationHost visualizerMode={visualizerMode} isLyricsLoading={isLyricsLoading} save={lyricSegmentationActions.save} />
             <TrackEndCountdownHost enabled={nextUpTrack !== null} duration={displayDuration} />
+            </FiaEditorHost>
         </AppShell>
     );
 }

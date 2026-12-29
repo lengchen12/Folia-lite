@@ -7,9 +7,9 @@ import { create } from 'zustand';
 // 两种模式不是两套数据：草稿（.fia）、曲库里的原文与译文都是同一份，模式只决定把哪些分区
 // 摆出来。逐字稿只做逐字与时间轴，译文只读；翻译只做译文与双语修复，不碰时间轴。
 // 分区按意图切，不按后端链路切：
-// source（这首歌的歌词从哪来、谁生成）、content（逐字稿里是草稿与注音，翻译里是译文）、
-// timing（时间轴与逐字，只在逐字稿里出现）、test（跟着音乐验一遍，并把草稿写进曲库）、
-// batch（逐字稿这条线上的整张歌单批处理）、style（样式在歌词可视化里管，这里只做跳转）。
+// source（这首歌的歌词从哪来、谁生成）、timing（时间轴与逐字，并写回曲库，只在逐字稿里）、
+// content（翻译里的译文，逐字稿不需要单独的文本/校对页）、
+// test（翻译稿写进曲库；逐字稿的保存已并进 timing）、batch（逐字稿批量处理）、style（样式跳转）。
 // 批量翻译整条链已移除（2026-12-11），batch 只服务逐字稿。
 export type LyricsWorkspaceSection = 'select' | 'source' | 'content' | 'timing' | 'test' | 'batch' | 'style';
 
@@ -22,8 +22,6 @@ export type LyricsWorkspaceMode = 'timing' | 'translation';
 export const LYRICS_TIMING_SECTIONS: readonly LyricsWorkspaceSection[] = [
     'source',
     'timing',
-    'content',
-    'test',
     'batch',
     'style',
 ];
@@ -78,7 +76,7 @@ export const useLyricsWorkspaceStore = create<LyricsWorkspaceState>()(set => ({
     amllSourceOpen: false,
     batchExportOpen: false,
     mode: 'timing',
-    section: 'content',
+    section: 'source',
     timingMode: 'auto',
     translationSong: null,
     openLyricsWorkspace: (mode, section) => set(state => {
@@ -87,7 +85,7 @@ export const useLyricsWorkspaceStore = create<LyricsWorkspaceState>()(set => ({
         // 分区只在模式允许时保留，否则回到「草稿 / 选歌」，避免切模式后落在空区。
         const kept = isSectionInMode(nextMode, wanted)
             ? wanted
-            : nextMode === 'translation' ? 'select' : 'content';
+            : nextMode === 'translation' ? 'select' : 'source';
         // 翻译这一侧没有目标歌时，任何一页都无从下手：先回选歌。
         const needsPick = nextMode === 'translation' && !state.translationSong;
         return {

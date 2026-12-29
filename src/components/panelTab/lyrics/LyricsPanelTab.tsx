@@ -3,6 +3,7 @@ import { useTranslation } from 'react-i18next';
 import type { Theme, UnifiedSong } from '../../../types';
 import LyricFileButton from '../LyricFileButton';
 import LyricTimelineOffsetControl from '../LyricTimelineOffsetControl';
+import { EditLyricsButton } from '../../fiaEditor/EditLyricsButton';
 import { GroupLine } from '../shell/GroupLine';
 import { PanelRow } from '../shell/PanelRow';
 import { Segments } from '../shell/Segments';
@@ -18,7 +19,7 @@ type LyricsPanelTabProps = {
     isDaylight: boolean;
     theme: Theme;
     onChangeLyricsSource: (source: 'local' | 'embedded') => void;
-    onUpdateLocalLyrics: (content: string, isTranslation: boolean, fileName?: string) => void;
+    onUpdateLocalLyrics: (content: string, isTranslation: boolean, fileName?: string) => Promise<boolean>;
     lyricTimelineOffsetMs: number;
     onLyricTimelineOffsetChange: (offsetMs: number) => void;
 };
@@ -72,6 +73,7 @@ const LyricsPanelTab = ({
                                 {sources[0]?.label ?? t('localMusic.statusNone')}
                             </span>
                         )}
+                        <EditLyricsButton apply={(content, name) => onUpdateLocalLyrics(content, false, name)} />
                     </PanelRow>
                     <LyricTimelineOffsetControl
                         offsetMs={lyricTimelineOffsetMs}

@@ -528,11 +528,11 @@ export const usePlayerCore = (params: PlayerCoreParams) => {
         return resolved.lyrics;
     }, []);
 
-    const handleUpdateLocalLyrics = useCallback(async (content: string, isTranslation: boolean, fileName?: string) => {
+    const handleUpdateLocalLyrics = useCallback(async (content: string, isTranslation: boolean, fileName?: string): Promise<boolean> => {
         const song = shownSongRef.current;
-        if (!song || !isLocalPlaybackSong(song)) return;
+        if (!song || !isLocalPlaybackSong(song)) return false;
         const localSong = await getLocalSong(song.localRef.songId);
-        if (!localSong) return;
+        if (!localSong) return false;
 
         const updated = applyUploadedLocalLyrics(localSong, { content, isTranslation, fileName });
         try {
@@ -545,9 +545,11 @@ export const usePlayerCore = (params: PlayerCoreParams) => {
                 nonce: Date.now(),
                 durationMs: 1500,
             });
+            return true;
         } catch (error) {
             console.error('[Player] failed to save local lyrics', error);
             setStatusMessage({ type: 'error', text: 'Failed to save lyrics', nonce: Date.now(), durationMs: 1800 });
+            return false;
         }
     }, [library, loadLyricsFor]);
 

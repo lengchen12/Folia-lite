@@ -21,7 +21,7 @@ import {
 import { formatBytes, useStorageUsage, type CoverStorageUsage } from './storage/useStorageUsage';
 import { closeSettings } from '../../../../stores/useSettingsModalStore';
 import { Button, Group, Row, Value, useSettingsKitTheme, type SettingsOptionDef } from '../kit';
-import { openLyricExportDialog } from '../../../../stores/useLyricExportDialogStore';
+import { openBatchExport } from '../../../../stores/useLyricsWorkspaceStore';
 import { openLyricsRebuild } from '../../../../stores/useLyricsRebuildPanelStore';
 import { openSongMatch } from '../../../../stores/useSongMatchPanelStore';
 import { openFileReconcile } from '../../../../stores/useFileReconcilePanelStore';
@@ -397,7 +397,7 @@ const StoragePage: React.FC = () => {
                     <span data-ponder-lyric-export-settings-entry className="contents">
                         <Button
                             onClick={() => {
-                                openLyricExportDialog();
+                                openBatchExport();
                                 closeSettings();
                             }}
                         >

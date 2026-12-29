@@ -59,6 +59,7 @@ describe('collectLocalLyrics', () => {
         expect(result.entries.map(entry => [entry.localPath, entry.lyrics.lines[0].fullText, entry.source])).toEqual([
             ['Music/Album/embedded', '[00:01.00]in tags', 'embedded'],
         ]);
+        expect(result.entries[0].localSongId).toBe('embedded');
         expect(result.skipped).toEqual([]);
     });
 

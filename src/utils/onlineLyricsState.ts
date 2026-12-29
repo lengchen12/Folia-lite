@@ -26,9 +26,12 @@ const migrateOnlineLyricsState = (value: OnlineLyricsState): MigrationResult<Onl
 export const getOnlineLyricsStateCacheKey = (song: SongResult) =>
     `${getSongResourceCacheKey('lyric', song)}${ONLINE_LYRICS_STATE_SUFFIX}`;
 
-export const loadOnlineLyricsState = async (song: SongResult): Promise<OnlineLyricsState | null> => {
+export const loadOnlineLyricsState = async (
+    song: SongResult,
+    options?: { forUpdate: boolean },
+): Promise<OnlineLyricsState | null> => {
     const key = getOnlineLyricsStateCacheKey(song);
-    return getFromCacheWithMigration<OnlineLyricsState>(key, migrateOnlineLyricsState);
+    return getFromCacheWithMigration<OnlineLyricsState>(key, migrateOnlineLyricsState, options);
 };
 
 export const resolveOnlineLyrics = (

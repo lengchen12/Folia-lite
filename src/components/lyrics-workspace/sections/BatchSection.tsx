@@ -13,12 +13,7 @@ import {
     type BatchLyricsEntry,
     type BatchLyricsState,
 } from '../../../services/lyrics/batchLyricsRun';
-import { Bar, Btn, Group, Hint, ThinBar, TranscriptWindowToggle } from '../ui';
-import {
-    readBatchTranscriptWindow,
-    saveBatchTranscriptWindow,
-    type TranscriptWindow,
-} from '../../../services/lyrics/transcriptWindowPreference';
+import { Bar, Btn, Group, Hint, ThinBar } from '../ui';
 
 // src/components/lyrics-workspace/sections/BatchSection.tsx
 // 工作台的「批量处理」分区：整张歌单从第一首跑到最后一首。
@@ -124,9 +119,6 @@ const BatchSection: React.FC = () => {
 
     const [playlists, setPlaylists] = useState<LocalPlaylist[]>([]);
     const [playlistId, setPlaylistId] = useState('');
-    // 批量默认 standard：fine 是每首听写 ×5，整轮等待时间会从约一小时变五小时，
-    // 所以它必须是这一轮开始前用户明确的选择，不继承单曲。
-    const [transcriptWindow, setTranscriptWindow] = useState<TranscriptWindow>(() => readBatchTranscriptWindow());
     const mountedRef = useRef(true);
 
     useEffect(() => {
@@ -189,10 +181,7 @@ const BatchSection: React.FC = () => {
                         disabled={state.running || !playlistId || runTotal === 0}
                         onClick={() => {
                             if (!playlistId || state.running) return;
-                            void runBatchLyrics({
-                                playlistId,
-                                transcript: transcriptWindow,
-                            });
+                            void runBatchLyrics({ playlistId });
                         }}
                     >
                         <Play size={13} strokeWidth={2} />
@@ -202,16 +191,6 @@ const BatchSection: React.FC = () => {
                         <Square size={12} strokeWidth={2} />
                         {t('lyricsWorkspace.batchStop')}
                     </Btn>
-                    <TranscriptWindowToggle
-                        value={transcriptWindow}
-                        label={t('lyricsWorkspace.batchTranscriptWindow')}
-                        attribute="data-lyrics-batch-transcript-window"
-                        disabled={state.running}
-                        onChange={value => {
-                            setTranscriptWindow(value);
-                            saveBatchTranscriptWindow(value);
-                        }}
-                    />
                 </div>
             </Bar>
 

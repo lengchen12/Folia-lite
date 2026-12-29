@@ -648,7 +648,7 @@ const SourceSection: React.FC = () => {
             chars: lyrics.lines.reduce((total, line) => total + line.fullText.length, 0),
             refined: wordByWord,
         });
-        if (aliveRef.current) setSection('content');
+        if (aliveRef.current) setSection('timing');
     };
 
     // 「应用为新歌词」：把右栏交出去。带时间轴且没改过的（听写/带轴导入）直接进第 3 步；
@@ -706,7 +706,7 @@ const SourceSection: React.FC = () => {
                         setNote(t('lyricsWorkspace.sourceApplyFailed'));
                         return;
                     }
-                    setSection('content');
+                    setSection('timing');
                     return;
                 }
                 await saveStampedDraft(timedEntries, timedSource.wordByWord, songId, song);
@@ -725,7 +725,7 @@ const SourceSection: React.FC = () => {
             if (!existing) {
                 await saveTextDraft(song, candidateText.split('\n').map(line => line.trim()).filter(Boolean), channel === 'import' ? 'import' : 'asr');
             }
-            setSection('content');
+            setSection('timing');
             return;
         }
         setApplying(true);
@@ -752,7 +752,7 @@ const SourceSection: React.FC = () => {
             }
             setCandidateTimed(false);
             // 交出去之后先去第 2 步（翻译是可选的），步骤条上再点第 3 步。
-            setSection('content');
+            setSection('timing');
         } catch (error) {
             console.error('[LyricsWorkspace] could not apply the new lyrics', error);
             if (aliveRef.current) setNote(t('lyricsWorkspace.sourceApplyFailed'));

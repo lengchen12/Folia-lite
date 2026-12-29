@@ -29,6 +29,8 @@ export interface ExportableLyric {
     song: FoliaLyricDocumentSong;
     /** Key `lyricOffsetMemory` stores this song's offset under (the song's `id`). */
     offsetKey?: string | number;
+    /** Local songs only: the library's `LocalSong.id`, used for sidecar paths and source counts. */
+    localSongId?: string;
     offsetMs?: number;
     providerRef?: LyricExportProviderRef;
     /**

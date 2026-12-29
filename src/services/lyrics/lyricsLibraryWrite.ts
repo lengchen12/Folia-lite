@@ -12,6 +12,7 @@ export type AmllWriteFailureCode =
     | 'unreadable'
     | 'missing-handle'
     | 'overwrite-needed'
+    | 'unsupported-format'
     | 'write-failed';
 
 export type WriteAmllLyricsToLibraryResult =
@@ -152,7 +153,7 @@ export const writeAmllLyricsToLibrary = async (
     return { ok: true, code: 'ok', songId };
 };
 
-export interface AmllSidecarTarget {
+export interface LyricSidecarTarget {
     rootFolderName: string;
     relativePath: string;
     targetPath: string;
@@ -160,10 +161,20 @@ export interface AmllSidecarTarget {
     directorySegments: string[];
 }
 
-/** 由音轨相对路径推导 `<audio basename>.ttml` 侧车路径（相对曲库根目录）。 */
-export const deriveAmllSidecarTarget = (
+export type AmllSidecarTarget = LyricSidecarTarget;
+export type LyricSidecarExtension = 'fia' | 'lrc' | 'vtt' | 'ttml';
+export const LYRIC_SIDECAR_EXTENSIONS: readonly LyricSidecarExtension[] = ['fia', 'lrc', 'vtt', 'ttml'];
+
+export const isLyricSidecarExtension = (value: unknown): value is LyricSidecarExtension => (
+    typeof value === 'string' && (LYRIC_SIDECAR_EXTENSIONS as readonly string[]).includes(value)
+);
+
+/** 由音轨相对路径推导 `<audio basename>.<ext>` 侧车路径（相对曲库根目录）。 */
+export const deriveLyricSidecarTarget = (
     song: Pick<LocalSong, 'filePath' | 'folderName'>,
-): AmllSidecarTarget | null => {
+    extension: LyricSidecarExtension,
+): LyricSidecarTarget | null => {
+    if (!isLyricSidecarExtension(extension)) return null;
     const pathLike = typeof song.filePath === 'string' && song.filePath.trim()
         ? song.filePath
         : (typeof song.folderName === 'string' ? song.folderName : '');
@@ -176,7 +187,7 @@ export const deriveAmllSidecarTarget = (
     const withoutLyricExt = relativeAudioPath.replace(/\.(lrc|vtt|ttml|qrc|yrc|krc|fia)$/i, '');
     const base = stripAudioExtension(withoutLyricExt);
     if (!base) return null;
-    const relativePath = `${base}.ttml`;
+    const relativePath = `${base}.${extension}`;
     const segments = relativePath.split('/').filter(Boolean);
     if (segments.length === 0) return null;
     return {
@@ -188,6 +199,11 @@ export const deriveAmllSidecarTarget = (
     };
 };
 
+/** 保留 AMLL `.ttml` 侧车的旧入口名。 */
+export const deriveAmllSidecarTarget = (
+    song: Pick<LocalSong, 'filePath' | 'folderName'>,
+): LyricSidecarTarget | null => deriveLyricSidecarTarget(song, 'ttml');
+
 export type SaveAmllSidecarResult =
     | {
         ok: true;
@@ -197,6 +213,41 @@ export type SaveAmllSidecarResult =
         rootFolderName: string;
         created: boolean;
         resynced: boolean;
+    }
+    | {
+        ok: false;
+        code: AmllWriteFailureCode;
+        songId?: string;
+        targetPath?: string;
+        message?: string;
+    };
+
+export type WriteLyricSidecarResult = SaveAmllSidecarResult;
+
+export interface WriteLyricSidecarInput {
+    songId: string;
+    ext: LyricSidecarExtension;
+    content: string;
+    /** 目标侧车已存在时必须显式传 true（用户确认覆盖后）。 */
+    overwrite?: boolean;
+}
+
+export interface ProbeLyricSidecarInput {
+    songId: string;
+    ext: LyricSidecarExtension;
+}
+
+export type ProbeLyricSidecarResult =
+    | {
+        ok: true;
+        code: 'ok';
+        songId: string;
+        ext: LyricSidecarExtension;
+        targetPath: string;
+        relativePath: string;
+        fileName: string;
+        rootFolderName: string;
+        exists: boolean;
     }
     | {
         ok: false;
@@ -217,12 +268,17 @@ export interface AmllSidecarDeps {
     getLocalSong?: (id: string) => Promise<LocalSong | undefined>;
     getDirHandles?: () => Promise<Record<string, FileSystemDirectoryHandle>>;
     resyncFolder?: (folderName: string, options?: { announceUnavailable?: boolean }) => Promise<unknown>;
+    /** 批量写入时同一根目录只申请一次权限。 */
+    permissionCache?: WeakSet<FileSystemDirectoryHandle>;
 }
 
-const resolveSidecarDeps = async (deps: AmllSidecarDeps | undefined) => ({
+export type LyricSidecarDeps = AmllSidecarDeps;
+
+const resolveSidecarDeps = async (deps: LyricSidecarDeps | undefined) => ({
     getLocalSong: deps?.getLocalSong ?? (await import('../db')).getLocalSong,
     getDirHandles: deps?.getDirHandles ?? (await import('../db')).getDirHandles,
     resyncFolder: deps?.resyncFolder ?? (await import('../localMusicService')).resyncFolder,
+    permissionCache: deps?.permissionCache,
 });
 
 const errorName = (error: unknown): string | undefined => (
@@ -246,13 +302,21 @@ interface PermissionAwareDirectoryHandle extends FileSystemDirectoryHandle {
     requestPermission?: (descriptor: { mode: 'read' | 'readwrite' }) => Promise<PermissionState>;
 }
 
-const ensureWritePermission = async (root: FileSystemDirectoryHandle): Promise<boolean> => {
+const ensureWritePermission = async (
+    root: FileSystemDirectoryHandle,
+    permissionCache?: WeakSet<FileSystemDirectoryHandle>,
+): Promise<boolean> => {
+    if (permissionCache?.has(root)) return true;
     const handle = root as PermissionAwareDirectoryHandle;
     if (typeof handle.queryPermission !== 'function') return true;
     try {
-        if ((await handle.queryPermission({ mode: 'readwrite' })) === 'granted') return true;
+        if ((await handle.queryPermission({ mode: 'readwrite' })) === 'granted') {
+            permissionCache?.add(root);
+            return true;
+        }
         if (typeof handle.requestPermission === 'function'
             && (await handle.requestPermission({ mode: 'readwrite' })) === 'granted') {
+            permissionCache?.add(root);
             return true;
         }
         return false;
@@ -261,14 +325,75 @@ const ensureWritePermission = async (root: FileSystemDirectoryHandle): Promise<b
     }
 };
 
+type OpenedSidecarDirectory =
+    | { ok: true; directory: FileSystemDirectoryHandle }
+    | { ok: false; code: AmllWriteFailureCode; targetPath: string; message?: string };
+
+const openSidecarDirectory = async (
+    target: LyricSidecarTarget,
+    resolved: {
+        getDirHandles: () => Promise<Record<string, FileSystemDirectoryHandle>>;
+        permissionCache?: WeakSet<FileSystemDirectoryHandle>;
+    },
+): Promise<OpenedSidecarDirectory> => {
+    let handles: Record<string, FileSystemDirectoryHandle | undefined>;
+    try {
+        handles = await resolved.getDirHandles();
+    } catch (error) {
+        return { ok: false, code: 'missing-handle', targetPath: target.targetPath, message: errorMessage(error) };
+    }
+    const root = handles[target.rootFolderName];
+    if (!root) {
+        return { ok: false, code: 'missing-handle', targetPath: target.targetPath };
+    }
+    if (!(await ensureWritePermission(root, resolved.permissionCache))) {
+        return { ok: false, code: 'missing-handle', targetPath: target.targetPath, message: 'permission-denied' };
+    }
+
+    let directory = root;
+    for (const segment of target.directorySegments) {
+        try {
+            directory = await directory.getDirectoryHandle(segment);
+        } catch (error) {
+            if (isNotFoundError(error)) {
+                return { ok: false, code: 'missing-handle', targetPath: target.targetPath, message: errorMessage(error) };
+            }
+            return {
+                ok: false,
+                code: isPermissionError(error) ? 'missing-handle' : 'write-failed',
+                targetPath: target.targetPath,
+                message: errorMessage(error),
+            };
+        }
+    }
+    return { ok: true, directory };
+};
+
+const checkSidecarExists = async (
+    directory: FileSystemDirectoryHandle,
+    target: LyricSidecarTarget,
+): Promise<{ ok: true; exists: boolean } | { ok: false; code: AmllWriteFailureCode; message?: string }> => {
+    try {
+        await directory.getFileHandle(target.fileName);
+        return { ok: true, exists: true };
+    } catch (error) {
+        if (isNotFoundError(error)) return { ok: true, exists: false };
+        return {
+            ok: false,
+            code: isPermissionError(error) ? 'missing-handle' : 'write-failed',
+            message: errorMessage(error),
+        };
+    }
+};
+
 /**
- * 保存 AMLL 原文为音频同目录同名基线的 `.ttml` 侧车，成功后触发文件夹重扫刷新曲库。
- * 目标已存在且未传 `overwrite: true` 时返回 `overwrite-needed`，不写任何东西。
+ * 只检查目标侧车是否存在（用于导出前的覆盖确认），不创建、不写文件。
+ * 会按需申请曲库根目录的读写权限。
  */
-export const saveAmllRawLyricsSidecar = async (
-    input: SaveAmllSidecarInput,
-    deps?: AmllSidecarDeps,
-): Promise<SaveAmllSidecarResult> => {
+export const probeLocalLyricSidecar = async (
+    input: ProbeLyricSidecarInput,
+    deps?: LyricSidecarDeps,
+): Promise<ProbeLyricSidecarResult> => {
     const songId = input.songId;
     const resolved = await resolveSidecarDeps(deps);
     let song: LocalSong | undefined;
@@ -278,65 +403,73 @@ export const saveAmllRawLyricsSidecar = async (
         return { ok: false, code: 'unreadable', songId, message: errorMessage(error) };
     }
     if (!song) return { ok: false, code: 'not-local', songId };
-    const raw = typeof input.raw === 'string' ? input.raw : '';
-    if (!raw.trim()) return { ok: false, code: 'empty', songId };
-    const target = deriveAmllSidecarTarget(song);
+    if (!isLyricSidecarExtension(input.ext)) {
+        return { ok: false, code: 'unsupported-format', songId };
+    }
+    const target = deriveLyricSidecarTarget(song, input.ext);
     if (!target) return { ok: false, code: 'missing-handle', songId };
 
-    let handles: Record<string, FileSystemDirectoryHandle | undefined>;
-    try {
-        handles = await resolved.getDirHandles();
-    } catch (error) {
-        return { ok: false, code: 'missing-handle', songId, targetPath: target.targetPath, message: errorMessage(error) };
+    const opened = await openSidecarDirectory(target, resolved);
+    if (!opened.ok) {
+        return { ok: false, code: opened.code, songId, targetPath: opened.targetPath, message: opened.message };
     }
-    const root = handles[target.rootFolderName];
-    if (!root) {
-        return { ok: false, code: 'missing-handle', songId, targetPath: target.targetPath };
+    const existed = await checkSidecarExists(opened.directory, target);
+    if (!existed.ok) {
+        return { ok: false, code: existed.code, songId, targetPath: target.targetPath, message: existed.message };
     }
-    if (!(await ensureWritePermission(root))) {
-        return { ok: false, code: 'missing-handle', songId, targetPath: target.targetPath, message: 'permission-denied' };
-    }
+    return {
+        ok: true,
+        code: 'ok',
+        songId,
+        ext: input.ext,
+        targetPath: target.targetPath,
+        relativePath: target.relativePath,
+        fileName: target.fileName,
+        rootFolderName: target.rootFolderName,
+        exists: existed.exists,
+    };
+};
 
-    let directory = root;
-    for (const segment of target.directorySegments) {
-        try {
-            directory = await directory.getDirectoryHandle(segment);
-        } catch (error) {
-            if (isNotFoundError(error)) {
-                return { ok: false, code: 'missing-handle', songId, targetPath: target.targetPath, message: errorMessage(error) };
-            }
-            return {
-                ok: false,
-                code: isPermissionError(error) ? 'missing-handle' : 'write-failed',
-                songId,
-                targetPath: target.targetPath,
-                message: errorMessage(error),
-            };
-        }
-    }
-
-    let existed = false;
+/**
+ * 写一份歌词侧车（fia/lrc/vtt/ttml，文本由调用方给定）到音频同目录同名基线。
+ * 目标已存在且未传 `overwrite: true` 时返回 `overwrite-needed`，不写任何东西；成功后重扫所在根目录。
+ */
+export const writeLocalLyricSidecar = async (
+    input: WriteLyricSidecarInput,
+    deps?: LyricSidecarDeps,
+): Promise<WriteLyricSidecarResult> => {
+    const songId = input.songId;
+    const resolved = await resolveSidecarDeps(deps);
+    let song: LocalSong | undefined;
     try {
-        await directory.getFileHandle(target.fileName);
-        existed = true;
+        song = await resolved.getLocalSong(songId);
     } catch (error) {
-        if (!isNotFoundError(error)) {
-            return {
-                ok: false,
-                code: isPermissionError(error) ? 'missing-handle' : 'write-failed',
-                songId,
-                targetPath: target.targetPath,
-                message: errorMessage(error),
-            };
-        }
+        return { ok: false, code: 'unreadable', songId, message: errorMessage(error) };
     }
-    if (existed && !input.overwrite) {
+    if (!song) return { ok: false, code: 'not-local', songId };
+    const content = typeof input.content === 'string' ? input.content : '';
+    if (!content.trim()) return { ok: false, code: 'empty', songId };
+    if (!isLyricSidecarExtension(input.ext)) {
+        return { ok: false, code: 'unsupported-format', songId };
+    }
+    const target = deriveLyricSidecarTarget(song, input.ext);
+    if (!target) return { ok: false, code: 'missing-handle', songId };
+
+    const opened = await openSidecarDirectory(target, resolved);
+    if (!opened.ok) {
+        return { ok: false, code: opened.code, songId, targetPath: opened.targetPath, message: opened.message };
+    }
+    const existed = await checkSidecarExists(opened.directory, target);
+    if (!existed.ok) {
+        return { ok: false, code: existed.code, songId, targetPath: target.targetPath, message: existed.message };
+    }
+    if (existed.exists && !input.overwrite) {
         return { ok: false, code: 'overwrite-needed', songId, targetPath: target.targetPath };
     }
 
     let writable: FileSystemWritableFileStream;
     try {
-        const fileHandle = await directory.getFileHandle(target.fileName, { create: true });
+        const fileHandle = await opened.directory.getFileHandle(target.fileName, { create: true });
         writable = await fileHandle.createWritable();
     } catch (error) {
         return {
@@ -348,7 +481,7 @@ export const saveAmllRawLyricsSidecar = async (
         };
     }
     try {
-        await writable.write(raw);
+        await writable.write(content);
         await writable.close();
     } catch (error) {
         try {
@@ -378,7 +511,21 @@ export const saveAmllRawLyricsSidecar = async (
         songId,
         targetPath: target.targetPath,
         rootFolderName: target.rootFolderName,
-        created: !existed,
+        created: !existed.exists,
         resynced,
     };
 };
+
+/**
+ * 保存 AMLL 原文为音频同目录同名基线的 `.ttml` 侧车，成功后触发文件夹重扫刷新曲库。
+ * 目标已存在且未传 `overwrite: true` 时返回 `overwrite-needed`，不写任何东西。
+ */
+export const saveAmllRawLyricsSidecar = async (
+    input: SaveAmllSidecarInput,
+    deps?: AmllSidecarDeps,
+): Promise<SaveAmllSidecarResult> => writeLocalLyricSidecar({
+    songId: input.songId,
+    ext: 'ttml',
+    content: input.raw,
+    ...(input.overwrite ? { overwrite: true } : {}),
+}, deps);

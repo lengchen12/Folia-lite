@@ -46,9 +46,7 @@ export const lyricsWorkspaceCommands = [
         },
     }),
     sectionCommand('source', 'Lyrics: where they come from', 'Dictate a draft for the playing song, or see why it cannot'),
-    sectionCommand('content', 'Lyrics: drafts', 'Review, accept or discard generated lyrics drafts'),
     sectionCommand('timing', 'Lyrics: timing', 'Align the lines to words and check the result'),
-    sectionCommand('test', 'Lyrics: test and save', 'Play the song from the start, watch the lines light up, then write the draft into the library'),
     sectionCommand('style', 'Lyrics: style', 'Jump to the lyric visualization panel that owns lyric styling'),
     defineCommand({
         id: 'lyrics-open-translation',

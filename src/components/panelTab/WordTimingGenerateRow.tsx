@@ -29,7 +29,7 @@ type WordTimingState =
 
 type Props = {
     song: SongResult;
-    onUpdateLocalLyrics: (content: string, isTranslation: boolean, fileName?: string) => void;
+    onUpdateLocalLyrics: (content: string, isTranslation: boolean, fileName?: string) => Promise<boolean>;
 };
 
 const songIdOf = (song: SongResult): string | null => (
@@ -68,6 +68,9 @@ export const WordTimingGenerateRow: React.FC<Props> = ({ song, onUpdateLocalLyri
     const [models, setModels] = useState<LyricsAlignModels | null>(null);
     const [state, setState] = useState<WordTimingState>({ kind: 'idle' });
     const aliveRef = useRef(true);
+    const savingRef = useRef(false);
+    const acceptTokenRef = useRef(0);
+    const [saving, setSaving] = useState(false);
     const songId = songIdOf(song);
 
     useEffect(() => {
@@ -93,6 +96,12 @@ export const WordTimingGenerateRow: React.FC<Props> = ({ song, onUpdateLocalLyri
         return () => {
             cancelled = true;
         };
+    }, [songId]);
+
+    useEffect(() => {
+        acceptTokenRef.current += 1;
+        savingRef.current = false;
+        setSaving(false);
     }, [songId]);
 
     const running = state.kind === 'running';
@@ -134,14 +143,30 @@ export const WordTimingGenerateRow: React.FC<Props> = ({ song, onUpdateLocalLyri
         }
     };
 
-    const accept = () => {
-        if (state.kind !== 'ready') return;
-        onUpdateLocalLyrics(state.draft.fia, false, wordTimingFileName(song));
-        if (songId) void deleteLyricsDraft(songId);
-        setState({ kind: 'accepted' });
+    const accept = async () => {
+        if (state.kind !== 'ready' || savingRef.current) return;
+        savingRef.current = true;
+        setSaving(true);
+        const token = ++acceptTokenRef.current;
+        try {
+            const saved = await onUpdateLocalLyrics(state.draft.fia, false, wordTimingFileName(song));
+            if (!saved || token !== acceptTokenRef.current || !aliveRef.current) return;
+            if (songId) void deleteLyricsDraft(songId);
+            setState({ kind: 'accepted' });
+        } catch (error) {
+            console.error('[WordTiming] save failed', error);
+        } finally {
+            if (token === acceptTokenRef.current) {
+                savingRef.current = false;
+                if (aliveRef.current) setSaving(false);
+            }
+        }
     };
 
     const discard = () => {
+        acceptTokenRef.current += 1;
+        savingRef.current = false;
+        setSaving(false);
         if (songId) void deleteLyricsDraft(songId);
         setState({ kind: 'idle' });
     };
@@ -156,10 +181,10 @@ export const WordTimingGenerateRow: React.FC<Props> = ({ song, onUpdateLocalLyri
                     </PanelButton>
                 ) : ready ? (
                     <>
-                        <PanelButton icon={Check} onClick={accept}>
+                        <PanelButton icon={Check} disabled={saving} onClick={() => void accept()}>
                             {t('panel.wordTiming.accept')}
                         </PanelButton>
-                        <PanelButton icon={Trash2} onClick={discard}>
+                        <PanelButton icon={Trash2} disabled={saving} onClick={discard}>
                             {t('panel.wordTiming.discard')}
                         </PanelButton>
                     </>

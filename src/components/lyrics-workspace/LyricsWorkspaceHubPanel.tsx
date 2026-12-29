@@ -1,14 +1,18 @@
 import React, { useMemo } from 'react';
 import type { CSSProperties } from 'react';
 import { useTranslation } from 'react-i18next';
-import { Download, Languages, Layers, Type } from 'lucide-react';
+import { Download, Languages, Layers, Pencil, Type } from 'lucide-react';
 import { FloatingPanelFrame, FloatingPanelHeader } from '../floating-base/FloatingPanelFrame';
 import { SettingsKitThemeContext, settingsTokens } from '../modal/settings/kit/kitTheme';
+import { FiaEditorContext } from '../fiaEditor/FiaEditorHost';
+import { currentLyricsEditorRequest, editableSource } from '../fiaEditor/EditLyricsButton';
+import { usePlaybackStore } from '../../stores/usePlaybackStore';
 import {
     openAmllSource,
     openBatchExport,
     openLyricsWorkspace,
     openLyricsTranslationWorkspace,
+    closeLyricsHub,
     useLyricsWorkspaceStore,
 } from '../../stores/useLyricsWorkspaceStore';
 import type { Theme } from '../../types';
@@ -25,17 +29,22 @@ type LyricsWorkspaceHubPanelProps = {
 const FALLBACK_PRIMARY = { light: '#18181b', dark: '#f4f4f5' };
 
 type HubCard = {
-    id: 'timing' | 'translation' | 'amll-source' | 'batch-export';
+    id: 'timing' | 'translation' | 'amll-source' | 'batch-export' | 'fia';
     icon: React.ComponentType<{ size?: number; strokeWidth?: number }>;
     titleKey: string;
     descKey: string;
     onSelect: () => void;
+    disabled?: boolean;
 };
 
 const LyricsWorkspaceHubPanel: React.FC<LyricsWorkspaceHubPanelProps> = ({ isDaylight, theme }) => {
     const { t } = useTranslation();
     const open = useLyricsWorkspaceStore(state => state.hubOpen);
     const close = useLyricsWorkspaceStore(state => state.closeLyricsHub);
+    const openEditor = React.useContext(FiaEditorContext);
+    const hasEditableLyrics = usePlaybackStore(state => Boolean(
+        state.currentSong && !state.transitionDisplay && editableSource(state.lyrics)?.lines.length,
+    ));
     const kitTheme = useMemo(() => ({ isDaylight, theme }), [isDaylight, theme]);
     const style = useMemo<CSSProperties>(() => ({
         '--text-primary': theme?.primaryColor ?? (isDaylight ? FALLBACK_PRIMARY.light : FALLBACK_PRIMARY.dark),
@@ -70,6 +79,19 @@ const LyricsWorkspaceHubPanel: React.FC<LyricsWorkspaceHubPanelProps> = ({ isDay
             titleKey: 'lyricsWorkspace.hubBatchTitle',
             descKey: 'lyricsWorkspace.hubBatchDesc',
             onSelect: openBatchExport,
+        },
+        {
+            id: 'fia',
+            icon: Pencil,
+            titleKey: 'lyricsWorkspace.hubFiaTitle',
+            descKey: 'lyricsWorkspace.hubFiaDesc',
+            disabled: !openEditor || !hasEditableLyrics,
+            onSelect: () => {
+                const request = currentLyricsEditorRequest();
+                if (!openEditor || !request) return;
+                closeLyricsHub();
+                openEditor(request);
+            },
         },
     ];
 
@@ -107,6 +129,7 @@ const LyricsWorkspaceHubPanel: React.FC<LyricsWorkspaceHubPanelProps> = ({ isDay
                                     className="lyrics-hub-card"
                                     data-lyrics-hub-card={card.id}
                                     onClick={card.onSelect}
+                                    disabled={card.disabled}
                                 >
                                     <span className="lyrics-hub-card__icon" aria-hidden="true">
                                         <Icon size={20} strokeWidth={1.7} />

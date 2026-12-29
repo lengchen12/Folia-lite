@@ -25,8 +25,6 @@ type StepDef = { id: PipelineStepId; section: LyricsWorkspaceSection; labelKey: 
 const TIMING_STEPS: readonly StepDef[] = [
     { id: 'existing', section: 'source', labelKey: 'lyricsWorkspace.pipelineStepExisting' },
     { id: 'timing', section: 'timing', labelKey: 'lyricsWorkspace.pipelineStepTiming' },
-    { id: 'text', section: 'content', labelKey: 'lyricsWorkspace.pipelineStepText' },
-    { id: 'words', section: 'test', labelKey: 'lyricsWorkspace.pipelineStepTest' },
 ];
 
 const TRANSLATION_STEPS: readonly StepDef[] = [
@@ -63,9 +61,7 @@ const stepOfSection = (mode: LyricsWorkspaceMode, section: LyricsWorkspaceSectio
         return null;
     }
     if (section === 'source') return 'existing';
-    if (section === 'content') return 'text';
     if (section === 'timing') return 'timing';
-    if (section === 'test') return 'words';
     return null;
 };
 

@@ -1,6 +1,4 @@
 import React from 'react';
-import { useTranslation } from 'react-i18next';
-import type { TranscriptWindow } from '../../services/lyrics/transcriptWindowPreference';
 
 // src/components/lyrics-workspace/ui.tsx
 // 工作台里共用的小零件。设置窗口那套 kit 的类名（st-*、--st-* 变量）由面板提供，
@@ -54,56 +52,6 @@ export const Btn: React.FC<{
 export const Hint: React.FC<{ children: React.ReactNode }> = ({ children }) => (
     <p className="text-[11.5px] leading-[17px] text-[color:var(--st-t3)]">{children}</p>
 );
-
-// 「听写窗口：标准 / 精细」二选一。单曲与批量各用各的偏好键，但控件长相与文案完全一致，
-// 所以做成一个零件；`attribute` 决定外层挂哪个 data 属性（两处测试/验收用不同的钩子）。
-// `fine` 只在用户手动点选时生效：P0 逐曲复核显示它不是普适更优，而代价是听写调用 ×5。
-export const TranscriptWindowToggle: React.FC<{
-    value: TranscriptWindow;
-    label: React.ReactNode;
-    attribute: 'data-lyrics-transcript-window' | 'data-lyrics-batch-transcript-window';
-    disabled?: boolean;
-    onChange: (value: TranscriptWindow) => void;
-}> = ({ value, label, attribute, disabled = false, onChange }) => {
-    const { t } = useTranslation();
-    const options: ReadonlyArray<{ value: TranscriptWindow; text: string }> = [
-        { value: 'standard', text: t('lyricsWorkspace.timingTranscriptStandard') },
-        { value: 'fine', text: t('lyricsWorkspace.timingTranscriptFine') },
-    ];
-    return (
-        <span
-            {...{ [attribute]: value }}
-            title={t('lyricsWorkspace.timingTranscriptFineHint')}
-            className="inline-flex items-center gap-1.5 text-[11.5px] text-[color:var(--st-t3)]"
-        >
-            <span>{label}</span>
-            <span className="inline-flex overflow-hidden rounded-md border border-[color:var(--st-line)]">
-                {options.map(option => {
-                    const active = value === option.value;
-                    return (
-                        <button
-                            key={option.value}
-                            type="button"
-                            disabled={disabled}
-                            aria-pressed={active}
-                            data-lyrics-transcript-window-option={option.value}
-                            onClick={() => {
-                                if (!active) onChange(option.value);
-                            }}
-                            className={`px-1.5 py-0.5 text-[11px] leading-4 transition-colors disabled:opacity-45 ${
-                                active
-                                    ? 'bg-[var(--st-fill2)] text-[color:var(--st-t1)]'
-                                    : 'text-[color:var(--st-t3)] hover:bg-[var(--st-fill1)]'
-                            }`}
-                        >
-                            {option.text}
-                        </button>
-                    );
-                })}
-            </span>
-        </span>
-    );
-};
 
 // 细线进度条：3 px 高，只回答「走到哪了」，不跟文字抢注意力。
 // 批量跑一首歌要几分钟，纯文本的 x/y 看不出是一动不动还是快好了，所以给它一根线。

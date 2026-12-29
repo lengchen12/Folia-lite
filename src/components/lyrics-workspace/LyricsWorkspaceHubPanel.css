@@ -74,6 +74,11 @@
     outline-offset: 2px;
 }
 
+.lyrics-hub-card:disabled {
+    opacity: 0.45;
+    cursor: not-allowed;
+}
+
 .lyrics-hub-card__icon {
     display: inline-flex;
     flex: 0 0 auto;

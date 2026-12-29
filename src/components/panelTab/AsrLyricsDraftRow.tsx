@@ -35,7 +35,7 @@ type Props = {
     song: SongResult;
     /** Songs that already have lyrics never get this row: the pipeline refuses to overwrite. */
     hasLyrics: boolean;
-    onUpdateLocalLyrics: (content: string, isTranslation: boolean, fileName?: string) => void;
+    onUpdateLocalLyrics: (content: string, isTranslation: boolean, fileName?: string) => Promise<boolean>;
 };
 
 const songIdOf = (song: SongResult): string | null => (
@@ -73,6 +73,9 @@ export const AsrLyricsDraftRow: React.FC<Props> = ({ song, hasLyrics, onUpdateLo
     const [modelsPresent, setModelsPresent] = useState<boolean | null>(null);
     const [state, setState] = useState<AsrLyricsState>({ kind: 'idle' });
     const aliveRef = useRef(true);
+    const savingRef = useRef(false);
+    const acceptTokenRef = useRef(0);
+    const [saving, setSaving] = useState(false);
     const songId = songIdOf(song);
 
     useEffect(() => {
@@ -101,6 +104,12 @@ export const AsrLyricsDraftRow: React.FC<Props> = ({ song, hasLyrics, onUpdateLo
         };
     }, [songId]);
 
+    useEffect(() => {
+        acceptTokenRef.current += 1;
+        savingRef.current = false;
+        setSaving(false);
+    }, [songId]);
+
     const running = state.kind === 'running';
     const ready = state.kind === 'ready';
     const modelsMissing = modelsPresent === false;
@@ -127,14 +136,30 @@ export const AsrLyricsDraftRow: React.FC<Props> = ({ song, hasLyrics, onUpdateLo
         }
     };
 
-    const accept = () => {
-        if (state.kind !== 'ready') return;
-        onUpdateLocalLyrics(state.draft.fia, false, asrLyricsFileName(song));
-        if (songId) void deleteLyricsDraft(songId);
-        setState({ kind: 'accepted' });
+    const accept = async () => {
+        if (state.kind !== 'ready' || savingRef.current) return;
+        savingRef.current = true;
+        setSaving(true);
+        const token = ++acceptTokenRef.current;
+        try {
+            const saved = await onUpdateLocalLyrics(state.draft.fia, false, asrLyricsFileName(song));
+            if (!saved || token !== acceptTokenRef.current || !aliveRef.current) return;
+            if (songId) void deleteLyricsDraft(songId);
+            setState({ kind: 'accepted' });
+        } catch (error) {
+            console.error('[AsrLyrics] save failed', error);
+        } finally {
+            if (token === acceptTokenRef.current) {
+                savingRef.current = false;
+                if (aliveRef.current) setSaving(false);
+            }
+        }
     };
 
     const discard = () => {
+        acceptTokenRef.current += 1;
+        savingRef.current = false;
+        setSaving(false);
         if (songId) void deleteLyricsDraft(songId);
         setState({ kind: 'idle' });
     };
@@ -151,10 +176,10 @@ export const AsrLyricsDraftRow: React.FC<Props> = ({ song, hasLyrics, onUpdateLo
                     </PanelButton>
                 ) : ready ? (
                     <>
-                        <PanelButton icon={Check} onClick={accept}>
+                        <PanelButton icon={Check} disabled={saving} onClick={() => void accept()}>
                             {t('panel.asrLyrics.accept')}
                         </PanelButton>
-                        <PanelButton icon={Trash2} onClick={discard}>
+                        <PanelButton icon={Trash2} disabled={saving} onClick={discard}>
                             {t('panel.asrLyrics.discard')}
                         </PanelButton>
                     </>

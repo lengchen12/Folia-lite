@@ -51,7 +51,7 @@ type UnifiedPanelPlaybackProps = {
     rating?: SongRating | null;
     hasLyrics?: boolean;
     theme: Theme;
-    onUpdateLocalLyrics: (content: string, isTranslation: boolean, fileName?: string) => void;
+    onUpdateLocalLyrics: (content: string, isTranslation: boolean, fileName?: string) => Promise<boolean>;
     onChangeLyricsSource: (source: 'local' | 'embedded') => void;
     lyricTimelineOffsetMs: number;
     onLyricTimelineOffsetChange: (offsetMs: number) => void;

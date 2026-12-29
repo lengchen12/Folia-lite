@@ -71,6 +71,7 @@ const collectOne = async (localSong: LocalSong, priority: LocalLyricsPriority): 
                 durationMs: localSong.duration,
             },
             offsetKey: getLocalSongId(localSong),
+            localSongId: localSong.id,
             localPath: getLocalLyricExportPath(localSong),
         },
     };

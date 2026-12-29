@@ -15,7 +15,7 @@ import {
     type WordTimingProgress,
 } from '../../../services/lyrics/wordTimingRun';
 import { deleteLyricsDraft, saveLyricsDraft } from '../../../services/lyrics/lyricsDraft';
-import { loadWorkspaceLyrics } from '../../../services/lyrics/lyricsDraftActions';
+import { acceptLyricsDraft, loadWorkspaceLyrics } from '../../../services/lyrics/lyricsDraftActions';
 import type { LyricsDraft } from '../../../services/lyrics/lyricsDraftModel';
 import {
     alignTextToAudio,
@@ -24,23 +24,11 @@ import {
 } from '../../../services/lyrics/textTimingRun';
 import { readDraftLines, writeLineTimings, type EditableDraftLine } from '../../../utils/lyrics/lyricsDraftEdit';
 import { assessLineTimings } from '../../../utils/lyrics/lyricTimingQuality';
-import {
-    clearLyricAnchor,
-    readLyricAnchor,
-    resolveAnchorLine,
-    writeLyricAnchor,
-    type LyricAnchor,
-} from '../../../services/lyrics/lyricAnchor';
 import LineTimeline, { type LineTimelineHandle } from '../LineTimeline';
 import ManualTimingSection from './ManualTimingSection';
 import { useLyricsWorkspaceStore } from '../../../stores/useLyricsWorkspaceStore';
 import { activeLineIndexAt } from '../testTiming';
-import { Bar, Btn, Hint, ThinBar, TranscriptWindowToggle } from '../ui';
-import {
-    readSingleTranscriptWindow,
-    saveSingleTranscriptWindow,
-    type TranscriptWindow,
-} from '../../../services/lyrics/transcriptWindowPreference';
+import { Bar, Btn, Hint, ThinBar } from '../ui';
 import { readTimingEvidence, type LineTimingEvidence } from '../../../services/lyrics/timingEvidence';
 
 // src/components/lyrics-workspace/sections/TimingSection.tsx
@@ -77,6 +65,7 @@ const FAILURE_KEYS: Record<WordTimingFailure | 'unexpected', string> = {
     'vocals-unavailable': 'lyricsWorkspace.timingFailure-vocals-unavailable',
     'vocals-failed': 'lyricsWorkspace.timingFailure-vocals-failed',
     cancelled: 'lyricsWorkspace.timingFailure-cancelled',
+    'lines-untimed': 'lyricsWorkspace.timingFailure-lines-untimed',
     'align-declined': 'lyricsWorkspace.timingFailure-align-declined',
     'coverage-low': 'lyricsWorkspace.timingFailure-coverage-low',
     'unsupported-language': 'lyricsWorkspace.timingFailure-unsupported-language',
@@ -108,24 +97,23 @@ const TimingSection: React.FC = () => {
     } | null>(null);
     // 人声证据（只在内存）：给时间轴上的「这一行行首/行尾值得听一遍」淡标记用。
     const [evidence, setEvidence] = useState<LineTimingEvidence | null>(null);
-    const [source, setSource] = useState<SourceDocument | null>(null);
+    // Keyed by song: while the next song loads, the previous song's lyrics must not be
+    // mistaken for the current song's (and must never enable generation on the wrong sheet).
+    const [sourceState, setSourceState] = useState<{ songId: string; doc: SourceDocument } | null>(null);
     const [timelineSaved, setTimelineSaved] = useState(false);
+    const [applying, setApplying] = useState(false);
+    const [applied, setApplied] = useState(false);
+    const [applyFailed, setApplyFailed] = useState(false);
     // 整行拖动还没保存的那部分由时间轴自己拿，这里只留一个「有没有」和它的保存入口。
     const [timelineDirty, setTimelineDirty] = useState(false);
     const timelineRef = useRef<LineTimelineHandle | null>(null);
     const [aligning, setAligning] = useState<TextTimingProgress | null>(null);
     const [alignFailure, setAlignFailure] = useState<TextTimingFailure | 'unexpected' | null>(null);
     const [alignDone, setAlignDone] = useState<{ lines: number; coverage: number } | null>(null);
-    const [anchor, setAnchor] = useState<LyricAnchor | null>(null);
-    const [pickedLine, setPickedLine] = useState<number | null>(null);
-    // 听写窗口偏好：默认 standard，fine 是用户对这一首的明确选择（P0：不是每首歌都更准，约慢 5 倍）。
-    const [transcriptWindow, setTranscriptWindow] = useState<TranscriptWindow>(() => readSingleTranscriptWindow());
-    // 生成逐字稿要从「人声真正开始的那一行」起算：没有这个起点，模型会把前奏当成第一句去对，
-    // 于是整首歌的词都错位。所以没有标记就不跑，也不给默认起点——默认值看起来像「我们已经知道」，
-    // 实际上是把「猜」伪装成「测」。
-    const [needsAnchor, setNeedsAnchor] = useState(false);
     const alignAbortRef = useRef<AbortController | null>(null);
     const aliveRef = useRef(true);
+    const generationRef = useRef(0);
+    const timelineRequestRef = useRef(0);
 
     React.useEffect(() => {
         aliveRef.current = true;
@@ -136,6 +124,9 @@ const TimingSection: React.FC = () => {
 
     const songId = song ? songIdOf(song) : null;
     const durationMs = song ? durationMsOf(song) : 0;
+    const songIdRef = useRef(songId);
+    songIdRef.current = songId;
+    const source = sourceState && sourceState.songId === songId ? sourceState.doc : null;
     const canRun = Boolean(song) && songId !== null && running === null;
 
     // 播放跟随与「循环这个词」：与第四步同一个口径（activeLineIndexAt + seekPlaybackNow），
@@ -154,66 +145,70 @@ const TimingSection: React.FC = () => {
         setActiveLine(previous => (previous === next ? previous : next));
     });
 
-    // The mark belongs to the song, not the draft: lyrics can be replaced, the intro cannot. Its line
-    // number is only a hint - `resolveAnchorLine` finds the line again by its text after an edit.
-    useEffect(() => {
-        let alive = true;
-        setAnchor(null);
-        if (!songId) return undefined;
-        void readLyricAnchor(songId).then(value => {
-            if (alive && value) setAnchor(value);
-        });
-        return () => {
-            alive = false;
-        };
-    }, [songId]);
-
     const loadTimeline = useCallback(async () => {
-        if (!songId) {
-            setSource(null);
+        const request = ++timelineRequestRef.current;
+        const requestedSongId = songId;
+        if (!requestedSongId) {
+            setSourceState(null);
             return;
         }
-        const loaded = await loadWorkspaceLyrics(songId);
-        setSource(loaded ? { fia: loaded.fia, lines: readDraftLines(loaded.fia), draft: loaded.draft } : null);
+        const loaded = await loadWorkspaceLyrics(requestedSongId);
+        if (
+            !aliveRef.current
+            || request !== timelineRequestRef.current
+            || songIdRef.current !== requestedSongId
+        ) return;
+        const doc = loaded
+            ? { fia: loaded.fia, lines: readDraftLines(loaded.fia), draft: loaded.draft }
+            : null;
+        setSourceState(doc ? { songId: requestedSongId, doc } : null);
     }, [songId]);
 
     useEffect(() => {
+        // The previous song's async work (timeline read, generation) must not land on
+        // this song. Incrementing the generation token invalidates in-flight results.
+        generationRef.current += 1;
+        setFailure(null);
+        setDone(null);
+        setAlignFailure(null);
+        setAlignDone(null);
+        setTimelineDirty(false);
+        setSourceState(null);
+        if (running) cancelWordTimingGeneration();
+        if (aligning) alignAbortRef.current?.abort();
+        setRunning(null);
+        setAligning(null);
         void loadTimeline();
         setEvidence(songId ? readTimingEvidence(songId) : null);
         setTimelineSaved(false);
+        setApplied(false);
+        setApplyFailed(false);
+        return undefined;
+        // `running`/`aligning` are read only to cancel work that belonged to the previous song.
+        // Adding them to the deps would reset the page whenever a run starts.
+        // eslint-disable-next-line react-hooks/exhaustive-deps
     }, [loadTimeline, songId]);
-
-    // 起点行：草稿里的行号，随草稿内容重算；文本被改掉后 resolve 不出来就等于没标。
-    const anchorLine = useMemo(
-        () => resolveAnchorLine(anchor, source ? source.lines : []),
-        [anchor, source],
-    );
-    const anchorText = useMemo(() => {
-        if (anchorLine === null || !source) return undefined;
-        const line = source.lines.find(item => item.index === anchorLine);
-        return line && line.text.trim() ? line.text.trim() : undefined;
-    }, [anchorLine, source]);
 
     const run = async () => {
         if (!song || !songId || running) return;
-        if (anchorLine === null || !anchorText) {
-            setNeedsAnchor(true);
-            return;
-        }
-        setNeedsAnchor(false);
+        const token = ++generationRef.current;
+        const stillCurrent = () => aliveRef.current
+            && generationRef.current === token
+            && songIdRef.current === songId;
         setFailure(null);
         setDone(null);
+        setApplied(false);
+        setApplyFailed(false);
         setRunning({ phase: 'separating' });
         try {
             const result = await generateWordTimingLyrics(song, {
-                transcript: transcriptWindow,
                 onProgress: progress => {
-                    if (aliveRef.current) setRunning(progress);
+                    if (stillCurrent()) setRunning(progress);
                 },
-                anchorText,
             });
+            if (!stillCurrent()) return;
             if (!result.ok) {
-                if (aliveRef.current) setFailure(result.failure);
+                setFailure(result.failure);
                 return;
             }
             await saveLyricsDraft({
@@ -224,7 +219,7 @@ const TimingSection: React.FC = () => {
                 chars: 0,
                 refined: true,
             });
-            if (aliveRef.current) {
+            if (stillCurrent()) {
                 setDone({
                     lines: result.alignedLines,
                     total: result.totalLines,
@@ -246,9 +241,9 @@ const TimingSection: React.FC = () => {
             }
         } catch (error) {
             console.error('[LyricsWorkspace] word timing failed', error);
-            if (aliveRef.current) setFailure('unexpected');
+            if (stillCurrent()) setFailure('unexpected');
         } finally {
-            if (aliveRef.current) setRunning(null);
+            if (stillCurrent()) setRunning(null);
         }
     };
 
@@ -259,16 +254,15 @@ const TimingSection: React.FC = () => {
      */
     const runAlignText = async () => {
         if (!song || !songId || aligning || !source) return;
-        // 与 `alignTextToAudio` 同一条口径：空行是分隔符，不参与对齐，所以起点也要换算成
-        // 「第几个非空行」，结果再用第一个对齐行号映射回草稿行号。
+        const token = ++generationRef.current;
+        const stillCurrent = () => aliveRef.current
+            && generationRef.current === token
+            && songIdRef.current === songId;
         const nonBlank = source.lines.filter(line => line.text.trim().length > 0);
         if (nonBlank.length < 2) {
             setAlignFailure('no-lines');
             return;
         }
-        const anchorPosition = anchorLine === null
-            ? 0
-            : Math.max(0, nonBlank.findIndex(line => line.index === anchorLine));
         setAlignFailure(null);
         setAlignDone(null);
         setAligning({ phase: 'vocals', value: 0 });
@@ -277,13 +271,13 @@ const TimingSection: React.FC = () => {
         try {
             const result = await alignTextToAudio(song, nonBlank.map(line => line.text), {
                 onProgress: progress => {
-                    if (aliveRef.current) setAligning(progress);
+                    if (stillCurrent()) setAligning(progress);
                 },
                 signal: controller.signal,
-                anchorLineIndex: anchorPosition,
             });
+            if (!stillCurrent()) return;
             if (!result.ok) {
-                if (aliveRef.current) setAlignFailure(result.failure);
+                setAlignFailure(result.failure);
                 return;
             }
             const timings = new Map<number, { startMs: number; endMs: number }>();
@@ -293,7 +287,7 @@ const TimingSection: React.FC = () => {
             });
             const fia = writeLineTimings(source.fia, timings);
             if (!fia) {
-                if (aliveRef.current) setAlignFailure('unexpected');
+                if (stillCurrent()) setAlignFailure('unexpected');
                 return;
             }
             const lines = readDraftLines(fia);
@@ -305,15 +299,15 @@ const TimingSection: React.FC = () => {
                 chars: 0,
                 refined: false,
             });
-            if (!aliveRef.current) return;
+            if (!stillCurrent()) return;
             setAlignDone({ lines: lines.length, coverage: result.coverage });
             void loadTimeline();
         } catch (error) {
             console.error('[LyricsWorkspace] line alignment failed', error);
-            if (aliveRef.current) setAlignFailure('unexpected');
+            if (stillCurrent()) setAlignFailure('unexpected');
         } finally {
             alignAbortRef.current = null;
-            if (aliveRef.current) setAligning(null);
+            if (stillCurrent()) setAligning(null);
         }
     };
 
@@ -321,24 +315,6 @@ const TimingSection: React.FC = () => {
         () => (source && source.lines.length > 0 ? assessLineTimings(source.lines, durationMs) : null),
         [source, durationMs],
     );
-
-    const markAnchor = async () => {
-        if (!songId || !source || pickedLine === null) return;
-        const line = source.lines.find(item => item.index === pickedLine);
-        if (!line || !line.text.trim()) return;
-        const next = { lineIndex: line.index, text: line.text.trim() };
-        await writeLyricAnchor(songId, next);
-        if (aliveRef.current) {
-            setAnchor(next);
-            setNeedsAnchor(false);
-        }
-    };
-
-    const clearAnchor = async () => {
-        if (!songId) return;
-        await clearLyricAnchor(songId);
-        if (aliveRef.current) setAnchor(null);
-    };
 
     const untimedLines = source ? source.lines.filter(line => line.startMs <= 0).length : 0;
 
@@ -367,6 +343,28 @@ const TimingSection: React.FC = () => {
         await loadTimeline();
     };
 
+    const applyToLibrary = async () => {
+        if (!songId || !source?.draft || applying || timelineDirty) return;
+        setApplying(true);
+        setApplyFailed(false);
+        try {
+            const written = await acceptLyricsDraft(source.draft);
+            if (!aliveRef.current) return;
+            if (!written) {
+                setApplyFailed(true);
+                return;
+            }
+            setApplied(true);
+            setTimelineSaved(false);
+            await loadTimeline();
+        } catch (error) {
+            console.error('[LyricsWorkspace] apply timing draft failed', error);
+            if (aliveRef.current) setApplyFailed(true);
+        } finally {
+            if (aliveRef.current) setApplying(false);
+        }
+    };
+
     const cancelWork = () => {
         if (running) cancelWordTimingGeneration();
         if (aligning) alignAbortRef.current?.abort();
@@ -374,15 +372,16 @@ const TimingSection: React.FC = () => {
 
     const draftExists = Boolean(source?.draft);
     const canAlign = canRun && aligning === null && untimedLines > 0;
+    const canGenerate = canRun && source !== null && untimedLines < source.lines.length;
 
     const statusText = (): string => {
-        if (needsAnchor) return t('lyricsWorkspace.timingNeedAnchor');
         if (running) {
             if (running.phase === 'separating') {
                 return t(PHASE_KEYS.separating, { done: running.done ?? 0, count: running.count ?? 0 });
             }
             return t(PHASE_KEYS[running.phase]);
         }
+        if (aligning) return t('lyricsWorkspace.timingAlignRunning', { done: Math.round(aligning.value * 100) });
         if (failure) return t(FAILURE_KEYS[failure]);
         if (done) {
             // 没有对齐模型的语言：行时间是真的、行内是按字数均分的。不说清楚会被当成测量值。
@@ -397,7 +396,7 @@ const TimingSection: React.FC = () => {
                     n: done.sheetOffset.lines,
                 });
             }
-            // 逐字时间与原有行级时间差得远：不擅自替换（那是破坏性的），只把事实说出来。
+            // 校正后的逐字时间与原有行级时间差得远：把事实说出来，提醒听一遍。
             if (done.driftLines > 0) {
                 return t('lyricsWorkspace.timingLineDrift', {
                     count: done.driftLines,
@@ -424,7 +423,6 @@ const TimingSection: React.FC = () => {
             }
             return t('lyricsWorkspace.timingDraftSaved', { lines: done.lines, total: done.total });
         }
-        if (aligning) return t('lyricsWorkspace.timingAlignRunning', { done: Math.round(aligning.value * 100) });
         if (alignFailure) return t(FAILURE_KEYS[alignFailure]);
         if (alignDone) {
             return t('lyricsWorkspace.timingAlignDone', {
@@ -482,23 +480,21 @@ const TimingSection: React.FC = () => {
                             <Btn testId="timeline-discard" disabled={!draftExists} onClick={() => void discardDraft()}>
                                 {t('lyricsWorkspace.timelineDiscard')}
                             </Btn>
-                            <Btn tone="primary" testId="word-timing" disabled={!canRun} onClick={() => void run()}>
+                            <Btn
+                                tone="primary"
+                                testId="timing-apply-library"
+                                disabled={!draftExists || applying || timelineDirty}
+                                onClick={() => void applyToLibrary()}
+                            >
+                                {t('lyricsWorkspace.outputApply')}
+                            </Btn>
+                            <Btn tone="primary" testId="word-timing" disabled={!canGenerate} onClick={() => void run()}>
                                 <Clock3 size={14} strokeWidth={1.9} />
                                 {t('lyricsWorkspace.timingGenerate')}
                             </Btn>
-                            <TranscriptWindowToggle
-                                value={transcriptWindow}
-                                label={t('lyricsWorkspace.timingTranscriptWindow')}
-                                attribute="data-lyrics-transcript-window"
-                                disabled={running !== null}
-                                onChange={value => {
-                                    setTranscriptWindow(value);
-                                    saveSingleTranscriptWindow(value);
-                                }}
-                            />
                             {/* 「校对时间轴」只在逐字失败后作为兜底出现：生成逐字成功后每行的时间戳本来就齐了，
                         平时露在外面只会让人以为它是另一种生成方式。 */}
-                            {failure === 'coverage-low' || failure === 'align-declined' ? (
+                            {untimedLines > 0 || failure === 'coverage-low' || failure === 'align-declined' ? (
                                 <Btn testId="align-text" disabled={!canAlign} onClick={() => void runAlignText()}>
                                     <Clock3 size={14} strokeWidth={1.9} />
                                     {t('lyricsWorkspace.timingAlignButton')}
@@ -537,24 +533,7 @@ const TimingSection: React.FC = () => {
                         ) : null}
                         <div className="mt-1 flex flex-wrap items-center gap-x-2 gap-y-1">
                             <Hint>{statusText()}</Hint>
-                            {pickedLine !== null ? (
-                                <Btn testId="mark-anchor" disabled={!canRun} onClick={() => void markAnchor()}>
-                                    {t('lyricsWorkspace.timingAnchorMark')}
-                                </Btn>
-                            ) : null}
-                            {anchor && anchorLine !== null ? (
-                                <>
-                                    <Hint>
-                                        {t('lyricsWorkspace.timingAnchorAt', {
-                                            line: anchorLine + 1,
-                                            text: anchor.text.length > 14 ? `${anchor.text.slice(0, 14)}…` : anchor.text,
-                                        })}
-                                    </Hint>
-                                    <Btn testId="clear-anchor" onClick={() => void clearAnchor()}>
-                                        {t('lyricsWorkspace.timingAnchorClear')}
-                                    </Btn>
-                                </>
-                            ) : null}
+                            {draftExists ? <Hint>{t('lyricsWorkspace.timingLibraryOverwrite')}</Hint> : null}
                         </div>
                     </Bar>
                     {source && source.lines.length > 0 ? (
@@ -564,12 +543,10 @@ const TimingSection: React.FC = () => {
                             fia={source.fia}
                             lines={source.lines}
                             durationMs={durationMs > 0 ? durationMs : Math.max(...source.lines.map(line => line.endMs))}
-                            anchorIndex={anchorLine}
                             activeIndex={activeLine}
                             onSeek={seek}
                             playing={playing}
                             onPlay={() => togglePlayback()}
-                            onSelect={setPickedLine}
                             onDirtyChange={setTimelineDirty}
                             onSave={nextFia => void saveTimeline(nextFia)}
                             timingEvidence={evidence}
@@ -578,6 +555,8 @@ const TimingSection: React.FC = () => {
                         <Hint>{t('lyricsWorkspace.timelineNoLines')}</Hint>
                     )}
                     {timelineSaved ? <Hint>{t('lyricsWorkspace.timelineSaved')}</Hint> : null}
+                    {applied ? <Hint>{t('lyricsWorkspace.outputApplied')}</Hint> : null}
+                    {applyFailed ? <Hint>{t('lyricsWorkspace.outputNoDraft')}</Hint> : null}
                 </>
             )}
         </div>

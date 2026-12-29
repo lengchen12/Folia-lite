@@ -4,10 +4,11 @@ import { useTranslation } from 'react-i18next';
 import { usePlaybackStore } from '../../stores/usePlaybackStore';
 import { useLyricSettingsStore } from '../../stores/useLyricSettingsStore';
 import { setStatusMessage } from '../../stores/useStatusMessageStore';
-import { openLyricExportDialog } from '../../stores/useLyricExportDialogStore';
+import { openBatchExport } from '../../stores/useLyricsWorkspaceStore';
 import { exportCurrentSongLyrics } from '../../services/lyricExport/currentSongExport';
 import type { LyricExportFormat } from '../../services/lyricExport/types';
 import { hasExportableLyrics } from '../../utils/lyrics/exportableLyrics';
+import { FiaEditorContext } from '../fiaEditor/FiaEditorHost';
 import LyricFileDialog from './LyricFileDialog';
 import { PanelButton } from './shell/PanelButton';
 
@@ -20,7 +21,7 @@ import { PanelButton } from './shell/PanelButton';
 type LyricFileButtonProps = {
     isDaylight: boolean;
     /** Takes the text of the chosen file. Left out where the source cannot take an imported file. */
-    onImportLyrics?: (content: string, fileName: string) => void;
+    onImportLyrics?: (content: string, fileName: string) => Promise<boolean>;
 };
 
 const LyricFileButton: React.FC<LyricFileButtonProps> = ({ isDaylight, onImportLyrics }) => {
@@ -32,6 +33,7 @@ const LyricFileButton: React.FC<LyricFileButtonProps> = ({ isDaylight, onImportL
     const canExportCurrent = Boolean(currentSong) && hasExportableLyrics(lyrics);
 
     const close = useCallback(() => setIsOpen(false), []);
+    const openEditor = React.useContext(FiaEditorContext);
 
     const handleImportChange = (event: React.ChangeEvent<HTMLInputElement>) => {
         const file = event.target.files?.[0];
@@ -44,7 +46,7 @@ const LyricFileButton: React.FC<LyricFileButtonProps> = ({ isDaylight, onImportL
         reader.onload = () => {
             const content = reader.result as string | null;
             if (content) {
-                onImportLyrics?.(content, file.name);
+                void onImportLyrics?.(content, file.name);
             }
         };
         reader.readAsText(file);
@@ -75,11 +77,11 @@ const LyricFileButton: React.FC<LyricFileButtonProps> = ({ isDaylight, onImportL
         }
     };
 
-    const openBatchExport = () => {
+    const handleOpenBatchExport = () => {
         close();
         // The batch window is mounted by the app, so this only has to raise it: the panel stays where
         // it is and there is nothing to hand off to the palette any more.
-        openLyricExportDialog();
+        openBatchExport();
     };
 
     return (
@@ -94,6 +96,7 @@ const LyricFileButton: React.FC<LyricFileButtonProps> = ({ isDaylight, onImportL
                 {t('lyricFile.button')}
             </PanelButton>
             <LyricFileDialog
+                onEditFile={openEditor ? () => { close(); openEditor('file'); } : undefined}
                 isOpen={isOpen}
                 onClose={close}
                 isDaylight={isDaylight}
@@ -101,7 +104,7 @@ const LyricFileButton: React.FC<LyricFileButtonProps> = ({ isDaylight, onImportL
                 canExportCurrent={canExportCurrent}
                 isExporting={isExporting}
                 onExportCurrent={format => void exportCurrent(format)}
-                onOpenBatchExport={openBatchExport}
+                onOpenBatchExport={handleOpenBatchExport}
             />
         </>
     );

@@ -1,4 +1,4 @@
-import type { Line, LyricBackgroundVocal, LyricData, Word } from '../../types';
+import type { Line, LyricAlternateText, LyricBackgroundVocal, LyricData, Word } from '../../types';
 import { ensureLyricDataRenderHints } from './renderHints';
 import { isValidWordSegmentation } from './wordSegmentation';
 
@@ -117,6 +117,43 @@ const isValidBackgroundVocal = (value: unknown): value is LyricBackgroundVocal =
 
 const optionalString = (value: unknown): string | undefined => (typeof value === 'string' ? value : undefined);
 
+// Editing a phrase traverses nested timings on every track, including backing voices.
+const sanitizeSyllables = <T extends Word | LyricAlternateText>(item: T): T => {
+    if (item.syllables === undefined) return item;
+    const copy = { ...item };
+    if (!Array.isArray(item.syllables) || !item.syllables.every(isValidWord)) {
+        delete copy.syllables;
+        return copy;
+    }
+    copy.syllables = item.syllables.map(part => {
+        if (part.ruby === undefined || (Array.isArray(part.ruby) && part.ruby.every(isValidWord))) return part;
+        const { ruby: _ruby, ...rest } = part;
+        return rest;
+    });
+    return copy;
+};
+
+const sanitizeAlternates = (value: unknown): LyricAlternateText[] | undefined => {
+    if (!Array.isArray(value)) return undefined;
+    const tracks = value.filter((item): item is LyricAlternateText =>
+        isRecord(item) && typeof item.text === 'string' && typeof item.role === 'string');
+    return tracks.length ? tracks.map(sanitizeSyllables) : undefined;
+};
+
+const sanitizeVocal = (vocal: LyricBackgroundVocal): LyricBackgroundVocal => {
+    const { translation, romanization, ...rest } = vocal as LyricBackgroundVocal & Record<string, unknown>;
+    const result: LyricBackgroundVocal = {
+        ...rest,
+        words: vocal.words.map(sanitizeSyllables),
+        alternateTexts: sanitizeAlternates(vocal.alternateTexts),
+    };
+    const safeTranslation = optionalString(translation);
+    if (safeTranslation !== undefined) result.translation = safeTranslation;
+    const safeRomanization = optionalString(romanization);
+    if (safeRomanization !== undefined) result.romanization = safeRomanization;
+    return result;
+};
+
 /**
  * 可选字段逐个收窄：类型不对的直接丢掉，而不是整份拒收。
  *
@@ -126,18 +163,14 @@ const optionalString = (value: unknown): string | undefined => (typeof value ===
 const sanitizeLine = (line: Line): Line => {
     const {
         translation, romanization, wordSegments, alternateTexts, backgroundVocal, backgroundVocals,
+        isChorus, chorusOrigin,
         // 派生字段，文件里本不该有；有也丢掉，由 setter 按当前的 icu-folia 重新烘焙。
         autoWordSegments: _autoWordSegments,
         ...rest
     } = line as Line & Record<string, unknown>;
-    const words = rest.words.map(word => (
-        word.syllables !== undefined && !(Array.isArray(word.syllables) && word.syllables.every(isValidWord))
-            ? { text: word.text, startTime: word.startTime, endTime: word.endTime }
-            : word
-    ));
     const result: Line = {
         ...rest,
-        words,
+        words: rest.words.map(sanitizeSyllables),
         endTime: Math.max(rest.endTime, rest.startTime),
     };
 
@@ -148,16 +181,25 @@ const sanitizeLine = (line: Line): Line => {
     if (isValidWordSegmentation(result.fullText, wordSegments as string[] | undefined)) {
         result.wordSegments = wordSegments as string[];
     }
-    if (Array.isArray(alternateTexts)) {
-        const kept = alternateTexts.filter(item => isRecord(item) && typeof item.text === 'string' && typeof item.role === 'string');
-        if (kept.length > 0) result.alternateTexts = kept as Line['alternateTexts'];
-    }
-    if (isValidBackgroundVocal(backgroundVocal)) result.backgroundVocal = backgroundVocal;
+    const tracks = sanitizeAlternates(alternateTexts);
+    if (tracks) result.alternateTexts = tracks;
+    if (isValidBackgroundVocal(backgroundVocal)) result.backgroundVocal = sanitizeVocal(backgroundVocal);
     if (Array.isArray(backgroundVocals)) {
         const kept = backgroundVocals.filter(isValidBackgroundVocal);
-        if (kept.length > 0) result.backgroundVocals = kept;
+        if (kept.length > 0) result.backgroundVocals = kept.map(sanitizeVocal);
     }
+    if (typeof isChorus === 'boolean') result.isChorus = isChorus;
+    if (chorusOrigin === 'source' || chorusOrigin === 'text') result.chorusOrigin = chorusOrigin;
     return result;
+};
+
+const sanitizeChorusRanges = (value: unknown): Array<{ startTime: number; endTime: number }> | undefined => {
+    if (!Array.isArray(value)) return undefined;
+    const ranges = value
+        .filter((item): item is { startTime: number; endTime: number } =>
+            isRecord(item) && isFiniteNumber(item.startTime) && isFiniteNumber(item.endTime))
+        .map(item => ({ startTime: item.startTime, endTime: item.endTime }));
+    return ranges.length ? ranges : undefined;
 };
 
 /** 只看信封的前几个字节，决定要不要花力气 JSON.parse；普通 LRC/TTML 走不到 parse。 */
@@ -195,8 +237,11 @@ export const parseFoliaLyricDocument = (text: string): LyricData | null => {
     }
 
     const lines = lyrics.lines.map(sanitizeLine).sort((left, right) => left.startTime - right.startTime);
+    const { sourceChorusRanges, ...restLyrics } = lyrics as LyricData & Record<string, unknown>;
+    const chorusRanges = sanitizeChorusRanges(sourceChorusRanges);
     return ensureLyricDataRenderHints({
-        ...lyrics,
+        ...restLyrics,
+        ...(chorusRanges ? { sourceChorusRanges: chorusRanges } : {}),
         title: optionalString(lyrics.title),
         artist: optionalString(lyrics.artist),
         isWordByWord: typeof lyrics.isWordByWord === 'boolean' ? lyrics.isWordByWord : undefined,

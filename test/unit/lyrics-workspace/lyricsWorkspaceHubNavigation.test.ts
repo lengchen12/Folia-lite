@@ -17,7 +17,7 @@ const resetStore = () => {
         amllSourceOpen: false,
         batchExportOpen: false,
         mode: 'timing',
-        section: 'content',
+        section: 'source',
         timingMode: 'auto',
         translationSong: null,
     });
@@ -73,14 +73,19 @@ describe('lyrics workspace hub navigation', () => {
 
     it('keeps section deep links opening the workspace directly', () => {
         resetStore();
-        const command = lyricsWorkspaceCommands.find(entry => entry.id === 'lyrics-open-content');
+        const command = lyricsWorkspaceCommands.find(entry => entry.id === 'lyrics-open-timing');
         expect(command).toBeDefined();
         expect(command!.execute({} as never, {} as never)).toBe(true);
         expect(useLyricsWorkspaceStore.getState()).toMatchObject({
             open: true,
             hubOpen: false,
             mode: 'timing',
-            section: 'content',
+            section: 'timing',
         });
+    });
+
+    it('does not expose removed proofread and test sections as standalone commands', () => {
+        expect(lyricsWorkspaceCommands.some(entry => entry.id === 'lyrics-open-content')).toBe(false);
+        expect(lyricsWorkspaceCommands.some(entry => entry.id === 'lyrics-open-test')).toBe(false);
     });
 });

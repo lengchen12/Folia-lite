@@ -243,7 +243,7 @@ run: { active: boolean, done: number, total: number, requests: number, message?:
 
 实施记录（2026-12-25）：
 
-- M1–M4 已落地：卡片导航与批量导出占位、三处入口统一、AMLL 主进程受控客户端与三个第一方 IPC、限速批量控制器、选歌与获取预览两页、曲库 `.fia` 写入与 `.ttml` 侧车确认保存。
+- M1–M4 已落地：卡片导航与批量导出占位、三处入口统一、AMLL 主进程受控客户端与三个第一方 IPC、限速批量控制器、选歌与获取预览两页、曲库 `.fia` 写入与 `.ttml` 侧车确认保存。批量导出占位已由后续计划 `plans/lyrics-batch-export.md` 替换为实装。
 - 验证：`typecheck`、相关单测（`test/unit/amll`、`test/unit/electron/amllClient.test.ts`、歌词/命令/浮层/i18n 回归）、`node dev/dedicatus/cli.mjs`、`node tools/check-offline.mjs --summary` 均通过。
 - 未做 UI 交互验收：按仓库规范未在应用界面上自动点击；联网路径只用注入 fake API 的单测覆盖，真实 `api.amll.dev` 手动验收待在开发窗确认。
 

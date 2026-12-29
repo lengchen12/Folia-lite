@@ -3,7 +3,7 @@ import { defineCommand } from '../commandFactories';
 import type { CommandPaletteCommand, CommandPaletteContext } from '../types';
 import type { LyricExportFormat } from '../../../services/lyricExport/types';
 import { hasExportableLyrics } from '../../../utils/lyrics/exportableLyrics';
-import { openLyricExportDialog } from '../../../stores/useLyricExportDialogStore';
+import { openBatchExport } from '../../../stores/useLyricsWorkspaceStore';
 
 // src/components/command-palette/commands/lyricExportCommands.ts
 // Lyric export from the palette: the batch export window, and the song on screen in either format.
@@ -49,17 +49,17 @@ export const lyricExportCommands: CommandPaletteCommand[] = [
     defineCommand({
         id: LYRIC_EXPORT_COMMAND_ID,
         group: 'settings',
-        title: 'Export cached lyrics',
-        description: 'Save every lyric on this device as .fia and enhanced LRC in one zip',
+        title: 'Export lyrics',
+        description: 'Choose songs and export lyrics as sidecars next to the audio or as a ZIP',
         // No bare `fia`: this command takes input, and `fia` would be a space-separated prefix of the
         // `fia file` keyword below, so typing that would land here instead.
-        keywords: ['lyric export', 'export lyrics', 'batch export', 'lyrics backup', 'fia zip', '导出歌词', '批量导出歌词', '歌词备份'],
+        keywords: ['batch export', 'lyrics backup', 'sidecar', 'zip', 'fia zip', '导出歌词', '批量导出歌词', '歌词备份'],
         icon: PackageOpen,
         // A window of its own rather than a palette takeover: choosing what to pack takes longer than
         // the palette's single input is worth, and this is the same window the panel and the storage
         // page raise, so there is only ever one of them.
         execute: () => {
-            openLyricExportDialog();
+            openBatchExport();
             return true;
         },
     }),
