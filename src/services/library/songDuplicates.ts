@@ -178,7 +178,7 @@ const withFeaturedArtists = (artists: string, featured: string): string => {
 const extractVersionQualifiers = (rawTitle: string): { title: string; qualifiers: string } => {
     const qualifiers: string[] = [];
     const title = rawTitle.normalize('NFKC').replace(
-        /[(\[（【]([^)\]）】]*)[)\]）】]/g,
+        /[([（【]([^)\]）】]*)[)\]）】]/g,
         (match, inner: string) => {
             const normalizedInner = normalizeIdentityText(inner);
             const marker = normalizedInner.split(' ')[0];

@@ -132,8 +132,6 @@ const stats = values => {
         within1000ms: round(abs.filter(value => value <= 1).length / sorted.length),
     };
 };
-const percentile = (sorted, ratio) => sorted.length === 0 ? 0 : sorted[Math.min(sorted.length - 1, Math.max(0, Math.floor((sorted.length - 1) * ratio)))];
-
 const browser = await chromium.connectOverCDP(cdp);
 const page = browser.contexts()[0].pages().find(candidate => candidate.url().includes('localhost:3000'));
 if (!page) throw new Error('no localhost:3000 page on the CDP endpoint');

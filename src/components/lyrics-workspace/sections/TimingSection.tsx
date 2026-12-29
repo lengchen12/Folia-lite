@@ -186,7 +186,7 @@ const TimingSection: React.FC = () => {
         return undefined;
         // `running`/`aligning` are read only to cancel work that belonged to the previous song.
         // Adding them to the deps would reset the page whenever a run starts.
-        // eslint-disable-next-line react-hooks/exhaustive-deps
+        // eslint-disable-next-line react-hooks/exhaustive-deps -- running/aligning are intentionally read without retriggering this effect
     }, [loadTimeline, songId]);
 
     const run = async () => {

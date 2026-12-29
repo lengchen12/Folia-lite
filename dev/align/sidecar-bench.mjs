@@ -19,7 +19,6 @@ import {
     parseArgs,
     readSidecarReference,
     referenceStats,
-    textSimilarity,
 } from './wordref-common.mjs';
 
 const options = parseArgs(process.argv.slice(2));
@@ -177,7 +176,7 @@ const wordStatsByIndex = (refLines, candidateLines) => {
     return { matchedWords: measurements.length, unmatchedWords: unmatched, stats: errorStats(deltas), head: errorStats(head), inner: errorStats(inner), endStats: errorStats(endDeltas) };
 };
 
-const runSong = (song, texts) => page.evaluate(async ({ title, artist, texts, chunkSeconds, cacheBust }) => {
+const runSong = (song) => page.evaluate(async ({ title, artist, texts, chunkSeconds, cacheBust }) => {
     const normalize = value => String(value ?? '').normalize('NFKC').toLowerCase();
     const db = await import('/src/services/db.ts');
     const { buildUnifiedLocalSong } = await import('/src/services/playbackAdapters.ts');
@@ -363,7 +362,7 @@ const runSong = (song, texts) => page.evaluate(async ({ title, artist, texts, ch
 const report = { generatedAt: new Date().toISOString(), cdp, chunkSeconds, songs: [] };
 for (const song of references) {
     console.log(`[sidecar] ${song.title}: running ASR chain ...`);
-    const result = await runSong(song, song.reference.lines.map(line => line.text));
+    const result = await runSong(song);
     if (!result.ok) {
         console.log(`[sidecar]   FAILED ${result.failure} ${result.detail ?? ''}`);
         report.songs.push({ key: song.key, title: song.title, failure: result.failure });

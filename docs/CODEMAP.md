@@ -89,6 +89,7 @@
 - `dev/probes/bravaisKinds.probe.tsx`
 - `dev/probes/bravaisPerf.probe.tsx`
 - `dev/probes/coverSizeAudit.probe.tsx`
+- `dev/probes/fiaEditor.probe.tsx`
 - `dev/probes/generativeArt.probe.tsx`
 - `dev/probes/globalLyricOffsetRuler.probe.tsx`
 - `dev/probes/hifiBadge.probe.tsx`

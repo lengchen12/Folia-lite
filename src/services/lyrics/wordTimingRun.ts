@@ -16,7 +16,7 @@ import {
     type AlignLanguage,
     type AlignLineResult,
 } from '../../utils/lyrics/wordTiming';
-import { runLineAlignment, type LineAlignmentResult } from './textTimingRun';
+import { runLineAlignment } from './textTimingRun';
 import { STEM_RATE } from './vocalSamples';
 import { detectOnsets, refineWordStarts } from '../../utils/lyrics/wordOnsets';
 import {
@@ -24,7 +24,6 @@ import {
     estimateSheetOffset,
     singingSpan,
     type SheetOffset,
-    type VocalEnvelope,
 } from '../../utils/lyrics/vocalActivity';
 import {
     correctLineWindow,
@@ -510,7 +509,7 @@ export const generateWordTimingLyrics = async (
         // Aligner gives first/last word; snap those to the line's own search window and vocal
         // envelope. Rejected / low-confidence lines keep their original timestamp with no words.
         const candidates: LineCorrectionCandidate[] = sungTargets.map((target, position) => {
-            const words = wordsFromAlignedLine(target.line.fullText, answers[position] as never);
+            const words = wordsFromAlignedLine(target.line.fullText, answers[position]);
             return {
                 start: target.line.startTime,
                 end: target.line.endTime,

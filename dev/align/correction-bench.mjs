@@ -259,7 +259,7 @@ const runSong = (songId, inputLines) => page.evaluate(async ({ songId, inputLine
     const localSong = library.find(candidate => candidate.id === songId);
     if (!localSong) return { ok: false, failure: 'song-not-found', songId };
     const song = buildUnifiedLocalSong({ localSong, matchedSong: null, coverUrl: null, preferOnlineMetadata: false });
-    const lines = inputLines.map((line, index) => ({
+    const lines = inputLines.map((line) => ({
         fullText: line.fullText,
         startTime: line.startTime,
         endTime: line.endTime,
