@@ -54,7 +54,7 @@
 | 层 | 已做的东西 | 位置 | 在新方案里的角色 |
 | --- | --- | --- | --- |
 | L1 | 行窗口右边界放宽（下一行起点、+0.8 s 尾巴） | `asrLineWindows.ts`、`textTimingRun.ts` | 没有行时间时的兜底，保留；但它服务的是**对齐器取窗口**，不是产品窗口 |
-| L1 | P0 四臂实验（窗口 25 s vs 5 s） | `dev/align/p0-cdp.mjs` | 只影响听写窗口，结论仍有效（5 s 更准、×5 成本） |
+| L1 | P0 四臂实验（窗口 25 s vs 5 s） | `dev/align/p0-cdp.mjs` | 只影响听写窗口，结论仍有效（5 s 更准；2026-12-28 真值基准实测整链路 1.0–1.7×，见 `word-timing-sidecar-benchmark.md`） |
 | L2 | 字数均分 | `src/utils/lyrics/wordTiming.ts` 的 `redistributeWordsByLength` | 保留为默认；P2 之后可能换成「字数 + 音节权重」 |
 | L2 | 对齐器相对节奏 | `wordTimingRun.ts` 的 `spreadStarts` | 变成 `distribution='aligned'` 回退位；也是 P2 混合权重的来源 |
 | L3 | 起音细化 | `wordOnsets.ts` 的 `refineWordStarts` | 保持实验臂（默认关）；以后改成「修正建议」而非自动覆盖 |
@@ -113,3 +113,42 @@
 ### P2/P3 门禁（2026-12-03）
 
 `tsc --noEmit` 0；`test/unit/lyrics` + `test/unit/services/lyrics` + `test/unit/i18n` + `test/unit/lyrics-workspace` **86 文件 / 1,044 用例全过**；dedicatus 新问题 0（基线 37）；`check-offline` 出网 0。
+
+## 5. 真实音频基准：已有行级时间戳 → 对齐器/人声包络校正（2026-12-29）
+
+产品路径：把已有行级时间戳的歌词交给 `generateWordTimingLyrics`（**不跑 ASR、不生成/替换歌词文本**），用对齐器在每行窗口内找词，再由 `correctLineWindow` / `fitCorrectedLines` 把行首尾吸附到实测人声边界并保持单调不越行；对齐失败的行只按人声包络收尾（`trimRejectedLineEnd`），不生成词。基准工具 `dev/align/correction-bench.mjs` 在隔离的 Electron 开发窗里走同一产品入口，对 10 份带词级时间的 sidecar（8 首增强 LRC + 2 首 TTML）排除歌词源与音频版本不一致的《难念的经》后，以 9 首可信参照（7 首增强 LRC + 2 首 TTML）测量真实分离 + 对齐 + 校正后的结果；每首同时跑：
+
+- `clean`：输入行起止直接取参照真值（上限参照）；
+- `lrc`：输入行首 ±0.6 s 抖动、行尾定到下一行行首前 0.05 s（模拟只有行首时间、尾被拉长的常见 LRC）。
+
+脚本另支持 `noisy`（输入行首 ±0.25 s、行尾 +(−0.2, +1.4) s 抖动）压力场景；下表是最终实现复测的 `clean` / `lrc` 两档。
+
+9 首加权汇总（行级样本 = 9 首全部行；词级按匹配词）：
+
+| 输入场景 | 行首 MAE（输入 → 校正） | 行尾 MAE（输入 → 校正） | 词首 MAE（aligned / proportional） |
+|---|---:|---:|---:|
+| clean | 0.000 → **0.099** s | 0.000 → **0.218** s | 0.334 / **0.265** s |
+| lrc | 0.322 → **0.156** s | 0.909 → **0.385** s | 0.410 / **0.349** s |
+
+观察：
+
+- 校正不会把本来准确的行级时间戳改得更好：`clean` 下反而引入约 0.10 s 行首误差、0.22 s 行尾误差；这是对齐器/包络测量的系统误差量级，也是当前「已有较准时间戳就不必重算」的依据。
+- 对只有行首时间的常见 LRC 形态（`lrc`），行首误差约减半，行尾从 0.91 s 降到 0.39 s；词级默认 `proportional` 占优（0.349 s），优于保留对齐器相对节奏的 `aligned`（0.410 s），与 `wordDistributionPreference.ts` 的默认值一致。
+- 词级误差仍明显大于行级：对齐器在行窗内的词起点、 Breath/长音与窗口裁剪仍是残余误差来源；后续若要继续改，优先在「行尾切到下一行」与「行内词序/长音」上做。
+- 工具复现：`node dev/align/correction-bench.mjs --songs <keys|all> --scenarios clean,noisy --out data/artifacts/correction-bench`；`lrc` 场景可单独加 `--scenarios lrc`。原始报告与逐歌 JSON 在 `data/artifacts/correction-bench*/`，不写用户曲库。ASR 听写链路已从逐字稿路径移除，仅保留给独立「任意文本 → 行级时间轴」路径，旧实验见 `word-timing-sidecar-benchmark.md`。
+
+### 5.1 曲库内嵌 LRC 大样本基准（2026-12-29）
+
+为了验证真实曲库上的稳定性（而不仅是 9 首带词级真值的 sidecar），`dev/align/library-bench.mjs` 按「评分歌 24 首 + 未评分 15 首」分层抽样 39 首曲库歌曲，以每首现有内嵌 LRC 的行首时间为输入（行尾由 `estimateLrcLineEndTime` 推出），经同一产品入口 `generateWordTimingLyrics` 校正后比较输出与输入。**这类输入没有词级/行尾真值，指标只衡量「改动幅度与合理性」，不是准确率**。
+
+- 结果：**35 ok / 4 失败**，35 首成功里包含日文 `威风堂々` 的 `fallback: line-window` 回退（1 ms、57 行原样保留，会拉低行首/行尾误差，解读时需剔除）；共 1,854 行。失败分别是纯音乐（`instrumental-lyrics`）、曲库记录指向已移动文件（`vocals-failed`）、越南语/波兰语歌词被分到英语对齐器（`coverage-low`）。
+- 行首：输出相对输入的 MAE **0.202 s**（中位 0.013 s、P90 0.400 s、≤500 ms **92.9%**、≤100 ms 42.9%）；移动 >0.2 s 的 800 行、>0.5 s 的 131 行，集中在《娱乐天空》《梦里花》《我的快乐时代》《K歌之王》《明明就》。
+- 行尾：输出相对输入 mean **−0.328 s**（整体在收短被拉长的 LRC 行尾）、MAE **0.465 s**、P90 0.33 s、≤500 ms **71.4%**；收短 ≥0.15 s 的 838 行、延长 ≥0.15 s 的 386 行；输出 0 个零词行。
+- 耗时：整轮 39 首（含失败）总 472.2 s，平均 **12.4 s/首**，成功歌曲约 4–23 s/首（含人声分离与逐行对齐）。
+
+与 5 节表对照后的判断：
+
+1. 对只有行首、行尾被拉到下一行之前的常见 LRC，校正方向有效（sidecar `lrc` 场景行首/行尾 MAE 0.322→0.156 / 0.909→0.385 s），且逐字保留 `proportional` 均分比采用对齐器相对节奏更稳（0.349 vs 0.410 s）。
+2. 对本来准确的时间戳不能无条件重写：`clean` 场景会把 0 误差推成行首 0.099 s、行尾 0.218 s；因此后续若要继续优化，应先加「只在输入明显不确定/偏差大时才校正」的置信度门限，而不是全量覆盖。
+3. 9 首真值样本的词首命中率仍有限（clean 词首 MAE 0.265–0.334 s、lrc 0.349–0.410 s），逐字体验的下一瓶颈在行内分布与行尾边界，不在行首。
+4. 复现：`node dev/align/library-bench.mjs --limit 39 --out data/artifacts/library-bench`，报告在 `data/artifacts/library-bench/full/report.json`，逐首歌明细在 `songs/*.json`；人工抽样名单与失败原因在 `sample.json`。

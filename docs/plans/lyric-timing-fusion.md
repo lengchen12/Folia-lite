@@ -213,15 +213,15 @@ P0 的聚合数字（可信子集 ≤100 ms 13.0% → 19.6%）在逐曲复核时
 
 | 存储键 | 作用域 | 默认值 |
 | --- | --- | --- |
-| `lyrics_transcript_window_v1` | 单曲「校对时间轴 → 生成逐字时间」 | `standard` |
-| `lyrics_transcript_window_batch_v1` | 批量歌词处理 | `standard` |
+| `lyrics_transcript_window_v1` | 单曲「校对时间轴 → 生成逐字时间」 | `fine` |
+| `lyrics_transcript_window_batch_v1` | 批量歌词处理 | `fine` |
 
-**默认值为什么两边都是 `standard`**：①逐曲结果不一致（见上），把它设成默认等于让一半的歌等更久还更差；
-②批量是 20 首连跑，`fine` 的听写调用是 ×5（单首 25–30 s → 约 2 分钟），默认加时不可接受；
-③`fine` 的收益集中在「参考可信、且这首歌的参考与音频对得上」的情况，只有用户自己知道哪首要精修，
-所以把选择权交给每次运行前的一次点击，而不是替所有人做决定。两个偏好分开存：单曲精修与批量跑库的取舍
-本来就不是同一件事，改一个不该悄悄改掉另一个。读取时 `try/catch` + 类型守卫，坏值 / 隐私模式 / 无
-`localStorage` 都回落到 `standard`。
+**2026-12-28 起两边默认 `fine`（5 s）**：2026-12-03 初版因 P0 20 首内嵌 LRC 逐曲复核 8 好 8 差 4 平、
+且按听写调用次数估算成本 ×5，把默认留成 `standard`。2026-12-28 用 7 首带逐字时间的外挂歌词重建
+真值基准（见 [`word-timing-sidecar-benchmark.md`](word-timing-sidecar-benchmark.md)）：25 s → 5 s + 边界去重后
+行首 MAE 1.366→0.552 s、行尾 1.459→0.659 s、词首 MAE 1.174→0.605 s，端到端耗时实测约 1.0–1.7×（不是 ×5）。
+因此单曲与批量默认都改为 `fine`；显式选择 `standard` 时仍按 25 s 运行，已存过的偏好值继续按用户选择读取。
+两个偏好键仍分开存，坏值 / 隐私模式 / 无 `localStorage` 回落到 `fine`。
 
 `standard` = 不传 `chunkSeconds`（主进程默认 25 s）；`fine` = 传 `{ chunkSeconds: 5 }`。透传链路：
 `WordTimingOptions.transcript` / `BatchLyricsOptions.transcript` → `generateWordTimingLyrics` 的
@@ -229,8 +229,8 @@ P0 的聚合数字（可信子集 ≤100 ms 13.0% → 19.6%）在逐曲复核时
 （2..25 s 钳位）。首次对齐与覆盖率不足时的重测走同一个闭包，所以两处都带上窗口选项；
 `standard` 不带任何 `chunkSeconds`，主进程行为与 P1 之前逐字节一致。
 
-文案（三语）：`timingTranscriptWindow` / `timingTranscriptStandard` / `timingTranscriptFine`（「精细（更准，约慢 5 倍）」）/
-`timingTranscriptFineHint`（悬停说明「不是每首歌都更准」）/ `batchTranscriptWindow`。运行中点它不生效
+文案（三语）：`timingTranscriptWindow` / `timingTranscriptStandard` / `timingTranscriptFine` /
+`timingTranscriptFineHint`（说明 5 s 更准、整条链路约慢 1.5 倍、可切回标准 25 s）/ `batchTranscriptWindow`。运行中点它不生效
 （`disabled`），避免跑到一半换窗口让结果没法解释。
 
 ### 12.2 词组规则与呈现
@@ -280,9 +280,17 @@ headLimit, tailLimit })`。单字微调传 `from === to`，整组位移传组的
 
 ### 12.5 已知限制 / 留待实机验收
 
-- `fine` 仍然不是普适更优（见开头逐曲复核），文案已写明；批量默认 `standard` 是有意的产品取舍。
+- `fine` 已是 2026-12-28 起的默认（见 §12.6）；初版 P0 的内嵌 LRC 复核是旧结论，仍保留在 §12.1 上文供追溯。
 - 分组用 40 ms 阈值是结构规则，不做语言分词：英文按空格切出来的词若被 ASR 打断（间隔 ≥40 ms）会显示成
   多组，属于预期行为；要重切请走既有的「重新分词」链路。
 - `Ctrl+↑/↓` 在部分输入法 / 窗口管理器或系统级快捷键下可能被占用，需要实机确认；即使被占用，
   `←/→` 单字微调与 `↑/↓` 行级位移不受影响。
 - 需人工看手感：组间距（2 px vs 6 px）、组外框 hover/选中的对比度、窄卡片下长词折行后的可读性。
+
+### 12.6 真值基准与默认窗口变更（2026-12-28）
+
+- 新增 `docs/plans/word-timing-sidecar-benchmark.md` 与 `dev/align/sidecar-bench.mjs`：以曲库 7 首可信外挂逐字歌词为真值，先评行首/行尾，再评词首/词尾；难念的经因参照与音频不符被排除。
+- 修复：`asrLineWindows.ts` 去掉相邻 ASR chunk 重叠边界上的重复字符；`wordTiming.ts` 的 `findTokenInLine` 在大小写折叠后取最早匹配，避免 `You ... you` 这类重复词导致整行被弃。
+- 结果：行首 MAE 1.366→0.552 s、行尾 1.459→0.659 s、词首 1.174→0.605 s（5 s + 去重；详表与逐曲数字见新文档）。端到端耗时 25 s→5 s 为 1.0–1.7×。
+- 产品默认 `lyrics_transcript_window_v1` / `lyrics_transcript_window_batch_v1` 都改为 `fine`；`WordTimingOptions.transcript` 未传时也走 5 s，只有显式 `standard` 仍用 25 s。三语文案与界面注释同步改为「5 s 更准、约慢 1.5×」。
+- 门禁：相关 lyrics/i18n 10 文件 133 测试全过；`tsc --noEmit` 0；`dedicatus` 新问题 0。

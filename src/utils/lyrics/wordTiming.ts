@@ -198,8 +198,10 @@ export const planLyricAlignment = (
         : (hintIsHan ? 'zh' : 'en'));
 
     let unsupported: UnsupportedScript | null = null;
+    const kana = scriptTotals.get('kana') ?? 0;
     // 用户点名了语言就不再报「没有模型」：这个决定是他做的，我们只负责照做。
-    if (override === null && other > han + latin) {
+    // 日文歌的汉字会算进 han，假名往往占不到 `other > han + latin`，所以假名单独看占比。
+    if (override === null && (other > han + latin || (kana > 0 && kana * 4 >= han + latin))) {
         let best = 0;
         for (const [script, hits] of scriptTotals) {
             if (hits > best) {
@@ -270,10 +272,13 @@ export const alignRequestLines = (lyrics: LyricData): AlignRequestLine[] => lyri
  */
 const findTokenInLine = (line: string, token: string, from: number): number => {
     const exact = line.indexOf(token, from);
-    if (exact >= 0) return exact;
     const foldedLine = line.toLowerCase();
-    if (foldedLine.length !== line.length) return -1;
-    return foldedLine.indexOf(token.toLowerCase(), from);
+    if (foldedLine.length !== line.length) return exact;
+    const folded = foldedLine.indexOf(token.toLowerCase(), from);
+    // An exact-case hit may sit later than the intended word (`You ... you`): the aligner
+    // speaks in lower case, so the earliest match at/after `from` is the one to take.
+    if (folded < 0) return exact;
+    return exact < 0 || folded < exact ? folded : exact;
 };
 
 /**

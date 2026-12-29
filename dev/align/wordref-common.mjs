@@ -83,7 +83,7 @@ export const parseEnhancedLrc = (text, { file = '' } = {}) => {
 /** Everything that is not a letter, a digit or a CJK character: used for the character alignment. */
 export const normalizeText = text => String(text ?? '').normalize('NFKC').toLowerCase().replace(/[^\p{L}\p{N}]/gu, '');
 
-const CREDIT_WORDS = /(作词|作曲|编曲|填词|原唱|演唱|翻唱|出品|制作|监制|混音|母带|和声|和音|Bvox|吉他|贝斯|贝司|鼓|钢琴|弦乐|大提琴|小提琴|录音|统筹|企划|营销|发行|OP|SP|ISRC|版权|授权|策划|设计|美术|封面|导演|剪辑|摄影|配唱|人声|音频|后期|词|曲)/iu;
+const CREDIT_WORDS = /(作词|作曲|编曲|填词|原唱|演唱|翻唱|出品|制作|监制|混音|母带|和声|和音|Bvox|吉他|贝斯|贝司|鼓|钢琴|弦乐|提琴|大提琴|小提琴|中提琴|小号|大号|长号|圆号|萨克斯|长笛|单簧管|双簧管|打击乐|合成器|编程|录音|统筹|企划|营销|发行|OP|SP|ISRC|版权|授权|策划|设计|美术|封面|导演|剪辑|摄影|配唱|人声|音频|后期|词|曲|lyrics?\s*by|composed?\s*by|composer|producer|produced|arranged?|arranger|written?\s*by|writer|mixed?\s*by|mixer|mastered?\s*by|mastering|vocal\s*(?:edit|edite|editing|producer|director)|recorded?\s*by|recording|engineer|programming|guitars?|bass|drums?|piano|keyboards?|strings?|violin|viola|cello|synthesizer|orchestrat|artwork|design|cover|photograph|publisher|publishing|copyright|studio)/iu;
 export const isCreditLine = text => {
     const prefix = /^([^:：]{0,26})[:：]/u.exec(String(text).trim());
     return prefix !== null && CREDIT_WORDS.test(prefix[1]);
@@ -95,9 +95,29 @@ export const BATCH_MARKER_LINE = /^(?:机器批量生成|machine[\s-]*generated)
 
 /** "珊瑚海 - 周杰伦 / 梁心颐" at the top of a tagged file is a title card, not a sung line. */
 export const isTitleCard = (line, index, lines) => {
-    if (index > 2 || !/\s[-–—]\s/u.test(line.text ?? '')) return false;
+    if (index > 2 || !/[-–—]/u.test(line.text ?? '')) return false;
     const next = lines[index + 1];
     return !next || next.start - line.start > 4;
+};
+
+const SPEAKER_PREFIX = /^(?:男|女|合|合唱|对唱|独唱|伴唱|主唱|和声|旁白|rap)\s*[:：]\s*/iu;
+
+/** Removes a leading duet/speaker label ("男：", "合：") spread across the first tokens. */
+const stripSpeakerPrefix = tokens => {
+    const prefix = SPEAKER_PREFIX.exec(tokens.map(token => token.text).join(''));
+    if (!prefix) return tokens;
+    let remaining = prefix[0].length;
+    const stripped = [];
+    for (const token of tokens) {
+        if (remaining >= token.text.length) {
+            remaining -= token.text.length;
+            continue;
+        }
+        const text = remaining > 0 ? token.text.slice(remaining) : token.text;
+        remaining = 0;
+        if (text.trim()) stripped.push({ ...token, text });
+    }
+    return stripped;
 };
 
 export const isNonSungLine = (text) => {
@@ -151,8 +171,9 @@ export const cleanReference = (parsed, { libraryTexts = [], title = '' } = {}) =
     const removed = { credit: 0, note: 0, placeholder: 0, speaker: 0, titleCard: 0, translation: 0, emptyToken: 0, emptyLine: 0 };
     const stage = [];
     parsed.lines.forEach((line, index) => {
-        const text = line.tokens.map(token => token.text).join('').trim();
-        const asLine = { ...line, text };
+        const tokens = stripSpeakerPrefix(line.tokens);
+        const text = tokens.map(token => token.text).join('').trim();
+        const asLine = { ...line, tokens, text };
         if (!text) { removed.emptyLine += 1; return; }
         if (isNonSungLine(text)) {
             if (isCreditLine(text)) removed.credit += 1;
@@ -377,6 +398,9 @@ export const errorStats = deltas => {
         within50ms: Number((abs.filter(value => value <= 0.05).length / abs.length).toFixed(3)),
         within100ms: Number((abs.filter(value => value <= 0.1).length / abs.length).toFixed(3)),
         within200ms: Number((abs.filter(value => value <= 0.2).length / abs.length).toFixed(3)),
+        within500ms: Number((abs.filter(value => value <= 0.5).length / abs.length).toFixed(3)),
+        within1000ms: Number((abs.filter(value => value <= 1).length / abs.length).toFixed(3)),
+        within2000ms: Number((abs.filter(value => value <= 2).length / abs.length).toFixed(3)),
     };
 };
 
@@ -577,6 +601,85 @@ export const listReferenceFiles = directory => {
 export const readReference = (path, options) => {
     const text = readFileSync(path, 'utf8');
     return cleanReference(parseEnhancedLrc(text, { file: path }), options);
+};
+
+/** The ten word-timed sidecars found in the music library (8 LDDC enhanced LRC + 2 AMLL TTML). */
+export const SIDECAR_SONGS = [
+    { ...REFERENCE_SONGS[0], sidecar: 'Celine Dion/Céline Dion - My Heart Will Go on.lrc' },
+    { ...REFERENCE_SONGS[1], sidecar: '古巨基/古巨基 - 情歌王.lrc' },
+    { ...REFERENCE_SONGS[2], sidecar: '周华健/周华健 - 难念的经.lrc' },
+    { ...REFERENCE_SONGS[3], sidecar: '张韶涵/张韶涵; 潘玮柏 - 快乐崇拜.lrc' },
+    { ...REFERENCE_SONGS[4], sidecar: '李宗盛/李宗盛 - 山丘.lrc' },
+    { ...REFERENCE_SONGS[5], sidecar: '王菲/王菲 - 如愿.lrc' },
+    { ...REFERENCE_SONGS[6], sidecar: '陈奕迅/2005-06-07 U87/陈奕迅 - 浮夸.lrc' },
+    { ...REFERENCE_SONGS[7], sidecar: '陈奕迅/2005-06-07 U87/陈奕迅 - 葡萄成熟时.lrc' },
+    { key: 'zhuiguangzhe', title: '追光者', artist: '岑宁儿', sidecar: '岑宁儿/岑宁儿 - 追光者.ttml' },
+    { key: 'ribuluo', title: '日不落', artist: '蔡依林', sidecar: '蔡依林/蔡依林 - 日不落.ttml' },
+];
+
+const XML_ENTITY = { amp: '&', lt: '<', gt: '>', quot: '"', apos: "'" };
+const decodeXml = text => String(text).replace(/&(#x?[0-9a-f]+|amp|lt|gt|quot|apos);/giu, (match, body) => {
+    if (body[0] === '#') {
+        const code = body[1].toLowerCase() === 'x' ? Number.parseInt(body.slice(2), 16) : Number(body.slice(1));
+        return Number.isFinite(code) ? String.fromCodePoint(code) : match;
+    }
+    return XML_ENTITY[body.toLowerCase()] ?? match;
+});
+const clockSeconds = value => {
+    const text = String(value ?? '').trim();
+    const parts = text.split(':').map(Number);
+    if (parts.length === 1) return Number.isFinite(parts[0]) ? parts[0] : null;
+    if (parts.some(part => !Number.isFinite(part)) || parts.length < 2 || parts.length > 3) return null;
+    return parts.length === 3 ? parts[0] * 3600 + parts[1] * 60 + parts[2] : parts[0] * 60 + parts[1];
+};
+const xmlAttr = (attrs, name) => {
+    const match = new RegExp(`(?:^|\\s)${name}\\s*=\\s*"([^"]*)"`, 'u').exec(attrs);
+    return match ? decodeXml(match[1]) : null;
+};
+
+/**
+ * Parses an AMLL-style TTML into the same `{ lines: [{ start, end, tokens }] }` shape as
+ * parseEnhancedLrc. Every timed `<span>` becomes one token; paragraph text is their join.
+ */
+export const parseTtml = (text, { file = '' } = {}) => {
+    const source = String(text).replace(/\r\n?/gu, '\n');
+    const lines = [];
+    const issues = [];
+    for (const paragraph of source.matchAll(/<p\b([^>]*)>([\s\S]*?)<\/p>/gu)) {
+        const attrs = paragraph[1];
+        const start = clockSeconds(xmlAttr(attrs, 'begin'));
+        let end = clockSeconds(xmlAttr(attrs, 'end'));
+        if (start === null) {
+            issues.push({ kind: 'ttml-p-without-begin', raw: paragraph[0].slice(0, 80) });
+            continue;
+        }
+        const tokens = [];
+        for (const span of paragraph[2].matchAll(/<span\b([^>]*)>([\s\S]*?)<\/span>/gu)) {
+            const at = clockSeconds(xmlAttr(span[1], 'begin'));
+            const spanEnd = clockSeconds(xmlAttr(span[1], 'end'));
+            const value = decodeXml(span[2].replace(/<[^>]*>/gu, ''));
+            if (at === null) continue;
+            tokens.push({ text: value, start: at, ...(spanEnd !== null ? { end: spanEnd } : {}) });
+        }
+        if (tokens.length === 0) {
+            const plain = decodeXml(paragraph[2].replace(/<[^>]*>/gu, '')).trim();
+            if (plain) tokens.push({ text: plain, start, ...(end !== null ? { end } : {}) });
+        }
+        if (end === null) end = tokens.reduce((last, token) => Math.max(last, token.end ?? token.start), start);
+        lines.push({ start, end, tokens });
+    }
+    for (let index = 0; index < lines.length; index += 1) {
+        const line = lines[index];
+        const next = lines[index + 1];
+        if (!(line.end > line.start)) line.end = next ? Math.max(line.start, next.start) : line.start;
+    }
+    return { file, meta: {}, lines, issues };
+};
+
+export const readSidecarReference = (path, options) => {
+    const text = readFileSync(path, 'utf8');
+    const parsed = path.toLowerCase().endsWith('.ttml') ? parseTtml(text, { file: path }) : parseEnhancedLrc(text, { file: path });
+    return cleanReference(parsed, options);
 };
 
 /** `--key=value` / `--flag` argument parsing shared by the CLIs. */

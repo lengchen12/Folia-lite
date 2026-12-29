@@ -1,6 +1,11 @@
-import { describe, expect, it } from 'vitest';
-import { windowsFromChunks } from '../../../src/services/lyrics/asrLineWindows';
+import { describe, expect, it, vi } from 'vitest';
+import { asrWindowsFor, windowsFromChunks } from '../../../src/services/lyrics/asrLineWindows';
 import type { AsrChunk } from '../../../src/utils/lyrics/asrLyrics';
+
+const transcribeMock = vi.hoisted(() => vi.fn());
+vi.mock('../../../src/services/analysis/lyricsTranscribe', () => ({
+    transcribeLyricAudio: transcribeMock,
+}));
 
 // src/utils/lyrics/asrLyrics 的 `AsrChunk` 是听写的形状：一块 = 一段真实语音，只有起止时间。
 const chunk = (startSec: number, endSec: number, text: string): AsrChunk => ({ startSec, endSec, text });
@@ -91,5 +96,75 @@ describe('windowsFromChunks', () => {
         expect(windows[0].start).toBeGreaterThan(80);
         expect(windows[0].start).toBeLessThan(windows[1].start);
         expect(windows[1].end).toBeLessThanOrEqual(windows[2].start + 0.1);
+    });
+
+    it('still anchors a line whose opening characters were misheard', () => {
+        // 真实听写把“陈年的伤疤 渴望温柔触碰”听成了“执念的伤痕，渴望温柔碰触”：
+        // 开头几个字不同，但这一行仍必须直接锚在它真正唱出的位置（约 35.5 秒），
+        // 而不是被当成未匹配的开场白、从后面的行倒推回去。
+        const windows = windowsFromChunks(
+            ['陈年的伤疤 渴望温柔触碰', '依依缠绵 罔顾星象命数', '撕裂的心扉 你用爱弥补'],
+            [
+                chunk(24, 49, '执念的伤痕，渴望温柔碰触。一缠绵，万古心相明处。'),
+                chunk(48, 73, '映出撕裂的心扉，你用爱封堵。'),
+            ],
+            120,
+            (from, to) => [{ from: Math.max(from, 35.5), to }],
+        );
+        expect(windows[0].start).toBeGreaterThan(34.5);
+        expect(windows[0].start).toBeLessThan(37);
+        expect(windows[2].start).toBeGreaterThan(48);
+        expect(windows[0].start).toBeLessThan(windows[1].start);
+        expect(windows[1].start).toBeLessThan(windows[2].start);
+    });
+
+    it('does not let an overlapping chunk pull a line end into the earlier window', () => {
+        // 第二个 ASR 窗口以第一个窗口的尾巴开头（真实听写的 1 秒重叠）。不删掉重复前缀时，
+        // 第一行会在第一个窗口内“提前唱完”，行尾早了接近 1 秒。
+        const windows = windowsFromChunks(
+            ['abcdefgh', 'ijklmn'],
+            [
+                chunk(0, 5, 'abcdefg'),
+                chunk(4, 9, 'defgh ijklmn'),
+            ],
+            30,
+        );
+        expect(windows[0].end).toBeGreaterThan(5.8);
+        expect(windows[0].end).toBeLessThan(7);
+        expect(windows[1].start).toBeGreaterThanOrEqual(windows[0].end);
+    });
+});
+
+describe('asrWindowsFor', () => {
+    it('reads voice activity from the 16 kHz model samples, not the 44.1 kHz stem', async () => {
+        // textTimingRun 交给它的 samples 是重采样到 16 kHz 的；把 16 kHz 当 44.1 kHz 读，
+        // 35 秒才出现的人声会被算到错误的时间位置。这里的人声只在 36–49 秒出现。
+        transcribeMock.mockResolvedValue({
+            chunks: [chunk(24, 49, '第一句第二句')],
+        });
+        const samples = new Float32Array(60 * 16000);
+        for (let index = 36 * 16000; index < 49 * 16000; index += 1) samples[index] = 0.5;
+        const windows = await asrWindowsFor(['第一句', '第二句'], samples, 60);
+        expect(windows).not.toBeNull();
+        expect(windows![0].start).toBeGreaterThan(35);
+        expect(windows![0].start).toBeLessThan(37);
+        expect(windows![1].end).toBeLessThan(50);
+        expect(windows![1].end).toBeGreaterThan(48);
+    });
+
+    it('keeps a quiet opening line when the chorus is much louder', async () => {
+        transcribeMock.mockResolvedValue({
+            chunks: [chunk(10, 35, '第一句第二句')],
+        });
+        const samples = new Float32Array(60 * 16000);
+        // 开头第一句比副歌轻很多（约 8% 的峰值），但仍在唱；旧的整曲峰值 18% 门限会把它当静音。
+        for (let index = 19 * 16000; index < 22 * 16000; index += 1) samples[index] = 0.04;
+        for (let index = 30 * 16000; index < 55 * 16000; index += 1) {
+            samples[index] = index % 1600 < 80 ? 0.5 : 0.075;
+        }
+        const windows = await asrWindowsFor(['第一句', '第二句'], samples, 60);
+        expect(windows).not.toBeNull();
+        expect(windows![0].start).toBeGreaterThan(18);
+        expect(windows![0].start).toBeLessThan(20);
     });
 });

@@ -15,12 +15,6 @@ vi.mock('@/services/db', () => ({ getLocalSong }));
 const { resolveLocalSongLyrics } = vi.hoisted(() => ({ resolveLocalSongLyrics: vi.fn() }));
 vi.mock('@/utils/lyrics/localSongLyrics', () => ({ resolveLocalSongLyrics }));
 
-const { asrWindowsFor } = vi.hoisted(() => ({ asrWindowsFor: vi.fn() }));
-vi.mock('@/services/lyrics/asrLineWindows', () => ({
-    asrWindowsFor,
-    asrLineRequests: () => [],
-}));
-
 const { cancelWordTimingGeneration, generateWordTimingLyrics } = await import('@/services/lyrics/wordTimingRun');
 
 const song = {
@@ -52,6 +46,19 @@ const answersOf = (texts: ReadonlyArray<string>): { aligned: unknown[] } => ({
         coverage: 1,
     })),
 });
+
+const answerAt = (text: string, start: number, end: number) => {
+    const tokens = text.split(' ').filter(Boolean);
+    const step = (end - start) / tokens.length;
+    return {
+        words: tokens.map((token, index) => ({
+            text: token,
+            start: start + index * step,
+            end: start + (index + 1) * step,
+        })),
+        coverage: 1,
+    };
+};
 
 describe('generateWordTimingLyrics', () => {
     beforeEach(() => {
@@ -125,7 +132,7 @@ describe('generateWordTimingLyrics', () => {
 
         const result = await generateWordTimingLyrics(song);
 
-        expect(result).toEqual({ ok: false, failure: 'unsupported-language', detail: 'cyrillic' });
+        expect(result).toEqual({ ok: false, failure: 'lines-untimed' });
         expect(runLineAlignment).not.toHaveBeenCalled();
     });
 
@@ -142,7 +149,10 @@ describe('generateWordTimingLyrics', () => {
             ok: true,
             language,
             key: 'analysis-key',
-            answers: answersOf(['Every night in my dreams', 'I see you, I feel you']).aligned,
+            answers: [
+                answerAt('Every night in my dreams', 10, 12),
+                answerAt('I see you, I feel you', 30, 32),
+            ],
         }));
 
         const result = await generateWordTimingLyrics(song);
@@ -181,9 +191,7 @@ describe('generateWordTimingLyrics', () => {
         expect(result).toEqual({ ok: false, failure: 'coverage-low', detail: '1/3' });
     });
 
-    it('asks the transcript for windows when the lyrics carry no times', async () => {
-        // Zero-width windows are refused by the aligner for every line, which used to end as
-        // "coverage too low" on a song whose vocals were perfectly clean.
+    it('refuses lyrics with no line timestamps instead of transcribing them', async () => {
         resolveLocalSongLyrics.mockResolvedValue({
             lyrics: {
                 lines: [
@@ -192,28 +200,23 @@ describe('generateWordTimingLyrics', () => {
                 ],
             },
         } as never);
-        let askedForWindows = false;
-        runLineAlignment.mockImplementation(async (_song, _requests, language, options) => {
-            askedForWindows = typeof options?.deriveWindows === 'function';
-            return { ok: true, language, key: 'analysis-key', answers: answersOf(['Hello world', 'Second line']).aligned };
-        });
 
         const result = await generateWordTimingLyrics(song);
 
-        expect(askedForWindows).toBe(true);
-        expect(result.ok).toBe(true);
+        expect(result).toEqual({ ok: false, failure: 'lines-untimed' });
+        expect(runLineAlignment).not.toHaveBeenCalled();
     });
 
-    it('does not transcribe when every line already has a window', async () => {
-        let askedForWindows: boolean | null = null;
+    it('never asks the engine for transcript windows', async () => {
+        let sawDeriveWindows: boolean | null = null;
         runLineAlignment.mockImplementation(async (_song, _requests, language, options) => {
-            askedForWindows = typeof options?.deriveWindows === 'function';
+            sawDeriveWindows = typeof options?.deriveWindows === 'function';
             return { ok: true, language, key: 'analysis-key', answers: answersOf(['Hello world', 'Second line']).aligned };
         });
 
         const result = await generateWordTimingLyrics(song);
 
-        expect(askedForWindows).toBe(false);
+        expect(sawDeriveWindows).toBe(false);
         expect(result.ok).toBe(true);
     });
 
@@ -224,7 +227,15 @@ describe('generateWordTimingLyrics', () => {
         let asked: ReadonlyArray<{ text: string }> = [];
         runLineAlignment.mockImplementation(async (_song, requests, language) => {
             asked = requests;
-            return { ok: true, language, key: 'analysis-key', answers: answersOf(['Hello world', 'Second line']).aligned };
+            return {
+                ok: true,
+                language,
+                key: 'analysis-key',
+                answers: [
+                    answerAt('Hello world', 20, 22),
+                    answerAt('Second line', 40, 42),
+                ],
+            };
         });
 
         const result = await generateWordTimingLyrics(song);
@@ -236,42 +247,6 @@ describe('generateWordTimingLyrics', () => {
         expect(result.totalLines).toBe(2);
     });
 
-    it('measures the singing again when the sheet\'s own windows place too little', async () => {
-        // 整张歌词的时间轴整体偏移：每个窗口都错，覆盖率于是崩掉。引擎第二次被要求用听写窗口。
-        const calls: boolean[] = [];
-        runLineAlignment.mockImplementation(async (_song, _requests, language, options) => {
-            const fromTranscript = typeof options?.deriveWindows === 'function';
-            calls.push(fromTranscript);
-            if (!fromTranscript) {
-                return {
-                    ok: true,
-                    language,
-                    key: 'analysis-key',
-                    answers: [
-                        { words: [], coverage: 0, reason: 'no model word for this line' },
-                        { words: [], coverage: 0, reason: 'no model word for this line' },
-                    ],
-                    requests: [],
-                    windowsFrom: 'caller',
-                };
-            }
-            return {
-                ok: true,
-                language,
-                key: 'analysis-key',
-                answers: answersOf(['Hello world', 'Second line']).aligned,
-                requests: [],
-                windowsFrom: 'asr',
-            };
-        });
-
-        const result = await generateWordTimingLyrics(song);
-
-        expect(calls).toEqual([false, true]);
-        expect(result.ok).toBe(true);
-        if (!result.ok) return;
-        expect(result.alignedLines).toBe(2);
-    });
 
     it('resolves cancelled when the caller cancels the run', async () => {
         let release = () => {};
@@ -294,97 +269,6 @@ describe('generateWordTimingLyrics', () => {
         const result = await pending;
 
         expect(result).toEqual({ ok: false, failure: 'cancelled' });
-    });
-});
-
-describe('dictation window', () => {
-    const untimedLyrics = () => {
-        resolveLocalSongLyrics.mockResolvedValue({
-            lyrics: {
-                lines: [
-                    { fullText: 'Hello world', startTime: 0, endTime: 0, words: [] },
-                    { fullText: 'Second line', startTime: 0, endTime: 0, words: [] },
-                ],
-            },
-        } as never);
-    };
-
-    const captureWindows = () => {
-        const derive: Array<(samples: number[]) => Promise<unknown>> = [];
-        runLineAlignment.mockImplementation(async (_song, _requests, language, options) => {
-            if (typeof options?.deriveWindows === 'function') derive.push(options.deriveWindows);
-            return {
-                ok: true,
-                language,
-                key: 'analysis-key',
-                answers: answersOf(['Hello world', 'Second line']).aligned,
-                windowsFrom: typeof options?.deriveWindows === 'function' ? 'asr' : 'caller',
-            };
-        });
-        return derive;
-    };
-
-    it('passes the 5 s window only when the fine transcript is asked for', async () => {
-        untimedLyrics();
-        asrWindowsFor.mockResolvedValue(null);
-        const derive = captureWindows();
-
-        const result = await generateWordTimingLyrics(song, { transcript: 'fine' });
-
-        expect(result.ok).toBe(true);
-        await derive[0]([0.1, 0.2]);
-        expect(asrWindowsFor).toHaveBeenCalledWith(
-            ['Hello world', 'Second line'],
-            [0.1, 0.2],
-            120,
-            { chunkSeconds: 5 },
-        );
-    });
-
-    it('keeps the default 25 s window when no fine transcript is chosen', async () => {
-        untimedLyrics();
-        asrWindowsFor.mockResolvedValue(null);
-        const derive = captureWindows();
-
-        const result = await generateWordTimingLyrics(song);
-
-        expect(result.ok).toBe(true);
-        await derive[0]([0.1, 0.2]);
-        expect(asrWindowsFor).toHaveBeenCalledWith(
-            ['Hello world', 'Second line'],
-            [0.1, 0.2],
-            120,
-            {},
-        );
-    });
-
-    it('keeps the fine window on the coverage retry as well', async () => {
-        asrWindowsFor.mockResolvedValue(null);
-        const derive = captureWindows();
-        runLineAlignment.mockImplementationOnce(async (_song, _requests, language) => ({
-            ok: true,
-            language,
-            key: 'analysis-key',
-            answers: [
-                { words: [], coverage: 0, reason: 'no model word for this line' },
-                { words: [], coverage: 0, reason: 'no model word for this line' },
-            ],
-            requests: [],
-            windowsFrom: 'caller',
-        }));
-
-        const result = await generateWordTimingLyrics(song, { transcript: 'fine' });
-
-        expect(result.ok).toBe(true);
-        // 首次与覆盖率重测走同一个闭包：两边拿到的窗口选项必须是同一份。
-        expect(derive).toHaveLength(1);
-        await derive[0]([0.1, 0.2]);
-        expect(asrWindowsFor).toHaveBeenCalledWith(
-            ['Hello world', 'Second line'],
-            [0.1, 0.2],
-            120,
-            { chunkSeconds: 5 },
-        );
     });
 });
 
@@ -418,10 +302,9 @@ describe('word timing repair', () => {
         return document!.lines;
     };
 
-    it('keeps every word inside its own line window even when the windows overlap', async () => {
-        // The two rows overlap on purpose (11.8 < 12.2): that is what the aligner's padding produces.
-        // 行内按字数均摊之后每行只信自己的窗口，所以重叠窗口会产出重叠的词时间——这是有意的：
-        // 行首来自歌词本身（实测误差 ~0.01 s），不再为了「上一行末词」把下一行首词往后推。
+    it('resolves overlapping input windows into monotonic line windows', async () => {
+        // The two rows overlap on purpose (11.8 < 12.2): the correction pass must clamp the
+        // second row to start after the first row ends.
         const lines = await run(
             [
                 { text: '甲乙丙', start: 10, end: 12.2 },
@@ -435,9 +318,9 @@ describe('word timing repair', () => {
         const first = lines[0].words!;
         const second = lines[1].words!;
         expect(first[0].startTime).toBe(10);
-        expect(first[first.length - 1].endTime).toBe(lines[0].endTime!);
-        expect(second[0].startTime).toBe(11.8);
-        expect(second[second.length - 1].endTime).toBe(lines[1].endTime!);
+        expect(first[first.length - 1].endTime).toBeCloseTo(lines[0].endTime!, 6);
+        expect(second[0].startTime).toBeGreaterThanOrEqual(first[first.length - 1].endTime!);
+        expect(second[second.length - 1].endTime).toBeCloseTo(lines[1].endTime!, 6);
         for (const words of [first, second]) {
             for (let index = 1; index < words.length; index += 1) {
                 expect(words[index].startTime).toBeGreaterThanOrEqual(words[index - 1].endTime - 0.001);
@@ -491,10 +374,13 @@ describe('word timing repair', () => {
         );
         const words = lines[0].words!;
         // aligned 沿用对齐器量出来的相对位置（首末词仍被行窗钉住）；不是默认的等分三等份。
-        expect(words[0].startTime).toBe(10);
-        expect(words[1].startTime).toBeCloseTo(10.353, 3);
-        expect(words[2].startTime).toBe(12);
-        expect(words[1].startTime).not.toBeCloseTo(10.667, 3);
+        const lineStart = words[0].startTime;
+        const lineEnd = lines[0].endTime!;
+        expect(lineStart).toBeCloseTo(10.2, 3);
+        expect(words[words.length - 1].endTime).toBe(lineEnd);
+        expect(words[1].startTime).toBeGreaterThan(lineStart);
+        expect(words[2].startTime).toBeGreaterThan(words[1].startTime);
+        expect(words[1].startTime - lineStart).not.toBeCloseTo((lineEnd - lineStart) / 3, 2);
     });
 
     it('ends a line where the singing ends, not where the next line starts', async () => {

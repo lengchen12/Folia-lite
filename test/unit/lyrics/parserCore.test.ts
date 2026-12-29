@@ -3,6 +3,7 @@ import { detectTimedLyricFormat, resolveExplicitFileTimedLyricFormat } from '@/u
 import {
     findTranslationsForSortedStartTimes,
     parseEnhancedLRC,
+    parseKRC,
     parseLRC,
     parseLyricsByFormat,
     parseQRC,
@@ -104,6 +105,13 @@ describe('parserCore', () => {
             ] },
             { fullText: '纸船', startTime: 3 }
         ]);
+        expect(parsed.lines[0].estimatedWordTiming).toBeUndefined();
+        expect(parsed.lines[1].estimatedWordTiming).toBe(true);
+    });
+
+    it('marks placeholder word timing in KRC lines but not explicit word timelines', () => {
+        expect(parseKRC('[1000,1000]<0,500,0>a<500,500,0>b').lines[0].estimatedWordTiming).toBeUndefined();
+        expect(parseKRC('[1000,1000]hello').lines[0].estimatedWordTiming).toBe(true);
     });
 
     it('normalizes every tag of a repeated line head, not only the first', () => {
@@ -129,6 +137,7 @@ describe('parserCore', () => {
         expect(lyrics.lines[1].translation).toBe('你好 世界');
         expect(lyrics.lines[2].fullText).toBe('再见');
         expect(lyrics.lines[2].translation).toBe('Goodbye');
+        expect(lyrics.lines[1].estimatedWordTiming).toBe(true);
         expectNonDecreasingWordTimes(lyrics.lines[1].words);
     });
 
@@ -202,6 +211,7 @@ describe('parserCore', () => {
         expect(lyrics.lines[0].fullText).toBe('Hello & hi');
         expect(lyrics.lines[0].translation).toBe('你好');
         expect(lyrics.lines[0].endTime).toBe(1.5);
+        expect(lyrics.lines[0].estimatedWordTiming).toBe(true);
     });
 
     it('parses TTML advanced lyric structure without promoting song metadata', () => {
@@ -236,6 +246,7 @@ describe('parserCore', () => {
         expect(line.words[0].syllables?.[1].endsWithSpace).toBe(true);
         expect(line.words[1].syllables?.[0].ruby).toEqual([{ text: 'かぜ', startTime: 2, endTime: 2.5 }]);
         expect(line.words[1].syllables?.[0].emptyBeat).toBe(2);
+        expect(line.estimatedWordTiming).toBeUndefined();
 
         expect(line.backgroundVocal?.text).toBe('echoes');
         expect(line.backgroundVocal?.translation).toBe('回声');
@@ -260,6 +271,7 @@ describe('parserCore', () => {
             expect(line.fullText).toBe('Every possible post-man be like');
             expect(line.words.map(word => word.text)).toEqual(['Every', 'possible', 'post-man', 'be', 'like']);
             expect(line.words.every(word => !word.syllables)).toBe(true);
+            expect(line.estimatedWordTiming).toBe(true);
             expect(line.words[0].startTime).toBeCloseTo(0.55);
             expect(line.words.at(-1)!.endTime).toBeLessThanOrEqual(4.01);
             line.words.slice(1).forEach((word, index) => {

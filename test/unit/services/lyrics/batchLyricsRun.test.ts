@@ -167,20 +167,6 @@ describe('runBatchLyrics', () => {
         expect(deleteLyricsDraft).not.toHaveBeenCalled();
     });
 
-    it('hands the chosen dictation window to every per-song generation', async () => {
-        const song = localSongOf('local-1', 'First');
-        getLocalPlaylists.mockResolvedValue([playlistOf('local-1')]);
-        getLocalSongs.mockResolvedValue([song]);
-        generateWordTimingLyrics.mockResolvedValue({ ok: false, failure: 'coverage-low' });
-
-        await runBatchLyrics({ ...options, transcript: 'fine' });
-
-        expect(generateWordTimingLyrics).toHaveBeenCalledWith(
-            expect.anything(),
-            expect.objectContaining({ transcript: 'fine' }),
-        );
-    });
-
     it('skips a song whose library lyrics already carry the marker', async () => {
         const song = localSongOf('local-1', 'First');
         getLocalPlaylists.mockResolvedValue([playlistOf('local-1')]);

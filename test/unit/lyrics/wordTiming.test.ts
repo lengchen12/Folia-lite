@@ -114,6 +114,18 @@ describe('planLyricAlignment', () => {
         expect(plan.unsupported).toBe('cyrillic');
     });
 
+    it('names kana for a Japanese sheet with Chinese translations, even when kanji outnumber it', () => {
+        const plan = planLyricAlignment([
+            { fullText: '君が前に付き合っていた人のこと 当你向我坦白', startTime: 25.53 },
+            { fullText: '僕に打ち明けてくれたとき 你与前任的往事时', startTime: 31.44 },
+            { fullText: '寂しい思いをさせてしまったね 让你觉得难过了吧', startTime: 43.21 },
+        ]);
+        expect(plan.unsupported).toBe('kana');
+        expect(planLyricAlignment([
+            { fullText: '君が前に付き合っていた人のこと 当你向我坦白', startTime: 25.53 },
+        ], '', 'zh').unsupported).toBeNull();
+    });
+
     it('treats a Latin line sandwiched by Chinese ones as a translation', () => {
         // 中文歌里夹一行拉丁文字、左右都是中文：它几乎不可能是一行独立演唱的英文词，
         // 更可能是这行中文的译法。判成译文只是不让它进对齐目标，不影响语言判定。
@@ -217,6 +229,23 @@ describe('wordsFromAlignedLine', () => {
             { text: 'dreams', startTime: 1.2, endTime: 1.6 },
         ]);
         expect(words?.map(word => word.text).join('')).toBe('Every night in my dreams');
+    });
+
+    it('takes the earliest case-insensitive match, not a later exact-case duplicate', () => {
+        // 'You ... you': an exact-case search for `you` skipped the opening word and found the later
+        // one, then the next token (`have`) could not fit and the whole line was dropped.
+        const words = wordsFromAlignedLine('You have come to show you go on', answer([
+            ['you', 49.34, 50.03],
+            ['have', 50.03, 50.09],
+            ['come', 50.42, 50.9],
+            ['to', 51.15, 51.42],
+            ['show', 51.45, 52.19],
+            ['you', 52.19, 53.0],
+            ['go', 53.81, 55.04],
+            ['on', 55.04, 56.82],
+        ]));
+        expect(words?.map(word => word.text).join('')).toBe('You have come to show you go on');
+        expect(words?.[0]).toEqual({ text: 'You ', startTime: 49.34, endTime: 50.03 });
     });
 
     it('refuses a line the aligner refused, or one that covered less than half of it', () => {

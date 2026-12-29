@@ -11,7 +11,7 @@
 // 49.0% vs 46.5%，配对平均差 +9.6 ms），而且参照本身是算法产物、可能自带等比例先验。
 // 保留 `aligned` 就是保留「不起作用时能回退」的那条路；批量处理不单独存一个键，自动继承这里。
 //
-// 读法照 transcriptWindowPreference.ts：localStorage 里一个字符串，坏值/无 localStorage 回落默认。
+// localStorage 里一个字符串，坏值/无 localStorage 回落默认。
 
 import { readStoredString, setStoredString } from '../../stores/storagePrimitives';
 

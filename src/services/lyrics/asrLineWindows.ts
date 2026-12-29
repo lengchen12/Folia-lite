@@ -1,7 +1,8 @@
 import type { AsrChunk } from '../../utils/lyrics/asrLyrics';
 import { transcribeLyricAudio } from '../analysis/lyricsTranscribe';
 import type { AlignRequestLine } from '../../utils/lyrics/wordTiming';
-import { STEM_RATE } from './vocalSamples';
+import { buildVocalEnvelope, VOCAL_ACTIVITY_LEVEL } from '../../utils/lyrics/vocalActivity';
+import { MODEL_RATE } from './vocalSamples';
 
 // src/services/lyrics/asrLineWindows.ts
 // 「这段文本在这首歌里的哪一段」——用听写给的时间戳，而不是按歌曲时长均分。
@@ -30,7 +31,7 @@ interface TimedCharacter {
 }
 
 /** How many characters a line may lose before we call the match a failure. */
-const MAX_MISS_RATIO = 0.45;
+const MAX_MISS_RATIO = 0.5;
 /** Smallest number of characters that must line up for a short line to count as matched. */
 const MIN_MATCHED_CHARACTERS = 2;
 /** Characters we are willing to skip ahead while looking for a line's first character. */
@@ -59,20 +60,40 @@ type VoiceSpans = (fromSec: number, toSec: number) => Array<{ from: number; to: 
  */
 const timedCharacters = (chunks: ReadonlyArray<AsrChunk>, voiceSpans?: VoiceSpans): TimedCharacter[] => {
     const characters: TimedCharacter[] = [];
+    let previousEnd = -1;
+    let previousText = '';
     for (const chunk of chunks) {
-        const text = comparisonText(chunk.text);
-        if (text.length === 0) continue;
+        const fullText = comparisonText(chunk.text);
+        if (fullText.length === 0) continue;
         const start = Math.max(0, chunk.startSec);
         const end = Math.max(start, chunk.endSec);
-        const spans = voiceSpans?.(start, end) ?? null;
+        let text = fullText;
+        let textStart = start;
+        // Overlapping ASR windows hear their boundary twice, so the next chunk often starts with
+        // the tail of the previous one ("... I know you" / "I know you go on"). Keeping both copies
+        // lets a line end inside the first window even when its last words are only in the second.
+        if (previousEnd > start && previousText.length > 0) {
+            const maxDuplicate = Math.min(previousText.length, text.length);
+            for (let size = maxDuplicate; size >= 4; size -= 1) {
+                if (previousText.endsWith(text.slice(0, size))) {
+                    text = text.slice(size);
+                    textStart = Math.min(end, previousEnd);
+                    break;
+                }
+            }
+        }
+        previousEnd = end;
+        previousText = fullText;
+        if (text.length === 0) continue;
+        const spans = voiceSpans?.(textStart, end) ?? null;
         const total = spans ? spans.reduce((sum, span) => sum + (span.to - span.from), 0) : 0;
         if (!spans || spans.length === 0 || total <= 0) {
-            const step = (end - start) / text.length;
+            const step = (end - textStart) / text.length;
             for (let index = 0; index < text.length; index += 1) {
                 characters.push({
                     char: text[index],
-                    start: start + step * index,
-                    end: start + step * (index + 1),
+                    start: textStart + step * index,
+                    end: textStart + step * (index + 1),
                 });
             }
             continue;
@@ -109,31 +130,72 @@ const matchLines = (texts: ReadonlyArray<string>, characters: ReadonlyArray<Time
     return texts.map(text => {
         const target = comparisonText(text);
         if (target.length === 0) return null;
-        const seekLimit = Math.min(characters.length, cursor + MAX_SEEK);
-        let start = cursor;
-        while (start < seekLimit && characters[start].char !== target[0]) start += 1;
-        if (start >= characters.length || characters[start].char !== target[0]) return null;
         const maxMisses = Math.max(2, Math.floor(target.length * MAX_MISS_RATIO));
-        let position = 0;
-        let index = start;
-        let misses = 0;
-        let lastMatched = start;
-        while (position < target.length && index < characters.length) {
-            if (characters[index].char === target[position]) {
-                lastMatched = index;
-                position += 1;
-                index += 1;
-                continue;
-            }
-            misses += 1;
-            index += 1;
-            if (misses > maxMisses) break;
+        const length = target.length;
+        // Look one line ahead at most: a misheard character should be a substitution, not a reason
+        // to abandon the whole line and place it backwards from the next match. A global DP is too
+        // eager to find a short later fragment, so cap the transcript slice at the seek budget plus
+        // the line itself (and its tolerated extra characters).
+        const windowEnd = Math.min(characters.length, cursor + MAX_SEEK + length + maxMisses);
+        const span = windowEnd - cursor;
+        if (span <= 0) return null;
+        const dp: Int32Array[] = Array.from({ length: length + 1 }, () => new Int32Array(span + 1).fill(Number.MAX_SAFE_INTEGER));
+        const from: Uint8Array[] = Array.from({ length: length + 1 }, () => new Uint8Array(span + 1));
+        // Starting a line is free anywhere inside the seek budget; anything farther is another line.
+        for (let j = 0; j <= Math.min(span, MAX_SEEK); j += 1) dp[0][j] = 0;
+        for (let i = 1; i <= length; i += 1) {
+            dp[i][0] = i;
+            from[i][0] = 2;
         }
-        const matched = Math.min(position, target.length);
+        for (let i = 1; i <= length; i += 1) {
+            for (let j = 1; j <= span; j += 1) {
+                const substitution = dp[i - 1][j - 1] + (target[i - 1] === characters[cursor + j - 1].char ? 0 : 1);
+                const deletion = dp[i - 1][j] + 1;
+                const insertion = dp[i][j - 1] + 1;
+                if (substitution <= deletion && substitution <= insertion) {
+                    dp[i][j] = substitution;
+                    from[i][j] = 1;
+                } else if (deletion <= insertion) {
+                    dp[i][j] = deletion;
+                    from[i][j] = 2;
+                } else {
+                    dp[i][j] = insertion;
+                    from[i][j] = 3;
+                }
+            }
+        }
+        let bestEnd = -1;
+        let bestCost = Number.MAX_SAFE_INTEGER;
+        for (let j = 1; j <= span; j += 1) {
+            if (dp[length][j] < bestCost) {
+                bestCost = dp[length][j];
+                bestEnd = j;
+            }
+        }
+        if (bestEnd < 0 || bestCost > maxMisses) return null;
+        let i = length;
+        let j = bestEnd;
+        let matched = 0;
+        while (i > 0 && j > 0) {
+            const direction = from[i][j];
+            if (direction === 1) {
+                if (target[i - 1] === characters[cursor + j - 1].char) matched += 1;
+                i -= 1;
+                j -= 1;
+            } else if (direction === 2) {
+                i -= 1;
+            } else if (direction === 3) {
+                j -= 1;
+            } else {
+                break;
+            }
+        }
         if (matched < Math.min(MIN_MATCHED_CHARACTERS, target.length)) return null;
         if (matched / target.length < 1 - MAX_MISS_RATIO) return null;
-        cursor = lastMatched + 1;
-        return { from: start, to: lastMatched };
+        const start = cursor + j;
+        const end = cursor + bestEnd - 1;
+        cursor = end + 1;
+        return { from: start, to: end };
     });
 };
 
@@ -225,17 +287,11 @@ export const windowsFromChunks = (
     }));
 };
 
-/** How long one activity frame is, in seconds. 20 ms is short enough to see a consonant start. */
-const ACTIVITY_FRAME = 0.02;
-
 /** A run of voiced frames shorter than this is a breath or a drum, not a word. */
 const MIN_VOICED_SECONDS = 0.18;
 
 /** Silence shorter than this between two voiced runs is part of the same phrase. */
 const MAX_GAP_SECONDS = 0.35;
-
-/** A frame counts as voiced when it is this fraction of the song's loud-part level. */
-const VOICE_FLOOR_RATIO = 0.18;
 
 /**
  * The vocal stem's own answer to "is anybody singing here". The transcribers cut fixed 25 s windows
@@ -245,34 +301,23 @@ const VOICE_FLOOR_RATIO = 0.18;
  * Spreading it only over the loud runs is still a guess, but a guess that starts where voice starts.
  */
 const voiceActivity = (samples: Float32Array, sampleRate: number): VoiceSpans => {
-    const frame = Math.max(1, Math.round(sampleRate * ACTIVITY_FRAME));
-    const frames = Math.floor(samples.length / frame);
-    const levels = new Float32Array(frames);
-    let peak = 0;
-    for (let index = 0; index < frames; index += 1) {
-        let sum = 0;
-        const from = index * frame;
-        for (let offset = 0; offset < frame; offset += 1) {
-            const value = samples[from + offset];
-            sum += value * value;
-        }
-        const level = Math.sqrt(sum / frame);
-        levels[index] = level;
-        if (level > peak) peak = level;
-    }
-    if (peak <= 0) return () => null;
-    const floor = peak * VOICE_FLOOR_RATIO;
+    const envelope = buildVocalEnvelope(samples, sampleRate);
+    if (!envelope) return () => null;
+    const { hop, frame, levels } = envelope;
     return (fromSec, toSec) => {
-        const from = Math.max(0, Math.floor(fromSec / ACTIVITY_FRAME));
-        const to = Math.min(frames, Math.ceil(toSec / ACTIVITY_FRAME));
+        const from = Math.max(0, Math.floor(fromSec / hop));
+        const to = Math.min(levels.length, Math.ceil(toSec / hop));
         if (to <= from) return null;
         const spans: Array<{ from: number; to: number }> = [];
         let runStart = -1;
         for (let index = from; index <= to; index += 1) {
-            const voiced = index < to && levels[index] >= floor;
+            const voiced = index < to && levels[index] >= VOCAL_ACTIVITY_LEVEL;
             if (voiced && runStart < 0) runStart = index;
             if (voiced || runStart < 0) continue;
-            spans.push({ from: runStart * ACTIVITY_FRAME, to: index * ACTIVITY_FRAME });
+            spans.push({
+                from: runStart * hop,
+                to: Math.min(toSec, index * hop + frame - hop),
+            });
             runStart = -1;
         }
         if (spans.length === 0) return null;
@@ -320,7 +365,8 @@ export const asrWindowsFor = async (
         return null;
     }
     if (chunks.length === 0) return null;
-    const voiceSpans = voiceActivity(samples, STEM_RATE);
+    // `textTimingRun` hands this function the resampled model input (16 kHz), not the 44.1 kHz stem.
+    const voiceSpans = voiceActivity(samples, MODEL_RATE);
     // Require that the transcript actually covers a decent share of the text, otherwise the windows
     // would be a worse guess than the caller's own: one matched line out of thirty is not an anchor.
     const matched = windowsFromChunks(texts, chunks, durationSec, voiceSpans).filter(window => window.end > window.start);

@@ -61,6 +61,7 @@ export type BatchLyricsReason =
     | 'instrumental-genre'
     | 'instrumental-lyrics'
     | 'unsupported-language'
+    | 'lines-untimed'
     | 'no-lyrics'
     | 'no-lines'
     | 'not-local'
@@ -85,11 +86,6 @@ export type BatchLyricsOptions = {
     /** 只有打开时才翻译；中文歌永远不翻（会把中文改坏）。 */
     /** 旧版批量翻译的开关。批量翻译整条链已移除，字段留着只为不让老调用点炸（现在恒 false）。 */
     translateNonChinese?: boolean;
-    /**
-     * 听写窗口，逐首透传给 `generateWordTimingLyrics`。批量默认 `standard`：`fine` 是听写 ×5，
-     * 一张 20 首的歌单从约一小时变成五小时，而 P0 复核显示收益只在部分歌上。
-     */
-    transcript?: 'standard' | 'fine';
     onProgress?: (progress: BatchLyricsProgress) => void;
 };
 
@@ -339,7 +335,6 @@ export const runBatchLyrics = async (options: BatchLyricsOptions): Promise<Batch
 
         emit(songName, index, 'separating', 0.02);
         const generated = await generateWordTimingLyrics(song, {
-            transcript: options.transcript,
             onProgress: progress => {
                 if (progress.phase === 'separating') {
                     const share = progress.count && progress.count > 0 ? (progress.done ?? 0) / progress.count : 0;
@@ -355,6 +350,7 @@ export const runBatchLyrics = async (options: BatchLyricsOptions): Promise<Batch
             // 只有一句「纯音乐，请欣赏」的占位歌词同样属于「这首不该跑」，不是代码出错。
             const outcome: BatchLyricsOutcome = generated.failure === 'no-lyrics'
                 || generated.failure === 'no-lines'
+                || generated.failure === 'lines-untimed'
                 || generated.failure === 'unsupported-language'
                 || generated.failure === 'instrumental-lyrics'
                 ? 'skipped'
