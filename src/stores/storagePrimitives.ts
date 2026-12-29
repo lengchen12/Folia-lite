@@ -81,7 +81,11 @@ export const removeStoredKey = (key: string) => {
  * 只加不删（新增退役键时把键名追加进来）；这里不是持久化键的登记处，在用的键登记在
  * dev/dedicatus/storageKeys.mjs。
  */
-const RETIRED_STORAGE_KEYS = ['folia_stem_mixer_enabled'];
+const RETIRED_STORAGE_KEYS = [
+    'folia_stem_mixer_enabled',
+    'lyrics_transcript_window_v1',
+    'lyrics_transcript_window_batch_v1',
+];
 
 /** 清掉已退役键的存量值。各 store 在自己模块加载时调一次。 */
 export const pruneRetiredStorageKeys = () => {

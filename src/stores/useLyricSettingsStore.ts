@@ -1,4 +1,4 @@
-﻿// src/stores/useLyricSettingsStore.ts
+// src/stores/useLyricSettingsStore.ts
 // How lyrics are sourced, filtered and timed: which provider wins, the staff-credits policy,
 // the rules that remove lyric lines, and this machine's timeline offset.
 //
@@ -14,9 +14,9 @@ import { getLyricProviderPreferenceLabel } from '../utils/lyrics/lyricSourceLabe
 import { normalizeLocalLyricFormatOrder, type LocalLyricFileFormat } from '../utils/lyrics/localLyricFormatOrder';
 import { DEFAULT_PREFERRED_LYRIC_SOURCE, migratePreferredLyricSource } from '../utils/lyrics/sourcePriority';
 import { DEFAULT_LYRIC_STAFF_ABSORB_MODE, DEFAULT_LYRIC_STAFF_MIN_DWELL_SECONDS, DEFAULT_LYRIC_STAFF_POLICY, LYRIC_STAFF_MIN_DWELL_RANGE, type LyricStaffAbsorbMode, type LyricStaffPolicy } from '../utils/lyrics/staffCreditsPolicy';
-import { getStoredBoolean, getStoredString, removeStoredKey, setStoredBoolean, setStoredString } from './storagePrimitives';
+import { getStoredBoolean, getStoredString, pruneRetiredStorageKeys, removeStoredKey, setStoredBoolean, setStoredString } from './storagePrimitives';
 import { normalizeLyricsSourceOrder, type LyricsSourceOrder } from '../utils/lyrics/lyricsStatus';
-import { LYRICS_WORD_FIRST_STORAGE_KEY, readStoredLyricsSourceOrder, readStoredLyricsWordFirst, writeStoredLyricsSourceOrder } from '../services/lyrics/lyricsSelectionSettings';
+import { LYRICS_WORD_FIRST_STORAGE_KEY, readStoredLocalLyricsPriority, readStoredLyricsSourceOrder, readStoredLyricsWordFirst, writeStoredLocalLyricsPriority, writeStoredLyricsSourceOrder } from '../services/lyrics/lyricsSelectionSettings';
 import { DEFAULT_INSTRUMENTAL_GENRES, normalizeInstrumentalGenres } from '../services/instrumentalGenres';
 import { setStatusMessage } from './useStatusMessageStore';
 
@@ -44,13 +44,7 @@ const readStoredGlobalLyricTimelineOffsetMs = (): number => {
 
 const PREFERRED_LYRIC_SOURCE_STORAGE_KEY_V2 = 'preferred_alternative_lyric_source_v2';
 
-const LOCAL_LYRICS_PRIORITY_STORAGE_KEY = 'local_lyrics_priority';
-
-export const readStoredLocalLyricsPriority = (): LocalLyricsPriority => {
-    if (typeof window === 'undefined') return 'local';
-    // 2026-11-21：只剩「同名外挂 / 内嵌标签」两档，旧版存下的 'online' 读成内嵌标签优先。
-    return localStorage.getItem(LOCAL_LYRICS_PRIORITY_STORAGE_KEY) === 'online' ? 'embedded' : 'local';
-};
+pruneRetiredStorageKeys();
 
 const LOCAL_LYRIC_FORMAT_ORDER_STORAGE_KEY = 'local_lyric_format_order';
 
@@ -200,9 +194,7 @@ export const useLyricSettingsStore = create<LyricSettingsState>((set, get) => ({
         });
     },
     handleSetLocalLyricsPriority: (priority) => {
-        if (typeof window !== 'undefined') {
-            localStorage.setItem(LOCAL_LYRICS_PRIORITY_STORAGE_KEY, priority);
-        }
+        writeStoredLocalLyricsPriority(priority);
         set({ localLyricsPriority: priority });
     },
     handleSetLocalLyricFormatOrder: (order) => {

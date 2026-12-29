@@ -1,4 +1,5 @@
-import { readStoredString, setStoredBoolean, setStoredString } from '../../stores/storagePrimitives';
+import type { LocalLyricsPriority } from '../../types';
+import { getStoredString, readStoredString, setStoredBoolean, setStoredString } from '../../stores/storagePrimitives';
 import { normalizeLyricsSourceOrder, type LyricsSourceOrder } from '../../utils/lyrics/lyricsStatus';
 
 // src/services/lyrics/lyricsSelectionSettings.ts
@@ -10,6 +11,7 @@ import { normalizeLyricsSourceOrder, type LyricsSourceOrder } from '../../utils/
 
 export const LYRICS_SOURCE_ORDER_STORAGE_KEY = 'lyrics_source_order';
 export const LYRICS_WORD_FIRST_STORAGE_KEY = 'lyrics_word_first';
+export const LOCAL_LYRICS_PRIORITY_STORAGE_KEY = 'local_lyrics_priority';
 
 export const DEFAULT_LYRICS_WORD_FIRST = true;
 
@@ -38,3 +40,11 @@ export const writeStoredLyricsWordFirst = (wordFirst: boolean): void => {
     setStoredBoolean(LYRICS_WORD_FIRST_STORAGE_KEY, wordFirst);
 };
 
+/** Prefer sidecar lyrics unless an older version saved the retired `online` value (read as embedded). */
+export const readStoredLocalLyricsPriority = (): LocalLyricsPriority => (
+    getStoredString(LOCAL_LYRICS_PRIORITY_STORAGE_KEY, '') === 'online' ? 'embedded' : 'local'
+);
+
+export const writeStoredLocalLyricsPriority = (priority: LocalLyricsPriority): void => {
+    setStoredString(LOCAL_LYRICS_PRIORITY_STORAGE_KEY, priority);
+};

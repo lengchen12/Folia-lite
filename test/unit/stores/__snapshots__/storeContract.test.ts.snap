@@ -3,6 +3,9 @@
 exports[`store contract > keeps every localStorage key the stores read or write 1`] = `
 [
   "active_online_provider_id",
+  "ai_theme_decorations_enabled",
+  "ai_theme_lyrics_icons_enabled",
+  "ai_theme_word_colors_enabled",
   "always_show_main_window_titlebar",
   "always_show_player_back_button",
   "always_show_track_switch_buttons",

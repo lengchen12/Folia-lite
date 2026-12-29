@@ -191,8 +191,6 @@ export const STORAGE_KEYS = [
     'web:lyrics_staff_min_dwell',
     'web:lyrics_staff_pattern',
     'web:lyrics_staff_policy',
-    'web:lyrics_transcript_window_batch_v1',
-    'web:lyrics_transcript_window_v1',
     'web:lyrics_word_distribution_v1',
     'web:metadata_cover_sizes_v1',
     'web:minimize_to_tray',

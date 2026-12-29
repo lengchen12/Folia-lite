@@ -20,7 +20,7 @@ import {
 } from '../services/lyricExport/batchExportFilters';
 import { buildLyricExportArchive } from '../services/lyricExport/buildLyricExportArchive';
 import { triggerBlobDownload } from '../services/lyricExport/lyricExportFiles';
-import { useLyricSettingsStore } from './useLyricSettingsStore';
+import { readStoredLocalLyricsPriority } from '../services/lyrics/lyricsSelectionSettings';
 import { errorMessage } from '../utils/errorText';
 
 // src/stores/useBatchExportStore.ts
@@ -439,7 +439,7 @@ export const useBatchExportStore = create<BatchExportState>((set, get) => ({
         });
 
         try {
-            const priority = useLyricSettingsStore.getState().localLyricsPriority;
+            const priority = readStoredLocalLyricsPriority();
             const collected = await collectSelectedLyrics(songs, priority, {
                 signal: controller.signal,
                 onProgress: (progress) => {
