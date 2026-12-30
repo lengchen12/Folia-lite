@@ -5,12 +5,14 @@ import { buildBackupArchive } from '@/services/backup/backupExport';
 import { importBackupArchive } from '@/services/backup/backupImport';
 import { BACKUP_FILE_NAMES } from '@/services/backup/backupFormat';
 import type { YearReviewRecord } from '@/types/yearReview';
+import { readYearReview } from '@/services/yearReview/yearReviewStore';
 
 // 年度盘点是一份「冻结的产物」，所以它必须跟着备份走：
 // 导出 → 清空 → 导入 → 那年还在；同一个包再导一次 → 只算跳过。
 
 const reviewOf = (year: number, signature: string): YearReviewRecord => ({
     id: String(year),
+    scope: 'year',
     year,
     generatedAt: 1,
     throughDay: 2,
@@ -81,5 +83,34 @@ describe('a backup carries the year reviews', () => {
         expect(again.summary.reviewsAdded).toBe(0);
         expect(again.summary.reviewsSkipped).toBe(1);
         expect(await appDatabase.year_reviews.count()).toBe(1);
+    });
+
+    it('carries the whole-career review alongside yearly ones', async () => {
+        const career = { ...reviewOf(2026, 'sig-career'), id: 'career', scope: 'career' as const };
+        await appDatabase.year_reviews.put(reviewOf(2024, 'sig-2024'));
+        await appDatabase.year_reviews.put(career);
+        const bytes = await exportBytes();
+        await appDatabase.year_reviews.clear();
+
+        const result = await importBackupArchive(bytes);
+        expect(result.ok).toBe(true);
+        if (!result.ok) return;
+        expect(result.summary.reviewsAdded).toBe(2);
+        expect((await appDatabase.year_reviews.get('career'))?.scope).toBe('career');
+        expect((await appDatabase.year_reviews.get('2024'))?.scope).toBe('year');
+    });
+
+    it('reads a restored legacy record that has no scope field', async () => {
+        const legacy = reviewOf(2024, 'sig-2024') as Partial<YearReviewRecord>;
+        delete legacy.scope;
+        await appDatabase.year_reviews.put(legacy as YearReviewRecord);
+        const bytes = await exportBytes();
+        await appDatabase.year_reviews.clear();
+
+        const result = await importBackupArchive(bytes);
+        expect(result.ok).toBe(true);
+        const back = await readYearReview(2024);
+        expect(back?.scope).toBe('year');
+        expect(back?.signature).toBe('sig-2024');
     });
 });

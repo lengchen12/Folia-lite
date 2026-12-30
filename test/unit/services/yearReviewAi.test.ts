@@ -22,9 +22,12 @@ vi.mock('../../../src/services/appDatabase', () => ({
 }));
 
 type Payload = {
+    scope?: 'year' | 'career';
+    year?: number;
+    throughDay?: number;
     part?: string;
     wantOpening?: boolean;
-    pages?: Array<{ key: string }>;
+    pages?: Array<{ key: string; facts?: string }>;
     songs?: Array<{ title?: string; snippet?: string }>;
     song?: { title: string; artist: string };
     lyrics?: string;
@@ -35,6 +38,7 @@ import { requestYearReviewProse } from '../../../src/services/yearReview/yearRev
 
 const record = (): YearReviewRecord => ({
     id: '2024',
+    scope: 'year',
     year: 2024,
     generatedAt: 1,
     throughDay: 1,
@@ -326,5 +330,39 @@ describe('requestYearReviewProse', () => {
         });
         const prose = await requestYearReviewProse(wideRecord(), 'zh-CN');
         expect(prose).toEqual({ opening: '', pages: {}, essay: '信' });
+    });
+
+    it('sends scope, throughDay and career wording for a career record', async () => {
+        flags.on = true;
+        wire(async payload => {
+            if (payload.part === 'letter') return { essay: '信' };
+            if (payload.part === 'unheard-essay') return { essay: '这些年还没听过的歌。' };
+            return { opening: '开场', pages: {} };
+        });
+        const base = recordWithUnheard();
+        const career: YearReviewRecord = {
+            ...base,
+            id: 'career',
+            scope: 'career',
+            year: 2022,
+            throughDay: 1234,
+        };
+        await requestYearReviewProse(career, 'zh-CN');
+        expect(calls.length).toBeGreaterThan(0);
+        for (const call of calls) {
+            expect(call.scope).toBe('career');
+            expect(call.throughDay).toBe(1234);
+            expect(call.year).toBeUndefined();
+        }
+        const linePages = calls.filter(call => call.part === 'lines').flatMap(call => call.pages ?? []);
+        expect(linePages.find(page => page.key === 'unheard')?.facts).toContain('over the whole career');
+        expect(linePages.find(page => page.key === 'ratings')?.facts).toContain('over the whole career');
+        expect(byPart('unheard-essay')[0].facts).toContain('over the whole career');
+
+        calls.length = 0;
+        await requestYearReviewProse(base, 'zh-CN');
+        expect(calls[0].scope).toBe('year');
+        expect(calls[0].year).toBe(2024);
+        expect(calls[0].throughDay).toBe(1);
     });
 });

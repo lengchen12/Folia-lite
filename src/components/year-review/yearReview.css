@@ -82,6 +82,28 @@
     color: var(--st-t2, #a1a1aa);
 }
 
+.yr-reading__target {
+    flex: 0 0 auto;
+    min-width: 112px;
+}
+
+.yr-reading__target > div {
+    width: auto;
+}
+
+.yr-target-select {
+    width: auto;
+    padding: 4px 10px;
+    border: 1px solid color-mix(in srgb, var(--st-t1, #f4f4f5) 18%, transparent);
+    border-radius: 999px;
+    background: transparent;
+    font-family: var(--yr-serif);
+    font-size: 16px;
+    letter-spacing: 0.04em;
+    color: var(--st-t2, #a1a1aa);
+    cursor: pointer;
+}
+
 .yr-reading__tools {
     display: flex;
     align-items: center;
@@ -115,17 +137,65 @@
 }
 
 .yr-update {
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
     padding: 3px 10px;
     border: 1px solid color-mix(in srgb, var(--st-t1, #f4f4f5) 18%, transparent);
     border-radius: 999px;
     font-size: 11px;
     color: var(--st-t2, #a1a1aa);
+    cursor: pointer;
     transition: background-color 0.16s ease, color 0.16s ease;
 }
 
-.yr-update:hover {
+.yr-update:hover:not(:disabled) {
     background: color-mix(in srgb, var(--st-t1, #f4f4f5) 8%, transparent);
     color: var(--st-t1, #f4f4f5);
+}
+
+.yr-update:disabled {
+    opacity: 0.45;
+    cursor: default;
+}
+
+.yr-inline-busy {
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+    font-size: 11px;
+    color: var(--st-t3, #71717a);
+}
+
+.yr-inline-spinner {
+    width: 11px;
+    height: 11px;
+    border-radius: 999px;
+    border: 1.5px solid color-mix(in srgb, var(--st-t1, #f4f4f5) 18%, transparent);
+    border-top-color: var(--yr-accent);
+    animation: yearReviewSpin 0.9s linear infinite;
+}
+
+.yr-refresh-spin {
+    animation: yearReviewSpin 0.9s linear infinite;
+}
+
+.yr-confirm {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+    padding: 8px 6px;
+    border-bottom: 1px solid var(--yr-line);
+    font-size: 11.5px;
+    line-height: 1.5;
+    color: var(--st-t2, #a1a1aa);
+}
+
+.yr-confirm__actions {
+    display: inline-flex;
+    flex: none;
+    gap: 6px;
 }
 
 .yr-reading__body {

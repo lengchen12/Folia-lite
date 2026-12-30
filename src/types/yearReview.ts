@@ -23,6 +23,9 @@ export type YearReviewPageKey =
     | 'unheard'
     | 'letter';
 
+/** 年度记录或跨整个生涯的汇总记录。 */
+export type YearReviewScope = 'year' | 'career';
+
 /** 第一页：你和 folia-lite 的相遇。 */
 export interface YearReviewEncounterPage {
     kind: 'encounter';
@@ -52,6 +55,8 @@ export interface YearReviewSpanPage {
     longestSessionMs: number | null;
     /** 十二个月各一格（从 1 月到 12 月，缺的月份也是 0）。 */
     months: ReadonlyArray<{ month: string; plays: number; heardMs: number }>;
+    /** 生涯汇总用：首播年到当前年，每年一格（含空年）；年度记录没有这个字段。 */
+    yearBuckets?: ReadonlyArray<{ year: number; plays: number; heardMs: number }>;
 }
 
 /** 冻在页面里的歌：只抄渲染要用的字段，之后库里删了也不影响这一年。 */
@@ -92,6 +97,9 @@ export interface YearReviewAnthemPage {
     /** 这一年第一次/最后一次听它的时间戳；明细缺失时退回 null。 */
     firstPlayedAt: number | null;
     lastPlayedAt: number | null;
+    /** 生涯汇总用：来自 play_daily 的最早/最晚播放日（听众日序号）。 */
+    firstPlayedDay?: number | null;
+    lastPlayedDay?: number | null;
 }
 
 /** 第五页：Top 10。 */
@@ -216,6 +224,8 @@ export interface YearReviewProse {
 export interface YearReviewRecord {
     /** 主键，就是年份的字符串形式。 */
     id: string;
+    /** 记录的作用域；旧记录缺这个字段时读取归一化为 'year'。 */
+    scope: YearReviewScope;
     year: number;
     generatedAt: number;
     /** 覆盖到的最后一天，与签名一起用来判断「值不值得更新」。 */

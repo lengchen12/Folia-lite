@@ -19,9 +19,24 @@ const rows = (count: number): PlayDaily[] => Array.from({ length: count }, (_, i
     legacy: 0,
 }));
 
+const flags = { ai: false };
+
+vi.mock('../../../src/stores/useSmartPlaylistSettingsStore', () => ({
+    yearReviewAiOn: () => flags.ai,
+}));
+
+vi.mock('../../../src/services/appDatabase', () => ({
+    appDatabase: {
+        local_music: {
+            get: () => Promise.resolve(null),
+        },
+    },
+}));
+
 const store = {
     daily: rows(60),
     saved: new Map<number, YearReviewRecord>(),
+    career: null as YearReviewRecord | null,
 };
 
 vi.mock('../../../src/services/yearReview/yearReviewStore', () => ({
@@ -39,12 +54,18 @@ vi.mock('../../../src/services/yearReview/yearReviewStore', () => ({
         playlists: [],
         canonicalIds: new Map(),
     }),
+    normalizeYearReviewRecord: (record: YearReviewRecord | null | undefined) => {
+        if (!record) return null;
+        return { ...record, scope: record.scope ?? (record.id === 'career' ? 'career' : 'year') };
+    },
     readYearReview: (year: number) => Promise.resolve(store.saved.get(year) ?? null),
+    readCareerReview: () => Promise.resolve(store.career),
+    readSavedReviewYears: () => Promise.resolve([...store.saved.keys()].sort((left, right) => right - left)),
     saveYearReview: (record: YearReviewRecord) => {
-        store.saved.set(record.year, record);
+        if (record.id === 'career') store.career = record;
+        else store.saved.set(record.year, record);
         return Promise.resolve();
     },
-    pruneYearReviews: () => Promise.resolve(0),
 }));
 
 import { useYearReviewStore } from '../../../src/stores/useYearReviewStore';
@@ -53,20 +74,30 @@ const reset = (): void => {
     useYearReviewStore.setState({
         open: false,
         daily: [],
+        sources: null,
+        scope: 'year',
         years: [],
         year: null,
         status: 'idle',
         record: null,
         pageIndex: 0,
+        stale: false,
+        canRebuild: false,
+        aiPending: false,
+        refreshPending: false,
     });
 };
 
+beforeEach(() => {
+    reset();
+    store.saved.clear();
+    store.career = null;
+    store.daily = rows(60);
+    flags.ai = false;
+    delete (globalThis as unknown as { window?: unknown }).window;
+});
+
 describe('useYearReviewStore', () => {
-    beforeEach(() => {
-        reset();
-        store.saved.clear();
-        store.daily = rows(60);
-    });
 
     it('opens on the newest year and waits for the user to start', async () => {
         await useYearReviewStore.getState().openYearReview();
@@ -178,5 +209,123 @@ describe('a saved review that no longer matches the numbers', () => {
         useYearReviewStore.setState({ year: 1999, record: null, stale: false });
         await useYearReviewStore.getState().openYearReview();
         expect(useYearReviewStore.getState().stale).toBe(false);
+    });
+});
+
+const savedReview = (year: number): YearReviewRecord => ({
+    id: String(year),
+    scope: 'year',
+    year,
+    generatedAt: 1,
+    throughDay: 1,
+    signature: 'old',
+    stats: {
+        year,
+        throughDay: 1,
+        encounterDay: 1,
+        daysListened: 1,
+        plays: 1,
+        completed: 0,
+        skipped: 0,
+        heardMs: 1000,
+        songs: 1,
+        longestStreak: 1,
+        dailyRows: 1,
+    },
+    pages: [{ kind: 'letter', key: 'letter' }],
+    prose: { source: 'template', opening: '', pages: {}, essay: '' },
+});
+
+describe('saved years and career targets', () => {
+    it('includes a saved year that no longer has play_daily rows and disables rebuilding it', async () => {
+        store.saved.set(2022, savedReview(2022));
+        useYearReviewStore.setState({ year: 2022 });
+        await useYearReviewStore.getState().openYearReview();
+        const state = useYearReviewStore.getState();
+        expect(state.years).toEqual([2024, 2022]);
+        expect(state.year).toBe(2022);
+        expect(state.status).toBe('ready');
+        expect(state.canRebuild).toBe(false);
+        expect(state.stale).toBe(true);
+    });
+
+    it('generates and reopens a career record without adding it to the year list', async () => {
+        await useYearReviewStore.getState().openYearReview();
+        await useYearReviewStore.getState().chooseTarget('career');
+        expect(useYearReviewStore.getState().scope).toBe('career');
+        await useYearReviewStore.getState().startReview();
+        expect(store.career?.id).toBe('career');
+        expect(store.career?.scope).toBe('career');
+        expect(store.saved.size).toBe(0);
+        expect(useYearReviewStore.getState().years).toEqual([2024]);
+
+        reset();
+        await useYearReviewStore.getState().openYearReview();
+        await useYearReviewStore.getState().chooseTarget('career');
+        const state = useYearReviewStore.getState();
+        expect(state.scope).toBe('career');
+        expect(state.record?.id).toBe('career');
+        expect(state.status).toBe('ready');
+        expect(state.canRebuild).toBe(true);
+    });
+});
+
+describe('refreshing prose and keeping the old copy when AI fails', () => {
+    const wireAi = (impl: (payload: { part?: string; scope?: string }) => Promise<unknown>) => {
+        flags.ai = true;
+        (globalThis as unknown as { window: unknown }).window = {
+            electron: { generateYearReview: impl },
+        };
+    };
+
+    it('merges only non-empty new prose over the saved record', async () => {
+        await useYearReviewStore.getState().openYearReview();
+        await useYearReviewStore.getState().startReview();
+        const base = store.saved.get(2024);
+        if (!base) throw new Error('missing saved review');
+        store.saved.set(2024, {
+            ...base,
+            prose: { source: 'ai', opening: '旧开场', pages: { encounter: '旧句' }, essay: '旧信' },
+        });
+        reset();
+        await useYearReviewStore.getState().openYearReview();
+        wireAi(async payload => {
+            if (payload.part === 'lines') return { opening: '新开场', pages: { encounter: '新句', span: '' } };
+            if (payload.part === 'letter') return { essay: '' };
+            return { essay: '' };
+        });
+        await useYearReviewStore.getState().refreshReviewProse('zh-CN');
+        const state = useYearReviewStore.getState();
+        expect(state.refreshPending).toBe(false);
+        expect(state.record?.prose).toEqual({
+            source: 'ai',
+            opening: '新开场',
+            pages: { encounter: '新句' },
+            essay: '旧信',
+        });
+        expect(store.saved.get(2024)?.prose).toEqual(state.record?.prose);
+    });
+
+    it('keeps the old copy when every AI call fails during an update', async () => {
+        await useYearReviewStore.getState().openYearReview();
+        await useYearReviewStore.getState().startReview();
+        const base = store.saved.get(2024);
+        if (!base) throw new Error('missing saved review');
+        store.saved.set(2024, {
+            ...base,
+            prose: { source: 'ai', opening: '旧开场', pages: { encounter: '旧句' }, essay: '旧信' },
+        });
+        reset();
+        await useYearReviewStore.getState().openYearReview();
+        wireAi(async () => { throw new Error('offline'); });
+        await useYearReviewStore.getState().startReview('zh-CN');
+        const state = useYearReviewStore.getState();
+        expect(state.aiPending).toBe(false);
+        expect(state.record?.prose).toEqual({
+            source: 'ai',
+            opening: '旧开场',
+            pages: { encounter: '旧句' },
+            essay: '旧信',
+        });
     });
 });

@@ -1,18 +1,20 @@
 // src/stores/useYearReviewStore.ts
 //
-// 年度总结浮层的状态机。它只管「开到哪一年、现在能不能看」，
+// 年度/生涯盘点浮层的状态机。它只管「开到哪一年（或生涯）、现在能不能看」，
 // 统计与页面全在 services/yearReview 里（纯函数），读写盘也在那边。
 //
-// 三个状态值得说清楚：
-//   idle       —— 这一年还没生成过，停在开场页等用户点「开始回顾」；
-//   generating —— 正在算（首次生成）；开场页的图标转起来，不切页，避免用户干等；
-//   quiet      —— 这一年记录太少（<= 50 条日行），不给生成，开场页说一句人话；
-//   ready      —— 有一份冻结的记录，翻页看。
+// 状态：
+//   idle       —— 目标还没生成过，停在开场页等用户点「开始回顾」；
+//   generating —— 正在算（首次生成）；开场页图标转起来；
+//   quiet      —— 数据不足，不给生成，开场页说一句人话；
+//   ready      —— 有一份冻结记录（年度或生涯），翻页看。
 import { create } from 'zustand';
 import type { PlayDaily } from '../types/localHistory';
-import type { YearReviewRecord } from '../types/yearReview';
+import type { YearReviewRecord, YearReviewScope } from '../types/yearReview';
 import { dayOf } from '../services/history/historyDay';
 import {
+    buildCareerReviewRecord,
+    buildCareerStats,
     buildYearReviewRecord,
     buildYearStats,
     canGenerateReview,
@@ -21,13 +23,17 @@ import {
     reviewSignature,
     type YearReviewSources,
 } from '../services/yearReview/buildYearReview';
-import { isYearReviewAiAvailable, requestYearReviewProse } from '../services/yearReview/yearReviewAi';
 import {
-    loadReviewLibrary,
+    isYearReviewAiAvailable,
+    requestYearReviewProse,
+    type YearReviewProse,
+} from '../services/yearReview/yearReviewAi';
+import {
     loadReviewDaily,
-    loadReviewEvents,
     loadReviewSources,
-    pruneYearReviews,
+    normalizeYearReviewRecord,
+    readCareerReview,
+    readSavedReviewYears,
     readYearReview,
     saveYearReview,
 } from '../services/yearReview/yearReviewStore';
@@ -36,56 +42,174 @@ export type YearReviewStatus = 'idle' | 'generating' | 'ready' | 'quiet';
 
 type YearReviewState = {
     open: boolean;
-    /** 这一次打开读到的日行与曲库；生成用它，切年份只补该年的明细。 */
-    daily: PlayDaily[];
-    /** 当前年份的输入；切年份时换成那一年的（明细与日行一起换）。 */
+    /** 这一次打开读到的日行；生成与回退判断也用它。 */
+    daily: readonly PlayDaily[];
+    /** 当前目标的输入；切目标时换成那一年或生涯的。 */
     sources: YearReviewSources | null;
+    /** 可选年度年份（play_daily 年份 ∪ 已存年度记录），降序。 */
     years: number[];
+    /** 当前目标年度；生涯目标下保存其首个播放年（仅兼容/排序），由 scope 区分。 */
     year: number | null;
+    scope: YearReviewScope;
     status: YearReviewStatus;
     record: YearReviewRecord | null;
     pageIndex: number;
     /** 已存的记录与当前数据对不上：阅读页给一个「更新」。 */
     stale: boolean;
-    /** 模型正在写文案：阅读页盖一层半透明，等它写完再撤。 */
+    /** 当前目标的数据还够不够重新生成；旧记录遇到原始日行被清时是 false。 */
+    canRebuild: boolean;
+    /** 生成后的模型文案还在写：显示提示。 */
     aiPending: boolean;
+    /** 只刷新已有记录的文案：头部小 spinner，不覆盖整页。 */
+    refreshPending: boolean;
     /** 打开浮层：读一次日行与可选年份，能直接看就跳到 ready。 */
     openYearReview: () => Promise<void>;
     closeYearReview: () => void;
-    /** 换一年：有记录就直接看，没有就回到开场页（并判断是否太安静）。 */
+    /** 换一年（保留旧接口，等价于 chooseTarget('year', year)）。 */
     chooseYear: (year: number) => Promise<void>;
-    /** 生成或更新这一年；已经看过时这是一次覆盖写。 */
+    /** 切换目标：某一年或整个生涯。 */
+    chooseTarget: (scope: YearReviewScope, year?: number | null) => Promise<void>;
+    /** 生成或更新当前目标；已看过时这是一次覆盖写。 */
     startReview: (language?: string) => Promise<void>;
+    /** 只刷新已有记录的文案，完整保留冻结数字与记录时间。 */
+    refreshReviewProse: (language?: string) => Promise<void>;
     setPage: (index: number) => void;
     /** 翻页：到边界就停住，不循环。 */
     goToPage: (delta: number) => void;
 };
 
 const todayDay = (): number => dayOf(Date.now());
+const scopeOfRecord = (record: YearReviewRecord): YearReviewScope => (
+    record.scope === 'career' || record.id === 'career' ? 'career' : 'year'
+);
 
-/** 读某一年要用的输入：日行与曲库一次读好，明细按年补。 */
-/** 后台补 AI 文案；成功才替换记录，失败就保持模板那份。 */
-const enrichWithAi = async (record: YearReviewRecord, language?: string): Promise<void> => {
-    const prose = await requestYearReviewProse(record, language ?? 'zh-CN');
-    if (!prose) return;
-    const current = useYearReviewStore.getState().record;
-    if (!current || current.id !== record.id) return;
-    const next: YearReviewRecord = {
-        ...current,
-        prose: {
-            source: 'ai',
-            opening: prose.opening,
-            pages: prose.pages,
-            essay: prose.essay,
-        },
-    };
-    useYearReviewStore.setState({ record: next });
-    await saveYearReview(next);
+type ActivatedState = Pick<
+    YearReviewState,
+    'daily' | 'scope' | 'year' | 'sources' | 'record' | 'status' | 'pageIndex' | 'stale' | 'canRebuild'
+>;
+
+/** 请求令牌：切目标、关闭、重新开始都会让旧 AI 请求的结果失效。 */
+let requestToken = 0;
+const nextToken = (): number => {
+    requestToken += 1;
+    return requestToken;
 };
 
-const sourcesOf = async (daily: PlayDaily[], year: number): Promise<YearReviewSources> => {
-    const [events, library] = await Promise.all([loadReviewEvents(year), loadReviewLibrary()]);
-    return { daily, events, ...library };
+/** 只合并非空的 AI 段；空值保留旧文案，任何一段为空都不会抹掉它。 */
+const mergeProse = (base: YearReviewRecord['prose'], incoming: YearReviewProse | null): YearReviewRecord['prose'] => {
+    if (!incoming) return base;
+    const pages = { ...base.pages };
+    let changed = false;
+    for (const [key, sentence] of Object.entries(incoming.pages)) {
+        if (typeof sentence !== 'string' || !sentence.trim()) continue;
+        pages[key] = sentence.trim();
+        changed = true;
+    }
+    const opening = incoming.opening.trim() || base.opening;
+    if (incoming.opening.trim()) changed = true;
+    const essay = incoming.essay.trim() || base.essay;
+    if (incoming.essay.trim()) changed = true;
+    return {
+        source: changed ? 'ai' : base.source,
+        opening,
+        pages,
+        essay,
+    };
+};
+
+const activateYear = async (year: number): Promise<ActivatedState> => {
+    const [sources, savedRaw] = await Promise.all([
+        loadReviewSources(year, 'year'),
+        readYearReview(year),
+    ]);
+    const saved = normalizeYearReviewRecord(savedRaw);
+    const stats = buildYearStats(sources.daily, year, todayDay());
+    const rebuildable = canGenerateReview(stats);
+    if (saved) {
+        return {
+            daily: sources.daily,
+            scope: 'year' as const,
+            year,
+            sources,
+            record: saved,
+            status: 'ready' as const,
+            pageIndex: 0,
+            stale: saved.signature !== reviewSignature(stats, 'year'),
+            canRebuild: rebuildable,
+        };
+    }
+    return {
+        daily: sources.daily,
+        scope: 'year' as const,
+        year,
+        sources,
+        record: null,
+        status: rebuildable ? ('idle' as const) : ('quiet' as const),
+        pageIndex: 0,
+        stale: false,
+        canRebuild: rebuildable,
+    };
+};
+
+const activateCareer = async (yearHint: number): Promise<ActivatedState> => {
+    const [sources, savedRaw] = await Promise.all([
+        loadReviewSources(yearHint, 'career'),
+        readCareerReview(),
+    ]);
+    const saved = normalizeYearReviewRecord(savedRaw);
+    const stats = buildCareerStats(sources.daily, todayDay());
+    const rebuildable = canGenerateReview(stats);
+    if (saved) {
+        return {
+            daily: sources.daily,
+            scope: 'career' as const,
+            year: saved.year,
+            sources,
+            record: saved,
+            status: 'ready' as const,
+            pageIndex: 0,
+            stale: saved.signature !== reviewSignature(stats, 'career'),
+            canRebuild: rebuildable,
+        };
+    }
+    return {
+        daily: sources.daily,
+        scope: 'career' as const,
+        year: stats.year,
+        sources,
+        record: null,
+        status: rebuildable ? ('idle' as const) : ('quiet' as const),
+        pageIndex: 0,
+        stale: false,
+        canRebuild: rebuildable,
+    };
+};
+
+/**
+ * 后台补 AI 文案；成功才合并，失败保持当前（模板或旧 AI）那份。
+ * 令牌不一致就丢弃，绝不写到切换后的目标上。
+ */
+const enrichWithAi = async (
+    record: YearReviewRecord,
+    language: string | undefined,
+    token: number,
+    pendingKey: 'aiPending' | 'refreshPending',
+): Promise<void> => {
+    const set = useYearReviewStore.setState;
+    const get = useYearReviewStore.getState;
+    try {
+        const incoming = await requestYearReviewProse(record, language ?? 'zh-CN');
+        if (token !== requestToken || !incoming) return;
+        const current = get().record;
+        if (!current || current.id !== record.id || scopeOfRecord(current) !== scopeOfRecord(record)) return;
+        const merged = mergeProse(current.prose, incoming);
+        if (merged === current.prose) return;
+        const next: YearReviewRecord = { ...current, prose: merged };
+        set({ record: next });
+        await saveYearReview(next);
+    } finally {
+        if (token === requestToken) set({ [pendingKey]: false } as Pick<YearReviewState, typeof pendingKey>);
+    }
 };
 
 export const useYearReviewStore = create<YearReviewState>()((set, get) => ({
@@ -94,96 +218,119 @@ export const useYearReviewStore = create<YearReviewState>()((set, get) => ({
     sources: null,
     years: [],
     year: null,
+    scope: 'year',
     status: 'idle',
     record: null,
     pageIndex: 0,
     stale: false,
+    canRebuild: false,
     aiPending: false,
+    refreshPending: false,
 
     openYearReview: async () => {
-        set({ open: true, status: 'idle', pageIndex: 0 });
+        const token = nextToken();
+        set({
+            open: true,
+            status: 'idle',
+            pageIndex: 0,
+            record: null,
+            stale: false,
+            aiPending: false,
+            refreshPending: false,
+        });
         const daily = await loadReviewDaily();
-        const years = reviewYearsFromDaily(daily);
+        const savedYears = await readSavedReviewYears();
+        const years = [...new Set([...reviewYearsFromDaily(daily), ...savedYears])]
+            .sort((left, right) => right - left);
+        if (token !== requestToken || !get().open) return;
         const preferred = get().year;
         const target = preferred !== null && years.includes(preferred)
             ? preferred
             : (years[0] ?? reviewYearOf(Date.now()));
-        const saved = await readYearReview(target);
-        if (saved) {
-            const sources = await sourcesOf(daily, target);
-            const stats = buildYearStats(daily, target, todayDay());
-            set({
-                daily,
-                years,
-                sources,
-                year: target,
-                record: saved,
-                status: 'ready',
-                pageIndex: 0,
-                stale: saved.signature !== reviewSignature(stats),
-            });
-            return;
-        }
-        const sources = await sourcesOf(daily, target);
-        const stats = buildYearStats(daily, target, todayDay());
-        set({
-            daily,
-            years,
-            sources,
-            year: target,
-            record: null,
-            status: canGenerateReview(stats) ? 'idle' : 'quiet',
-            pageIndex: 0,
-        });
+        const activated = await activateYear(target);
+        if (token !== requestToken || !get().open) return;
+        set({ ...activated, years, aiPending: false, refreshPending: false });
     },
 
-    closeYearReview: () => set({ open: false }),
+    closeYearReview: () => {
+        nextToken();
+        set({ open: false, aiPending: false, refreshPending: false });
+    },
 
     chooseYear: async year => {
-        const { daily } = get();
-        const saved = await readYearReview(year);
-        const sources = await sourcesOf(daily, year);
-        if (saved) {
-            const stats = buildYearStats(daily, year, todayDay());
-            set({
-                year,
-                sources,
-                record: saved,
-                status: 'ready',
-                pageIndex: 0,
-                stale: saved.signature !== reviewSignature(stats),
-            });
-            return;
-        }
-        const stats = buildYearStats(daily, year, todayDay());
-        set({
-            year,
-            sources,
-            record: null,
-            status: canGenerateReview(stats) ? 'idle' : 'quiet',
-            pageIndex: 0,
-        });
+        await get().chooseTarget('year', year);
     },
 
-    startReview: async (language?: string) => {
-        const { year, daily } = get();
-        if (year === null) return;
-        set({ status: 'generating' });
+    chooseTarget: async (scope, requestedYear) => {
+        const token = nextToken();
+        // 切目标时立即停止旧目标上的 loading 显示；旧请求由 token 丢弃。
+        set({ aiPending: false, refreshPending: false });
+        if (scope === 'career') {
+            const hint = requestedYear ?? get().year ?? reviewYearOf(Date.now());
+            const activated = await activateCareer(hint);
+            if (token !== requestToken) return;
+            set({ ...activated, stale: activated.stale, canRebuild: activated.canRebuild });
+            return;
+        }
+        let year = requestedYear ?? get().year;
+        if (year === null) year = reviewYearOf(Date.now());
+        const activated = await activateYear(year);
+        if (token !== requestToken) return;
+        set(activated);
+    },
+
+    startReview: async language => {
+        const state = get();
+        const scope = state.scope;
+        const year = state.year;
+        if (scope === 'year' && year === null) return;
+        const token = nextToken();
+        set({ status: 'generating', aiPending: false, refreshPending: false });
         // 让开场页的动画先画一帧：本地计算通常 < 300 ms，但首次也可能数百毫秒。
         await new Promise<void>(resolve => { setTimeout(resolve, 0); });
-        const sources = get().sources ?? await loadReviewSources(year);
-        const record = buildYearReviewRecord(sources, year, todayDay());
-        await saveYearReview(record);
-        await pruneYearReviews(reviewYearOf(Date.now()));
-        // 模型文案要十几秒：能写就把阅读页先盖起来，写完再一起出现，别让人看着半张纸。
+        if (token !== requestToken) return;
+        const sources = get().sources ?? await loadReviewSources(year ?? reviewYearOf(Date.now()), scope);
+        if (token !== requestToken) return;
+        const record = scope === 'career'
+            ? buildCareerReviewRecord(sources, todayDay())
+            : buildYearReviewRecord(sources, year as number, todayDay());
+        // 更新同一目标时保留旧文案：AI 关闭/失败/部分失败都不会洗掉已有小作文。
+        const previous = get().record;
+        const sameTarget = previous !== null
+            && previous.id === record.id
+            && scopeOfRecord(previous) === scopeOfRecord(record);
+        const savedRecord: YearReviewRecord = {
+            ...record,
+            prose: sameTarget ? previous.prose : record.prose,
+        };
+        await saveYearReview(savedRecord);
+        if (token !== requestToken) return;
+        const years = scope === 'year' && year !== null && !get().years.includes(year)
+            ? [...get().years, year].sort((left, right) => right - left)
+            : get().years;
         const wantsAi = isYearReviewAiAvailable();
-        set({ daily, record, status: 'ready', pageIndex: 0, stale: false, aiPending: wantsAi });
-        if (!wantsAi) return;
-        try {
-            await enrichWithAi(record, language);
-        } finally {
-            set({ aiPending: false });
-        }
+        set({
+            daily: sources.daily,
+            years,
+            record: savedRecord,
+            status: 'ready',
+            pageIndex: 0,
+            stale: false,
+            canRebuild: true,
+            aiPending: wantsAi,
+            refreshPending: false,
+        });
+        if (wantsAi) await enrichWithAi(savedRecord, language, token, 'aiPending');
+    },
+
+    refreshReviewProse: async language => {
+        const state = get();
+        const current = state.record;
+        if (!current || state.status !== 'ready') return;
+        if (!isYearReviewAiAvailable()) return;
+        const token = nextToken();
+        set({ refreshPending: true, aiPending: false });
+        await enrichWithAi(current, language, token, 'refreshPending');
     },
 
     setPage: index => {

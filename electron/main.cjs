@@ -66,6 +66,13 @@ const {
 const { createDisplaySleepBlocker } = require('./displaySleepBlocker.cjs');
 const { createVideoExportFileWriter } = require('./videoExportFileWriter.cjs');
 const { finalizeVideoExportFile } = require('./videoExportMp4.cjs');
+const {
+  buildYearReviewLinesSystemPrompt,
+  buildYearReviewLetterSystemPrompt,
+  buildYearReviewAnthemSystemPrompt,
+  buildYearReviewUnheardSystemPrompt,
+  buildYearReviewSourcePrompt,
+} = require('./yearReviewPrompts.cjs');
 const { createLyricApi } = require('./lyricApi.cjs');
 const {
   createLocalCoverAssetStore,
@@ -6426,94 +6433,10 @@ const YEAR_REVIEW_LETTER_OUTPUT_TOKENS = 1600;
 const YEAR_REVIEW_PAGE_LIMIT = 12;
 const YEAR_REVIEW_SONG_LIMIT = 10;
 
-function buildYearReviewLinesSystemPrompt() {
-  return [
-    'You write two kinds of short text for a yearly listening review: one opening line, and one sentence for each page.',
-    'The numbers are already computed and handed to you. Give them feeling; never change them and never invent facts.',
-    'opening: one line of at most 24 characters that a reader sees before turning the first page. It is the mood of the whole year, not a summary of a number.',
-    'pages: for every page key you are given, one or two sentences, about 60-110 characters in total, in the requested language. Say something specific about the number or the name on that page instead of a general compliment.',
-    'Tone: warm, a little wry, confident about the listener tastes, generous about what they missed. Never flattering in a generic way; name the concrete thing that makes the year stand out.',
-    'Do not invent titles, artists, chart positions, birthdays or discographies.',
-    'Plain prose only, no headings, no bullet points, no markdown.',
-    'Write in {{language}}.',
-    'Reply with JSON only: {"opening": "...", "pages": {"<page key>": "<one sentence>"}}.',
-  ].join('\n');
-}
-
-function buildYearReviewLetterSystemPrompt() {
-  return [
-    'You write the closing letter of a yearly listening review.',
-    'The numbers are already computed and handed to you. Give them feeling; never change them and never invent facts.',
-    'Three or four short paragraphs addressed to the listener as someone you have been listening alongside all year.',
-    'Spend most of the letter on the three songs at the top of the list: what each one sounds like in the lines you are given, and what it says about the listener that these three kept coming back. Then mention the shape of their day (late nights, the hours they keep) and the size of the year in hours. Encourage them to keep listening.',
-    'Do not mention the software, the algorithm, play counts as numbers, or that a model wrote this.',
-    'Do not invent titles, artists, chart positions, birthdays or discographies.',
-    'Plain prose only, no headings, no bullet points, no markdown.',
-    'Write in {{language}}.',
-    'Reply with JSON only: {"essay": "..."}.',
-  ].join('\n');
-}
-
-function buildYearReviewAnthemSystemPrompt() {
-  return [
-    'You write the essay for the song of the year in a yearly listening review: the one song this listener played most.',
-    'Write about 450-550 characters in the requested language, as three or four short paragraphs of plain prose.',
-    'Cover, in this order: what the lyrics are actually about (quote one or two short lines from the lyrics you are given, exactly as written), what listeners and critics have said about this song (if you can look it up, use what you find; if you cannot, say nothing about it rather than inventing a review), and why this listener in particular would have returned to it all year.',
-    'End with one encouraging sentence about carrying the song into next year.',
-    'Never invent chart positions, awards, release dates or biographies. Never mention the software, the algorithm, or that a model wrote this.',
-    'Plain prose only, no headings, no bullet points, no markdown.',
-    'Write in {{language}}.',
-    'Reply with JSON only: {"essay": "..."}.',
-  ].join('\n');
-}
-
-function buildYearReviewUnheardSystemPrompt() {
-  return [
-    'You write the essay for the "songs left behind" page of a yearly listening review.',
-    'Write 400-460 characters in the requested language, as four short paragraphs of plain prose.',
-    'Four paragraphs, and do not stop early: a two-sentence answer is not an essay.',
-    'The listener has been playing a handful of artists all year and never touched some of their other songs. You are given those artists, how much the listener played them, and the titles of the songs they never played.',
-    'Cover, in this order: how much this listener loves these artists (use the plays you are given), why a good song can sit unplayed (albums are deep, shuffle is lazy, one song loops for weeks - never blame the listener), and what one or two of the listed songs might feel like given the title and the artist.',
-    'Do not invent lyrics, chart positions, awards or release dates. Never mention the software, the algorithm, or that a model wrote this.',
-    'Plain prose only, no headings, no bullet points, no markdown.',
-    'Write in {{language}}.',
-    'Reply with JSON only: {"essay": "..."}.',
-  ].join('\n');
-}
-
-function buildYearReviewSourcePrompt({ year, pages, songs, part, wantOpening, song, lyrics, facts }) {
-  const lines = ['Part: ' + (part === 'letter'
-    ? 'the closing letter'
-    : (part === 'anthem' ? 'the song of the year' : (part === 'unheard' ? 'the songs left behind' : 'the page sentences'))), 'Year: ' + year];
-  if (part === 'unheard') {
-    lines.push('The familiar artists and what they left unplayed:');
-    lines.push(facts);
-    return lines.join('\n');
-  }
-  if (part === 'anthem') {
-    lines.push('Song of the year: "' + song.title + '" - ' + song.artist);
-    lines.push('Lyrics (timings and translation markers removed):');
-    lines.push(lyrics);
-    return lines.join('\n');
-  }
-  if (part !== 'letter') {
-    lines.push('Opening: ' + (wantOpening ? 'one line for the year' : 'not needed this time - return an empty string'));
-  }
-  pages.forEach(page => {
-    lines.push('Page "' + page.key + '": ' + page.facts);
-  });
-  if (songs.length > 0) {
-    lines.push('Most played songs:');
-    songs.forEach((song, index) => {
-      const snippet = song.snippet ? ' | lines: ' + song.snippet : '';
-      lines.push((index + 1) + '. "' + song.title + '" - ' + song.artist + ' (' + song.plays + ' plays)' + snippet);
-    });
-  }
-  return lines.join('\n');
-}
-
 ipcMain.handle('ai-year-review', firstParty('ai-year-review', async (event, payload) => {
+  const scope = payload && payload.scope === 'career' ? 'career' : 'year';
   const year = payload && Number.isFinite(payload.year) ? Math.trunc(payload.year) : new Date().getUTCFullYear();
+  const throughDay = payload && Number.isFinite(payload.throughDay) ? Math.trunc(payload.throughDay) : null;
   const pages = payload && Array.isArray(payload.pages)
     ? payload.pages
       .map(page => ({
@@ -6561,7 +6484,7 @@ ipcMain.handle('ai-year-review', firstParty('ai-year-review', async (event, payl
   const useSystemProxy = store.get('USE_SYSTEM_PROXY_FOR_AI') || false;
   const customFetch = (url, options) => fetchWithOptionalSystemProxy(url, options, useSystemProxy);
   const provider = store.get('AI_PROVIDER') || 'gemini';
-  console.log('[ai-year-review] writing the ' + part + ' for ' + year + ' via ' + provider);
+  console.log('[ai-year-review] writing the ' + part + ' for ' + (scope === 'career' ? 'career' : year) + ' via ' + provider);
   try {
     const raw = await runAiJsonCompletion({
       store: aiCredentials.settingsView,
@@ -6570,14 +6493,16 @@ ipcMain.handle('ai-year-review', firstParty('ai-year-review', async (event, payl
       systemPrompt: aiSystemPrompt(
         'year-review',
         part === 'letter'
-          ? buildYearReviewLetterSystemPrompt()
+          ? buildYearReviewLetterSystemPrompt(scope)
           : (part === 'anthem'
-            ? buildYearReviewAnthemSystemPrompt()
-            : (part === 'unheard' ? buildYearReviewUnheardSystemPrompt() : buildYearReviewLinesSystemPrompt())),
+            ? buildYearReviewAnthemSystemPrompt(scope)
+            : (part === 'unheard' ? buildYearReviewUnheardSystemPrompt(scope) : buildYearReviewLinesSystemPrompt(scope))),
         describePromptLanguage(language),
       ),
       sourcePrompt: buildYearReviewSourcePrompt({
+        scope,
         year,
+        throughDay,
         pages,
         songs,
         part,

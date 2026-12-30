@@ -5,6 +5,9 @@ import {
     MIN_REVIEW_DAILY_ROWS,
     TOP_CREDITS_LIMIT,
     TOP_SONGS_LIMIT,
+    buildCareerPages,
+    buildCareerReviewRecord,
+    buildCareerStats,
     buildYearPages,
     buildYearReviewRecord,
     buildYearStats,
@@ -19,6 +22,7 @@ import {
     yearOfDay,
     type YearReviewSources,
 } from '../../../src/services/yearReview/buildYearReview';
+import { dayOf } from '../../../src/services/history/historyDay';
 
 // 年度总结的纯函数：所有断言都只吃「日行 + 明细 + 曲库快照 + 歌单」，不碰数据库。
 const DAY_MS = 86_400_000;
@@ -97,20 +101,40 @@ describe('year boundaries', () => {
         expect(monthOfDay(dayIn(2024, 12, 31))).toBe('2024-12');
     });
 
-    it('calls the current year by Beijing time, not by UTC', () => {
-        // 北京时间 2026-01-01 00:30（UTC 还是 2025-12-31 16:30）：听众日还没换年。
-        expect(reviewYearOf(Date.UTC(2025, 11, 31, 16, 30))).toBe(2025);
-        // 北京时间 2026-01-01 04:30：过了 04:00 的换日线，属于 2026。
-        expect(reviewYearOf(Date.UTC(2025, 11, 31, 20, 30))).toBe(2026);
-        // 北京时间 2025-12-31 23:59:59：仍是 2025。
-        expect(reviewYearOf(Date.UTC(2025, 11, 31, 15, 59, 59))).toBe(2025);
+    it('calls the current year by the listener day on this device, not by UTC', () => {
+        // 凌晨 4 点前仍属于前一天，所以跨年夜与天亮后是两个年份。
+        const lateEvening = new Date(2025, 11, 31, 23, 30, 0, 0).getTime();
+        const stillNewYearsEve = new Date(2026, 0, 1, 3, 59, 59, 0).getTime();
+        const afterDawn = new Date(2026, 0, 1, 4, 0, 0, 0).getTime();
+        expect(reviewYearOf(lateEvening)).toBe(2025);
+        expect(reviewYearOf(stillNewYearsEve)).toBe(2025);
+        expect(reviewYearOf(afterDawn)).toBe(2026);
     });
 
-    it('keeps the year stable across the 04:00 boundary', () => {
-        const before = reviewYearOf(Date.UTC(2025, 11, 31, 19, 59)); // 北京 03:59
-        const after = reviewYearOf(Date.UTC(2025, 11, 31, 20, 0)); // 北京 04:00
-        expect(before).toBe(2025);
-        expect(after).toBe(2026);
+    it('keeps the year consistent with the listener day across the 04:00 boundary', () => {
+        const before = new Date(2025, 11, 31, 23, 59, 0, 0).getTime();
+        const after = new Date(2026, 0, 1, 4, 0, 0, 0).getTime();
+        expect(reviewYearOf(before)).toBe(2025);
+        expect(reviewYearOf(after)).toBe(2026);
+        expect(reviewYearOf(before)).toBe(yearOfDay(dayOf(before)));
+        expect(reviewYearOf(after)).toBe(yearOfDay(dayOf(after)));
+    });
+
+    it('uses the same listener year across UTC, UTC+7 and UTC+8', () => {
+        const original = Intl.DateTimeFormat().resolvedOptions().timeZone;
+        try {
+            for (const zone of ['UTC', 'Asia/Bangkok', 'Asia/Shanghai']) {
+                process.env.TZ = zone;
+                const newYearBeforeDawn = new Date(2026, 0, 1, 3, 59, 0, 0).getTime();
+                const newYearAfterDawn = new Date(2026, 0, 1, 4, 0, 0, 0).getTime();
+                expect(reviewYearOf(newYearBeforeDawn), zone).toBe(2025);
+                expect(reviewYearOf(newYearAfterDawn), zone).toBe(2026);
+                expect(reviewYearOf(newYearBeforeDawn), zone).toBe(yearOfDay(dayOf(newYearBeforeDawn)));
+                expect(reviewYearOf(newYearAfterDawn), zone).toBe(yearOfDay(dayOf(newYearAfterDawn)));
+            }
+        } finally {
+            process.env.TZ = original;
+        }
     });
 });
 
@@ -364,5 +388,76 @@ describe('signature and available years', () => {
             { ...row(dayIn(2022, 1, 1), 'c'), plays: 0 },
         ];
         expect(reviewYearsFromDaily(daily)).toEqual([2025, 2023]);
+    });
+});
+
+describe('career review', () => {
+    const today = dayIn(2026, 12, 31);
+    const daily = [
+        row(dayIn(2022, 5, 1), 'early'),
+        row(dayIn(2024, 3, 1), 'pop', 5, 900_000),
+        row(dayIn(2026, 1, 5), 'rock', 3, 500_000),
+    ];
+    const events = [
+        event(2024, 3, 1, 23, 'pop'),
+        event(2026, 1, 5, 9, 'rock'),
+    ];
+    const songs = [
+        song('early', { addedAt: dayIn(2022, 1, 1) * DAY_MS, releaseYear: 1999 }),
+        song('pop', { addedAt: dayIn(2024, 1, 10) * DAY_MS, releaseYear: 2016 }),
+        song('rock', { addedAt: dayIn(2025, 1, 10) * DAY_MS, releaseYear: 1979 }),
+        song('unplayed', { addedAt: dayIn(2025, 2, 10) * DAY_MS, releaseYear: 2020 }),
+    ];
+
+    it('adds up every year in play_daily and fills the empty years', () => {
+        const stats = buildCareerStats(daily, today);
+        expect(stats.year).toBe(2022);
+        expect(stats.plays).toBe(9);
+        expect(stats.songs).toBe(3);
+        expect(stats.dailyRows).toBe(3);
+        expect(stats.encounterDay).toBe(dayIn(2022, 5, 1));
+        expect(stats.throughDay).toBe(today);
+        const pages = buildCareerPages(stats, sources({ daily, events, songs }), today);
+        const span = pages.find(page => page.kind === 'span');
+        if (!span || span.kind !== 'span') throw new Error('missing span page');
+        expect(span.months).toEqual([]);
+        expect(span.yearBuckets?.map(bucket => [bucket.year, bucket.plays])).toEqual([
+            [2022, 1], [2023, 0], [2024, 5], [2025, 0], [2026, 3],
+        ]);
+        expect(span.longestSessionMs).toBe(120_000);
+    });
+
+    it('uses the all-time anthem and its first/last listener day', () => {
+        const stats = buildCareerStats(daily, today);
+        const pages = buildCareerPages(stats, sources({ daily, events, songs }), today);
+        const anthem = pages.find(page => page.kind === 'anthem');
+        if (!anthem || anthem.kind !== 'anthem') throw new Error('missing anthem page');
+        expect(anthem.song.id).toBe('pop');
+        expect(anthem.firstPlayedDay).toBe(dayIn(2024, 3, 1));
+        expect(anthem.lastPlayedDay).toBe(dayIn(2024, 3, 1));
+    });
+
+    it('counts every non-builtin rating shelf, not only shelves made this year', () => {
+        const playlists = [
+            { kind: 'manual' as const, builtinStars: 4, songIds: ['pop'], createdAt: 0 },
+            { kind: 'manual' as const, songIds: ['rock'], createdAt: 1 },
+        ];
+        const stats = buildCareerStats(daily, today);
+        const pages = buildCareerPages(stats, sources({ daily, events, songs, playlists }), today);
+        const ratings = pages.find(page => page.kind === 'ratings');
+        if (!ratings || ratings.kind !== 'ratings') throw new Error('missing ratings page');
+        expect(ratings.newPlaylists).toBe(2);
+    });
+
+    it('freezes a career record with its own id and signature scope', () => {
+        const record = buildCareerReviewRecord(sources({ daily, events, songs }), today, 1_700_000_000_000);
+        expect(record.id).toBe('career');
+        expect(record.scope).toBe('career');
+        expect(record.year).toBe(2022);
+        expect(record.signature).toBe(reviewSignature(record.stats, 'career'));
+        expect(record.signature).not.toBe(reviewSignature(record.stats, 'year'));
+        expect(record.pages.map(page => page.key)).toEqual([
+            'encounter', 'span', 'rhythm', 'anthem', 'top-songs', 'credits', 'unheard', 'letter',
+        ]);
     });
 });

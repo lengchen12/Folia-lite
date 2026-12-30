@@ -7,7 +7,7 @@
 
 import { appDatabase } from '../appDatabase';
 import { yearReviewAiOn } from '../../stores/useSmartPlaylistSettingsStore';
-import type { YearReviewPage, YearReviewRecord } from '../../types/yearReview';
+import type { YearReviewPage, YearReviewRecord, YearReviewScope } from '../../types/yearReview';
 
 export interface YearReviewProse {
     opening: string;
@@ -36,7 +36,21 @@ const songLine = (song: { title: string; artist: string; plays: number }): strin
     `"${song.title}" by ${song.artist} (${song.plays} plays)`
 );
 
-const factsOfPage = (page: YearReviewPage): string | null => {
+const scopeOf = (record: YearReviewRecord): YearReviewScope => (
+    record.scope === 'career' || record.id === 'career' ? 'career' : 'year'
+);
+
+const sourcePayload = (record: YearReviewRecord) => {
+    const scope = scopeOf(record);
+    return {
+        scope,
+        ...(scope === 'year' ? { year: record.year } : {}),
+        throughDay: record.throughDay,
+    };
+};
+
+const factsOfPage = (page: YearReviewPage, scope: YearReviewScope): string | null => {
+    const period = scope === 'career' ? 'over the whole career so far' : 'this year';
     switch (page.kind) {
         case 'encounter':
             return `first listened on ${page.firstDay} (${page.daysSinceFirstDay} days ago), heard on ${page.daysListened} days since`;
@@ -51,13 +65,13 @@ const factsOfPage = (page: YearReviewPage): string | null => {
         case 'credits':
             return `top artists: ${page.artists.map(entry => entry.name).join(', ') || 'none'}; top albums: ${page.albums.slice(0, 3).map(entry => `${entry.name} · ${entry.artist}`).join('; ') || 'none'}; decades: ${page.decades.filter(entry => entry.plays > 0).map(entry => `${entry.key} ${entry.plays}`).join(', ')}`;
         case 'ratings':
-            return `ratings: ${page.counts.map(entry => `${entry.rating} hearts ${entry.songs}`).join(', ')}; playlists made this year ${page.newPlaylists}`;
+            return `ratings: ${page.counts.map(entry => `${entry.rating} hearts ${entry.songs}`).join(', ')}; playlists made ${scope === 'career' ? 'over the whole career' : 'this year'} ${page.newPlaylists}`;
         case 'unheard': {
             const groups = Array.isArray(page.groups) ? page.groups : [];
             const familiar = groups.map(group => `${group.artist} (${group.plays} plays)`).join(', ');
             return familiar
-                ? `familiar artists: ${familiar}; ${page.unheardTotal} of their songs never played this year`
-                : `${page.addedThisYear ?? 0} songs added this year, ${page.unheardTotal} not heard yet`;
+                ? `familiar artists: ${familiar}; ${page.unheardTotal} of their songs never played ${period}`
+                : `${page.addedThisYear ?? 0} songs added ${period}, ${page.unheardTotal} not heard yet`;
         }
         case 'letter':
             return null;
@@ -130,7 +144,7 @@ const cleanPages = (value: unknown): Record<string, string> => {
 
 const pagesOf = (record: YearReviewRecord): Array<{ key: string; facts: string }> => record.pages
     .flatMap(page => {
-        const facts = factsOfPage(page);
+        const facts = factsOfPage(page, scopeOf(record));
         return facts === null ? [] : [{ key: page.key, facts }];
     })
     .slice(0, MAX_PAGES);
@@ -166,7 +180,7 @@ export const requestYearReviewLines = async (
         const first = index === 0;
         try {
             const result = await window.electron?.generateYearReview?.({
-                year: record.year,
+                ...sourcePayload(record),
                 language,
                 part: 'lines',
                 wantOpening: first,
@@ -224,7 +238,7 @@ export const requestYearAnthemEssay = async (
     if (!lyrics) return null;
     try {
         const result = await window.electron?.generateYearReview?.({
-            year: record.year,
+            ...sourcePayload(record),
             language,
             part: 'anthem-essay',
             pages: [],
@@ -243,6 +257,7 @@ export const requestYearAnthemEssay = async (
 const unheardFactsOf = (record: YearReviewRecord): string | null => {
     const page = record.pages.find(candidate => candidate.kind === 'unheard');
     if (!page) return null;
+    const period = scopeOf(record) === 'career' ? 'over the whole career' : 'this year';
     const groups = Array.isArray(page.groups) ? page.groups : [];
     // 旧快照是平铺形状（只有 unheard 列表、没有 groups）：照样写小作文，
     // 只是拿不到「听了这位歌手多少次」，那就只报歌名与总数。
@@ -250,12 +265,12 @@ const unheardFactsOf = (record: YearReviewRecord): string | null => {
         const flat = Array.isArray(page.unheard) ? page.unheard : [];
         if (flat.length === 0) return null;
         const titles = flat.slice(0, 20).map(song => `"${song.title}" by ${song.artist}`).join(', ');
-        return `${page.unheardTotal ?? flat.length} songs never played this year, among them: ${titles}`
+        return `${page.unheardTotal ?? flat.length} songs never played ${period}, among them: ${titles}`
             .slice(0, MAX_UNHEARD_FACTS_CHARS)
             .trim();
     }
     const lines = groups.map(group => (
-        `${group.artist} (${group.plays} plays this year), never played: ${group.songs.map(song => `"${song.title}"`).join(', ')}`
+        `${group.artist} (${group.plays} plays ${period}), never played: ${group.songs.map(song => `"${song.title}"`).join(', ')}`
     ));
     const facts = lines.join('\n').slice(0, MAX_UNHEARD_FACTS_CHARS).trim();
     return facts || null;
@@ -275,7 +290,7 @@ export const requestUnheardEssay = async (
     if (!facts) return null;
     try {
         const result = await window.electron?.generateYearReview?.({
-            year: record.year,
+            ...sourcePayload(record),
             language,
             part: 'unheard-essay',
             pages: [],
@@ -305,7 +320,7 @@ export const requestYearReviewLetter = async (
     const snippets = await collectSnippets(songs.map(song => song.id));
     try {
         const result = await window.electron?.generateYearReview?.({
-            year: record.year,
+            ...sourcePayload(record),
             language,
             part: 'letter',
             pages,

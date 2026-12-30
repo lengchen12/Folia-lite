@@ -133,6 +133,7 @@ const OptionButton: React.FC<Pick<OptionRowProps, 'compact' | 'reducedMotion' | 
         aria-setsize={setSize}
         aria-posinset={setSize === undefined ? undefined : index + 1}
         data-option-index={index}
+        data-value={option.value}
         data-active={isActive ? 'true' : undefined}
         tabIndex={-1}
         onClick={() => onSelect(option.value)}

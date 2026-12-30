@@ -28,6 +28,7 @@
 - [plans/lyrics-forced-alignment.md](plans/lyrics-forced-alignment.md)：歌词强制对齐（M3-26）——模型实际身份、按行给窗口的链路、起点标注与质量检测已落、Qwen3-ForcedAligner 三条接入路线与代价
 - [plans/song-rating.md](plans/song-rating.md) — 评级与五个内置歌单：五颗心、一首歌一档、点击循环与启动归一（2026-12-04）
 - [plans/year-in-review.md](plans/year-in-review.md) — 年度总结：点一次算一次存一份的十页「你的这一年」，数据源盘点、冻结模型、页面清单、文案模板与 LLM 润色、P1–P5 与不做清单（2026-12-05，计划中）
+- [plans/year-review-persistence-career.md](plans/year-review-persistence-career.md) — 年度盘点延伸：永久留档与任意年份回看、AI 文案独立刷新、同版式的「生涯汇总」（2026-12-29，已完成）
 - [plans/lyrics-workspace.md](plans/lyrics-workspace.md) — 歌词工作台（M3-24）：五分区、草稿机制、审核与 diff、切片与验收
 - [plans/metadata-workspace.md](plans/metadata-workspace.md) — 元数据工作台（第一版）：总览与缺失筛查、歌词三态、512 封面为什么要显式量、自绘下拉的原因
 - [plans/lyric-timing-fusion.md](plans/lyric-timing-fusion.md) — 逐字时间的三层证据（MFA 字级 / 人声起音 / 节拍网格）：融合规则、Beat This 只做约束不做决定、P0–P4 分期与不做清单
@@ -66,7 +67,8 @@
 | [plans/release-notes-0.8.4-261221.md](plans/release-notes-0.8.4-261221.md) | 0.8.4-261221 发布说明：音频工作台「看这眼」可视化升级（4096 点频谱、实时保持/平均、整曲频谱图、六频段能量、响度、整曲波形与立体声相位）、均衡器卡片与听歌页整理、匹配旧歌曲增强、关于页精简、审计修补；门禁与注意事项 | 历史 |
 | [plans/release-notes-0.8.4-261223.md](plans/release-notes-0.8.4-261223.md) | 0.8.4-261223 发布说明（重制）：局域网 K 歌遥控（默认关闭的 32110 入站 hub、二维码/PIN 多手机会话、点歌与舞台、三态人声与调音）、批量伴奏与分轨预设改进、元数据问题分页、HiFi 回切修复、Pixi 可视化 CSP 兼容与随机背景下手动切换修复、README 增补；门禁与注意事项 | 历史 |
 | [plans/release-notes-0.8.4-261224.md](plans/release-notes-0.8.4-261224.md) | 0.8.4-261224 发布说明：歌曲匹配优化（重复检测/合并/文件核对）、歌词原文译文与手动指定语言、HiFi 短暂提示音容错、数据缓存清理与界面紧凑整理；门禁与注意事项 | 历史 |
-| [plans/release-notes-0.8.6-261229.md](plans/release-notes-0.8.6-261229.md) | 0.8.6-261229 发布说明：歌词工作台与 AMLL 在线歌词源、批量导出侧车、FIA 歌词编辑器、上游 0.8.6 同步、歌词时间轴校正、重复歌曲整组合并与自动认领、元数据高评分低质量筛选；门禁与注意事项 | 当前 |
+| [plans/release-notes-0.8.6-261229.md](plans/release-notes-0.8.6-261229.md) | 0.8.6-261229 发布说明：歌词工作台与 AMLL 在线歌词源、批量导出侧车、FIA 歌词编辑器、上游 0.8.6 同步、歌词时间轴校正、重复歌曲整组合并与自动认领、元数据高评分低质量筛选；门禁与注意事项 | 历史 |
+| [plans/release-notes-0.8.6-261230.md](plans/release-notes-0.8.6-261230.md) | 0.8.6-261230 发布说明：年度回顾永久留档与任意年份回看、生涯汇总、AI 文案独立刷新与生涯作用域、跨年口径统一；修复与注意事项 | 当前 |
 | [plans/release-notes-0.8.2.md](plans/release-notes-0.8.2.md) | 0.8.2 发布说明：0.1.0 以来的歌词重构、曲目档案与「匹配旧歌曲」、探索墙与年度盘点、版本号与上游 0.8.2 的关系、已知限制 | 历史 |
 | [component-tests.md](component-tests.md) | Playwright 组件回归：组件 218/218；`test/ui` 93 过 + 5 隔离 | 现行 |
 | [client-logging.md](client-logging.md) | 日志规范（`[模块名]` 前缀、脱敏） | 现行 |

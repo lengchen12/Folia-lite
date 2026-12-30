@@ -890,7 +890,10 @@ declare global {
       }) => Promise<{ review: string; provider?: string }>;
       /** 年度盘点的文案：两次调用（句子 / 信），一半成功也能用；数字全由本地算好。 */
       generateYearReview?: (payload: {
-        year: number;
+        scope?: 'year' | 'career';
+        year?: number;
+        /** 冻结记录覆盖到的听众日序号；生涯提示词用它标注 all time through 日期。 */
+        throughDay?: number;
         language?: string;
         part?: 'lines' | 'letter' | 'anthem-essay' | 'unheard-essay';
         /** 「年度之歌」那一页的小作文：标题、歌手与正文歌词（已去时间戳）。 */

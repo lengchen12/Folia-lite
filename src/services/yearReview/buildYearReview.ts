@@ -11,6 +11,7 @@
 // 这里的 day 是 `historyDay.ts` 的日序号，不是时间戳。
 import type { LocalSong } from '../../types';
 import type { PlayDaily, PlayEvent } from '../../types/localHistory';
+import { dayOf } from '../history/historyDay';
 import type {
     YearReviewAnthemPage,
     YearReviewCreditEntry,
@@ -22,6 +23,7 @@ import type {
     YearReviewRatingsPage,
     YearReviewRecord,
     YearReviewRhythmPage,
+    YearReviewScope,
     YearReviewSongSnapshot,
     YearReviewSpanPage,
     YearReviewStats,
@@ -34,8 +36,6 @@ import { ratingOfShelf, type SongRating } from '../ratingNames';
 export const DAY_MS = 86_400_000;
 /** 少于这么多条日行就不给生成：数据太稀，写出来的「这一年」会像假的。 */
 export const MIN_REVIEW_DAILY_ROWS = 50;
-/** 记录的清理口径：只留最近三年 + 当前年。 */
-export const REVIEW_RETENTION_YEARS = 3;
 /** 口径版本：改算法就加一，签名跟着变，旧记录会提示「可更新」。 */
 export const SIGNATURE_VERSION = 1;
 /** Top 榜与艺人/专辑榜的长度。 */
@@ -71,20 +71,11 @@ export const dayToDate = (day: number): Date => new Date(day * DAY_MS);
 
 export const yearOfDay = (day: number): number => dayToDate(day).getUTCFullYear();
 
-/** 北京的固定偏移：年度盘点的年界只认北京时间，不随设备时区漂。 */
-export const BEIJING_OFFSET_MS = 8 * 60 * 60 * 1000;
-/** 与 `historyDay.ts` 同一条换日规则：一天从 04:00 开始。 */
-const DAY_BEGINS_MS = 4 * 60 * 60 * 1000;
-
 /**
- * 「现在」属于盘点里的哪一年。
- *
- * 日行本身是按设备时钟记的（`dayOf` 带设备时区），这里是给「当前年」用的判定：
- * 北京时间 1 月 1 日 04:00 之前仍算上一年，与「一个晚上跨过午夜还是同一天」一致。
- * 目标用户在国内，设备时区通常就是北京；显式写死偏移是为了不把年界交给设备设置。
+ * 「现在」属于盘点里的哪一年：直接沿用听众日（设备本地时间 04:00 换日），
+ * 与 play_daily.day 的写入口径完全一致，不在跨年边界上产生时区错位。
  */
-export const reviewYearOf = (at: number): number =>
-    new Date(Math.floor((at + BEIJING_OFFSET_MS - DAY_BEGINS_MS) / DAY_MS) * DAY_MS).getUTCFullYear();
+export const reviewYearOf = (at: number): number => yearOfDay(dayOf(at));
 
 /** 某一年的日序号闭区间（按听众日）。 */
 export const yearBounds = (year: number): { from: number; to: number } => ({
@@ -189,6 +180,45 @@ export const canGenerateReview = (stats: YearReviewStats): boolean => (
     stats.dailyRows > MIN_REVIEW_DAILY_ROWS
 );
 
+/** 全部生涯（所有保留的 play_daily）的数字。 */
+export const buildCareerStats = (
+    daily: readonly PlayDaily[],
+    today: number,
+): YearReviewStats => {
+    let plays = 0;
+    let completed = 0;
+    let skipped = 0;
+    let heardMs = 0;
+    const songs = new Set<string>();
+    const listenedDays = new Set<number>();
+    let encounterDay: number | null = null;
+    for (const row of daily) {
+        plays += row.plays;
+        completed += row.completed;
+        skipped += row.skipped;
+        heardMs += row.heardMs;
+        if (row.plays > 0) {
+            songs.add(row.songId);
+            listenedDays.add(row.day);
+            if (encounterDay === null || row.day < encounterDay) encounterDay = row.day;
+        }
+    }
+    const days = [...listenedDays].sort((left, right) => left - right);
+    return {
+        year: encounterDay === null ? yearOfDay(today) : yearOfDay(encounterDay),
+        throughDay: today,
+        encounterDay,
+        daysListened: days.length,
+        plays,
+        completed,
+        skipped,
+        heardMs,
+        songs: songs.size,
+        longestStreak: longestRunOf(days),
+        dailyRows: daily.length,
+    };
+};
+
 const monthsOf = (daily: readonly PlayDaily[], year: number): YearReviewSpanPage['months'] => {
     const buckets = new Map<string, { month: string; plays: number; heardMs: number }>();
     for (let month = 0; month < 12; month += 1) {
@@ -197,6 +227,25 @@ const monthsOf = (daily: readonly PlayDaily[], year: number): YearReviewSpanPage
     }
     for (const row of dailyRowsOfYear(daily, year)) {
         const bucket = buckets.get(monthOfDay(row.day));
+        if (!bucket) continue;
+        bucket.plays += row.plays;
+        bucket.heardMs += row.heardMs;
+    }
+    return [...buckets.values()];
+};
+
+const yearBucketsOf = (
+    daily: readonly PlayDaily[],
+    fromYear: number,
+    toYear: number,
+): NonNullable<YearReviewSpanPage['yearBuckets']> => {
+    const buckets = new Map<number, { year: number; plays: number; heardMs: number }>();
+    for (let year = fromYear; year <= toYear; year += 1) {
+        buckets.set(year, { year, plays: 0, heardMs: 0 });
+    }
+    for (const row of daily) {
+        const year = yearOfDay(row.day);
+        const bucket = buckets.get(year);
         if (!bucket) continue;
         bucket.plays += row.plays;
         bucket.heardMs += row.heardMs;
@@ -238,6 +287,23 @@ const talliesOfYear = (
     return tallies;
 };
 
+/** 全部生涯每首歌（按 canonical id）的听量。 */
+const talliesOfAll = (
+    daily: readonly PlayDaily[],
+    canonicalIds: ReadonlyMap<string, string>,
+): Map<string, SongTally> => {
+    const tallies = new Map<string, SongTally>();
+    for (const row of daily) {
+        if (row.plays <= 0) continue;
+        const songId = canonicalOf(row.songId, canonicalIds);
+        const tally = tallies.get(songId) ?? { plays: 0, heardMs: 0 };
+        tally.plays += row.plays;
+        tally.heardMs += row.heardMs;
+        tallies.set(songId, tally);
+    }
+    return tallies;
+};
+
 /** 曲库快照：canonical id 优先（重复导入时用正本那条的元数据）。 */
 const songsById = (songs: readonly LocalSong[], canonicalIds: ReadonlyMap<string, string>): Map<string, LocalSong> => {
     const index = new Map<string, LocalSong>();
@@ -263,6 +329,13 @@ const snapshotOf = (song: LocalSong, tally: SongTally): YearReviewSongSnapshot =
 
 const rankedSnapshots = (sources: YearReviewSources, year: number): YearReviewSongSnapshot[] => {
     const tallies = talliesOfYear(sources.daily, sources.canonicalIds, year);
+    return rankedSnapshotsOf(sources, tallies);
+};
+
+const rankedSnapshotsOf = (
+    sources: YearReviewSources,
+    tallies: ReadonlyMap<string, SongTally>,
+): YearReviewSongSnapshot[] => {
     const catalog = songsById(sources.songs, sources.canonicalIds);
     const rows: YearReviewSongSnapshot[] = [];
     for (const [songId, tally] of tallies) {
@@ -333,6 +406,33 @@ const buildSpanPage = (
     };
 };
 
+const buildCareerSpanPage = (
+    stats: YearReviewStats,
+    daily: readonly PlayDaily[],
+    events: readonly PlayEvent[],
+    today: number,
+): YearReviewSpanPage => {
+    let longestSessionMs: number | null = null;
+    for (const event of events) {
+        if (longestSessionMs === null || event.heardMs > longestSessionMs) longestSessionMs = event.heardMs;
+    }
+    const toYear = Math.max(stats.year, yearOfDay(today));
+    return {
+        kind: 'span',
+        key: 'span',
+        year: stats.year,
+        plays: stats.plays,
+        completed: stats.completed,
+        songs: stats.songs,
+        heardMs: stats.heardMs,
+        daysListened: stats.daysListened,
+        longestStreak: stats.longestStreak,
+        longestSessionMs,
+        months: [],
+        yearBuckets: yearBucketsOf(daily, stats.year, toYear),
+    };
+};
+
 const buildAnthemPage = (
     ranked: readonly YearReviewSongSnapshot[],
     events: readonly PlayEvent[],
@@ -348,6 +448,39 @@ const buildAnthemPage = (
         if (lastPlayedAt === null || event.startedAt > lastPlayedAt) lastPlayedAt = event.startedAt;
     }
     return { kind: 'anthem', key: 'anthem', song: anthem, firstPlayedAt, lastPlayedAt };
+};
+
+const buildCareerAnthemPage = (
+    ranked: readonly YearReviewSongSnapshot[],
+    daily: readonly PlayDaily[],
+    events: readonly PlayEvent[],
+    canonicalIds: ReadonlyMap<string, string>,
+): YearReviewAnthemPage | null => {
+    const anthem = ranked.at(0);
+    if (!anthem) return null;
+    let firstPlayedAt: number | null = null;
+    let lastPlayedAt: number | null = null;
+    let firstPlayedDay: number | null = null;
+    let lastPlayedDay: number | null = null;
+    for (const event of events) {
+        if (canonicalOf(event.songId, canonicalIds) !== anthem.id) continue;
+        if (firstPlayedAt === null || event.startedAt < firstPlayedAt) firstPlayedAt = event.startedAt;
+        if (lastPlayedAt === null || event.startedAt > lastPlayedAt) lastPlayedAt = event.startedAt;
+    }
+    for (const row of daily) {
+        if (row.plays <= 0 || canonicalOf(row.songId, canonicalIds) !== anthem.id) continue;
+        if (firstPlayedDay === null || row.day < firstPlayedDay) firstPlayedDay = row.day;
+        if (lastPlayedDay === null || row.day > lastPlayedDay) lastPlayedDay = row.day;
+    }
+    return {
+        kind: 'anthem',
+        key: 'anthem',
+        song: anthem,
+        firstPlayedAt,
+        lastPlayedAt,
+        firstPlayedDay,
+        lastPlayedDay,
+    };
 };
 
 const buildTopSongsPage = (ranked: readonly YearReviewSongSnapshot[]): YearReviewTopSongsPage | null => {
@@ -414,11 +547,10 @@ const buildCreditsPage = (ranked: readonly YearReviewSongSnapshot[]): YearReview
     };
 };
 
-const buildRatingsPage = (
+const ratingsCountsOf = (
     playlists: readonly YearReviewShelf[],
     canonicalIds: ReadonlyMap<string, string>,
-    year: number,
-): YearReviewRatingsPage | null => {
+): Array<{ rating: SongRating; songs: number }> => {
     const highest = new Map<string, SongRating>();
     for (const playlist of playlists) {
         const rating = ratingOfShelf(playlist);
@@ -429,10 +561,18 @@ const buildRatingsPage = (
             if (current === undefined || rating > current) highest.set(songId, rating);
         }
     }
-    const counts = ([5, 4, 3, 2, 1] as SongRating[]).map(rating => ({
+    return ([5, 4, 3, 2, 1] as SongRating[]).map(rating => ({
         rating,
         songs: [...highest.values()].filter(value => value === rating).length,
     }));
+};
+
+const buildRatingsPage = (
+    playlists: readonly YearReviewShelf[],
+    canonicalIds: ReadonlyMap<string, string>,
+    year: number,
+): YearReviewRatingsPage | null => {
+    const counts = ratingsCountsOf(playlists, canonicalIds);
     const { from } = yearBounds(year);
     const yearStartMs = from * DAY_MS;
     const yearEndMs = (yearBounds(year).to + 1) * DAY_MS;
@@ -443,20 +583,29 @@ const buildRatingsPage = (
     return { kind: 'ratings', key: 'ratings', counts, newPlaylists };
 };
 
-const buildUnheardPage = (
+const buildCareerRatingsPage = (
+    playlists: readonly YearReviewShelf[],
+    canonicalIds: ReadonlyMap<string, string>,
+): YearReviewRatingsPage | null => {
+    const counts = ratingsCountsOf(playlists, canonicalIds);
+    const newPlaylists = playlists.filter(playlist => !playlist.builtin).length;
+    if (counts.every(row => row.songs === 0) && newPlaylists === 0) return null;
+    return { kind: 'ratings', key: 'ratings', counts, newPlaylists };
+};
+
+const unheardPageOf = (
     sources: YearReviewSources,
-    year: number,
+    tallies: ReadonlyMap<string, SongTally>,
 ): YearReviewUnheardPage | null => {
-    const tallies = talliesOfYear(sources.daily, sources.canonicalIds, year);
     const catalog = songsById(sources.songs, sources.canonicalIds);
     if (catalog.size === 0) return null;
 
     const artistOf = (song: LocalSong): string => primaryArtistOf(song) || 'Unknown artist';
     const playsByArtist = new Map<string, number>();
-    const playedThisYear = new Set<string>();
+    const playedSongs = new Set<string>();
     for (const [songId, tally] of tallies) {
         if (tally.plays <= 0) continue;
-        playedThisYear.add(songId);
+        playedSongs.add(songId);
         const song = catalog.get(songId);
         if (!song) continue;
         const artist = artistOf(song);
@@ -471,7 +620,7 @@ const buildUnheardPage = (
 
     const songsByArtist = new Map<string, LocalSong[]>();
     for (const song of catalog.values()) {
-        if (playedThisYear.has(song.id)) continue;
+        if (playedSongs.has(song.id)) continue;
         const artist = artistOf(song);
         const bucket = songsByArtist.get(artist);
         if (bucket) bucket.push(song);
@@ -508,6 +657,13 @@ const buildUnheardPage = (
         groups,
     };
 };
+
+const buildUnheardPage = (
+    sources: YearReviewSources,
+    year: number,
+): YearReviewUnheardPage | null => (
+    unheardPageOf(sources, talliesOfYear(sources.daily, sources.canonicalIds, year))
+);
 
 const letterOf = (): YearReviewLetterPage => ({ kind: 'letter', key: 'letter' });
 
@@ -547,8 +703,42 @@ export const buildYearPages = (
     return pages;
 };
 
-export const reviewSignature = (stats: YearReviewStats): string => (
-    [SIGNATURE_VERSION, stats.year, stats.throughDay, stats.dailyRows, stats.plays, stats.songs].join('|')
+/** 生涯汇总的九页：与年度同版式，但统计全部生涯（明细只来自保留的最近三年）。 */
+export const buildCareerPages = (
+    stats: YearReviewStats,
+    sources: YearReviewSources,
+    today: number,
+): YearReviewPage[] => {
+    const encounter: YearReviewEncounterPage = {
+        kind: 'encounter',
+        key: 'encounter',
+        firstDay: stats.encounterDay ?? today,
+        daysSinceFirstDay: Math.max(0, today - (stats.encounterDay ?? today)),
+        daysListened: stats.daysListened,
+    };
+    const tallies = talliesOfAll(sources.daily, sources.canonicalIds);
+    const ranked = rankedSnapshotsOf(sources, tallies);
+    const pages: YearReviewPage[] = [encounter, buildCareerSpanPage(stats, sources.daily, sources.events, today)];
+    const rhythm = buildRhythmPage(sources.events);
+    if (rhythm) pages.push(rhythm);
+    const anthem = buildCareerAnthemPage(ranked, sources.daily, sources.events, sources.canonicalIds);
+    if (anthem) pages.push(anthem);
+    const topSongs = buildTopSongsPage(ranked);
+    if (topSongs) pages.push(topSongs);
+    const credits = buildCreditsPage(ranked);
+    if (credits) pages.push(credits);
+    const ratings = buildCareerRatingsPage(sources.playlists, sources.canonicalIds);
+    if (ratings) pages.push(ratings);
+    const unheard = unheardPageOf(sources, tallies);
+    if (unheard) pages.push(unheard);
+    pages.push(letterOf());
+    return pages;
+};
+
+export const reviewSignature = (stats: YearReviewStats, scope: YearReviewScope = 'year'): string => (
+    scope === 'career'
+        ? [SIGNATURE_VERSION, 'career', stats.throughDay, stats.dailyRows, stats.plays, stats.songs].join('|')
+        : [SIGNATURE_VERSION, stats.year, stats.throughDay, stats.dailyRows, stats.plays, stats.songs].join('|')
 );
 
 /** 纯拼装：给定来源与今天，得到一条可以写盘的记录（文案先留模板空串，P4 再填）。 */
@@ -561,11 +751,32 @@ export const buildYearReviewRecord = (
     const stats = buildYearStats(sources.daily, year, today);
     return {
         id: String(year),
+        scope: 'year',
         year,
         generatedAt,
         throughDay: stats.throughDay,
         signature: reviewSignature(stats),
         pages: buildYearPages(stats, sources, today),
+        stats,
+        prose: { source: 'template', opening: '', pages: {}, essay: '' },
+    };
+};
+
+/** 跨整个生涯的汇总记录；id 固定为 'career'，不参与年度列表与任何清理。 */
+export const buildCareerReviewRecord = (
+    sources: YearReviewSources,
+    today: number,
+    generatedAt = Date.now(),
+): YearReviewRecord => {
+    const stats = buildCareerStats(sources.daily, today);
+    return {
+        id: 'career',
+        scope: 'career',
+        year: stats.year,
+        generatedAt,
+        throughDay: stats.throughDay,
+        signature: reviewSignature(stats, 'career'),
+        pages: buildCareerPages(stats, sources, today),
         stats,
         prose: { source: 'template', opening: '', pages: {}, essay: '' },
     };

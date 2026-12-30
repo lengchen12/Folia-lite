@@ -1,10 +1,12 @@
-import React, { useCallback, useEffect, useMemo } from 'react';
+import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import type { CSSProperties } from 'react';
 import { useTranslation } from 'react-i18next';
-import { ChevronLeft, ChevronRight, X } from 'lucide-react';
+import { ChevronLeft, ChevronRight, RefreshCw, X } from 'lucide-react';
 import { FloatingPanelFrame } from '../floating-base/FloatingPanelFrame';
 import { SettingsKitThemeContext, settingsTokens } from '../modal/settings/kit/kitTheme';
 import { RatingHearts } from '../ui/RatingHeart';
+import { CustomSelect } from '../shared/CustomSelect';
+import type { CustomSelectOption } from '../shared/CustomSelectMenu';
 import { useThemeSettingsStore } from '../../stores/useThemeSettingsStore';
 import { useYearReviewStore, type YearReviewStatus } from '../../stores/useYearReviewStore';
 import type { Theme } from '../../types';
@@ -13,10 +15,12 @@ import type {
     YearReviewDecadeKey,
     YearReviewPage,
     YearReviewRecord,
+    YearReviewScope,
     YearReviewSongSnapshot,
     YearReviewStats,
 } from '../../types/yearReview';
 import { dayToDate, reviewYearOf } from '../../services/yearReview/buildYearReview';
+import { isYearReviewAiAvailable } from '../../services/yearReview/yearReviewAi';
 import { getLocalCoverAssetUrl } from '../../services/localCoverAssetUrl';
 import './yearReview.css';
 
@@ -173,17 +177,26 @@ const EncounterPageView: React.FC<{ page: Extract<YearReviewPage, { kind: 'encou
 
 const MONTHS = Array.from({ length: 12 }, (_, index) => index + 1);
 
-const SpanPageView: React.FC<{ page: Extract<YearReviewPage, { kind: 'span' }>; locale: string }> = ({ page, locale }) => {
+const SpanPageView: React.FC<{
+    page: Extract<YearReviewPage, { kind: 'span' }>;
+    locale: string;
+    scope: YearReviewScope;
+}> = ({ page, locale, scope }) => {
     const { t } = useTranslation();
     const monthLabels = useMemo(
         () => MONTHS.map(month => new Intl.DateTimeFormat(locale, { month: 'narrow' }).format(new Date(2024, month - 1, 1))),
         [locale],
     );
-    const peak = Math.max(1, ...page.months.map(row => row.plays));
+    const yearBuckets = page.yearBuckets ?? [];
+    const useYearBuckets = yearBuckets.length > 0;
+    const bars = useYearBuckets
+        ? yearBuckets.map(row => ({ key: `y${row.year}`, label: String(row.year), plays: row.plays, axis: String(row.year) }))
+        : page.months.map((row, index) => ({ key: row.month, label: row.month, plays: row.plays, axis: monthLabels[index] ?? '' }));
+    const peak = Math.max(1, ...bars.map(row => row.plays));
     const averagePlays = page.daysListened > 0 ? Math.round(page.plays / page.daysListened) : 0;
     return (
         <SheetPage kind="span">
-            <Kicker>{t('yearReview.spanKicker')}</Kicker>
+            <Kicker>{scope === 'career' ? t('yearReview.spanKickerCareer') : t('yearReview.spanKicker')}</Kicker>
             <div className="yr-headline">
                 <span className="yr-headline__value">{formatHours(page.heardMs)}</span>
                 <span className="yr-headline__unit">{t('yearReview.spanHoursUnit')}</span>
@@ -198,29 +211,38 @@ const SpanPageView: React.FC<{ page: Extract<YearReviewPage, { kind: 'span' }>; 
                 <Figure value={page.longestStreak} label={t('yearReview.spanStreak')} />
             </div>
             <div className="yr-chart-block">
-                <p className="yr-chart-title">{t('yearReview.spanMonths')}</p>
-                <div className="yr-chart" data-year-review-months="">
-                    {page.months.map(row => (
+                <p className="yr-chart-title">{useYearBuckets ? t('yearReview.spanYears') : t('yearReview.spanMonths')}</p>
+                <div
+                    className="yr-chart"
+                    data-year-review-months={useYearBuckets ? undefined : ''}
+                    data-year-review-years={useYearBuckets ? '' : undefined}
+                >
+                    {bars.map(row => (
                         <VBar
-                            key={row.month}
+                            key={row.key}
                             ratio={row.plays / peak}
-                            title={`${row.month} · ${row.plays}`}
-                            dataKey={`m${row.month}`}
+                            title={`${row.label} · ${row.plays}`}
+                            dataKey={row.key}
                             dataValue={row.plays}
                         />
                     ))}
                 </div>
                 <div className="yr-axis">
-                    {monthLabels.map((label, index) => (
-                        <span key={index} className="yr-axis__tick">{label}</span>
+                    {bars.map((row, index) => (
+                        <span key={index} className="yr-axis__tick">{row.axis}</span>
                     ))}
                 </div>
+                {scope === 'career' ? <p className="yr-note">{t('yearReview.careerDetailNote')}</p> : null}
             </div>
         </SheetPage>
     );
 };
 
-const RhythmPageView: React.FC<{ page: Extract<YearReviewPage, { kind: 'rhythm' }>; locale: string }> = ({ page, locale }) => {
+const RhythmPageView: React.FC<{
+    page: Extract<YearReviewPage, { kind: 'rhythm' }>;
+    locale: string;
+    scope: YearReviewScope;
+}> = ({ page, locale, scope }) => {
     const { t } = useTranslation();
     const hourPeak = Math.max(1, ...page.hours);
     const weekdayPeak = Math.max(1, ...page.weekdays);
@@ -305,6 +327,7 @@ const RhythmPageView: React.FC<{ page: Extract<YearReviewPage, { kind: 'rhythm' 
                     </div>
                 ))}
             </div>
+            {scope === 'career' ? <p className="yr-note">{t('yearReview.careerDetailNote')}</p> : null}
         </SheetPage>
     );
 };
@@ -313,17 +336,24 @@ const AnthemPageView: React.FC<{
     page: Extract<YearReviewPage, { kind: 'anthem' }>;
     locale: string;
     essay?: string;
-}> = ({ page, locale, essay }) => {
+    scope: YearReviewScope;
+}> = ({ page, locale, essay, scope }) => {
     const { t } = useTranslation();
     const dateFormat = useMemo(
         () => new Intl.DateTimeFormat(locale, { month: 'long', day: 'numeric' }),
         [locale],
     );
-    const first = page.firstPlayedAt === null ? null : dateFormat.format(new Date(page.firstPlayedAt));
-    const last = page.lastPlayedAt === null ? null : dateFormat.format(new Date(page.lastPlayedAt));
+    const firstDate = typeof page.firstPlayedDay === 'number'
+        ? dayToDate(page.firstPlayedDay)
+        : (page.firstPlayedAt === null ? null : new Date(page.firstPlayedAt));
+    const lastDate = typeof page.lastPlayedDay === 'number'
+        ? dayToDate(page.lastPlayedDay)
+        : (page.lastPlayedAt === null ? null : new Date(page.lastPlayedAt));
+    const first = firstDate === null ? null : dateFormat.format(firstDate);
+    const last = lastDate === null ? null : dateFormat.format(lastDate);
     return (
         <SheetPage kind="anthem">
-            <Kicker>{t('yearReview.anthemKicker')}</Kicker>
+            <Kicker>{scope === 'career' ? t('yearReview.anthemKickerCareer') : t('yearReview.anthemKicker')}</Kicker>
             <div className="yr-anthem">
                 <div className="yr-anthem__side">
                     <SongCover song={page.song} size={188} />
@@ -436,14 +466,19 @@ const CreditsPageView: React.FC<{ page: YearReviewCreditsPage }> = ({ page }) =>
     );
 };
 
-const RatingsPageView: React.FC<{ page: Extract<YearReviewPage, { kind: 'ratings' }> }> = ({ page }) => {
+const RatingsPageView: React.FC<{
+    page: Extract<YearReviewPage, { kind: 'ratings' }>;
+    scope: YearReviewScope;
+}> = ({ page, scope }) => {
     const { t } = useTranslation();
     const peak = Math.max(1, ...page.counts.map(row => row.songs));
     const total = page.counts.reduce((sum, row) => sum + row.songs, 0);
     return (
         <SheetPage kind="ratings">
             <Kicker>{t('yearReview.ratingsKicker')}</Kicker>
-            <p className="yr-serif-line">{t('yearReview.ratingsLine', { n: page.newPlaylists })}</p>
+            <p className="yr-serif-line">
+                {t(scope === 'career' ? 'yearReview.ratingsCareerLine' : 'yearReview.ratingsLine', { n: page.newPlaylists })}
+            </p>
             <div className="yr-rating-rows" data-year-review-rating-rows="">
                 {page.counts.map(row => (
                     <div key={row.rating} className="yr-rating-row" data-year-review-rating={row.rating}>
@@ -528,17 +563,28 @@ const UnheardPageView: React.FC<{
 };
 
 /** 信件页：不冻文案，t() 现场拼句——改措辞不需要重算记录。 */
-const LetterPageView: React.FC<{ stats: YearReviewStats; essay?: string }> = ({ stats, essay }) => {
+const LetterPageView: React.FC<{
+    stats: YearReviewStats;
+    essay?: string;
+    scope: YearReviewScope;
+}> = ({ stats, essay, scope }) => {
     const { t } = useTranslation();
     const body = essay && essay.trim()
         ? essay.trim()
-        : t('yearReview.letterBody', {
-            year: stats.year,
-            hours: formatHours(stats.heardMs),
-            plays: stats.plays,
-            songs: stats.songs,
-            days: stats.daysListened,
-        });
+        : (scope === 'career'
+            ? t('yearReview.letterBodyCareer', {
+                hours: formatHours(stats.heardMs),
+                plays: stats.plays,
+                songs: stats.songs,
+                days: stats.daysListened,
+            })
+            : t('yearReview.letterBody', {
+                year: stats.year,
+                hours: formatHours(stats.heardMs),
+                plays: stats.plays,
+                songs: stats.songs,
+                days: stats.daysListened,
+            }));
     return (
         <SheetPage kind="letter">
             <Kicker>{t('yearReview.letterKicker')}</Kicker>
@@ -554,6 +600,7 @@ const PageView: React.FC<{
     page: YearReviewPage;
     locale: string;
     stats: YearReviewStats;
+    scope: YearReviewScope;
     essay?: string;
     anthemEssay?: string;
     unheardEssay?: string;
@@ -561,53 +608,59 @@ const PageView: React.FC<{
     page,
     locale,
     stats,
+    scope,
     essay,
     anthemEssay,
     unheardEssay,
 }) => {
     const { t } = useTranslation();
     if (page.kind === 'encounter') return <EncounterPageView page={page} />;
-    if (page.kind === 'span') return <SpanPageView page={page} locale={locale} />;
-    if (page.kind === 'rhythm') return <RhythmPageView page={page} locale={locale} />;
-    if (page.kind === 'anthem') return <AnthemPageView page={page} locale={locale} essay={anthemEssay} />;
+    if (page.kind === 'span') return <SpanPageView page={page} locale={locale} scope={scope} />;
+    if (page.kind === 'rhythm') return <RhythmPageView page={page} locale={locale} scope={scope} />;
+    if (page.kind === 'anthem') return <AnthemPageView page={page} locale={locale} essay={anthemEssay} scope={scope} />;
     if (page.kind === 'top-songs') return <TopSongsPageView page={page} totalPlays={stats.plays} />;
     switch (page.kind) {
         case 'credits': return <CreditsPageView page={page} />;
-        case 'ratings': return <RatingsPageView page={page} />;
+        case 'ratings': return <RatingsPageView page={page} scope={scope} />;
         case 'unheard': return <UnheardPageView page={page} essay={unheardEssay} />;
-        case 'letter': return <LetterPageView stats={stats} essay={essay} />;
+        case 'letter': return <LetterPageView stats={stats} essay={essay} scope={scope} />;
         default: return <p className="yr-note">{t('yearReview.unknownPage')}</p>;
     }
 };
 
 const OpeningView: React.FC<{
     status: Exclude<YearReviewStatus, 'ready'>;
+    scope: YearReviewScope;
     year: number;
     years: number[];
     onPickYear: (year: number) => void;
+    onPickCareer: () => void;
     onStart: () => void;
-}> = ({ status, year, years, onPickYear, onStart }) => {
+}> = ({ status, scope, year, years, onPickYear, onPickCareer, onStart }) => {
     const { t } = useTranslation();
     const generating = status === 'generating';
+    const career = scope === 'career';
     return (
         <div className="yr-opening" data-year-review-opening={status}>
             <RecordDisc spinning={generating} />
             <div className="yr-opening__copy">
-                <h2 className="yr-opening__line">{t('yearReview.openingLine')}</h2>
+                <h2 className="yr-opening__line">
+                    {t(career ? 'yearReview.careerOpeningLine' : 'yearReview.openingLine')}
+                </h2>
                 <p className="yr-opening__sub">
-                    {generating ? t('yearReview.generating') : t('yearReview.openingSub')}
+                    {generating
+                        ? t('yearReview.generating')
+                        : t(career ? 'yearReview.careerOpeningSub' : 'yearReview.openingSub')}
                 </p>
             </div>
 
             <div className="yr-years" data-year-review-years="">
-                {years.length === 0 ? (
-                    <span className="yr-note">{t('yearReview.noYears')}</span>
-                ) : years.map(candidate => (
+                {years.map(candidate => (
                     <button
                         key={candidate}
                         type="button"
                         data-year-review-year={candidate}
-                        data-active={candidate === year ? 'true' : 'false'}
+                        data-active={!career && candidate === year ? 'true' : 'false'}
                         disabled={generating}
                         onClick={() => onPickYear(candidate)}
                         className="yr-year"
@@ -615,15 +668,30 @@ const OpeningView: React.FC<{
                         {candidate}
                     </button>
                 ))}
+                <button
+                    type="button"
+                    data-year-review-career=""
+                    data-active={career ? 'true' : 'false'}
+                    disabled={generating}
+                    onClick={onPickCareer}
+                    className="yr-year"
+                >
+                    {t('yearReview.careerLabel')}
+                </button>
+                {years.length === 0 ? (
+                    <span className="yr-note">{t('yearReview.noYears')}</span>
+                ) : null}
             </div>
 
             {status === 'quiet' ? (
-                <p className="yr-quiet" data-year-review-quiet="">{t('yearReview.quiet', { n: 50 })}</p>
+                <p className="yr-quiet" data-year-review-quiet="">
+                    {t(career ? 'yearReview.careerQuiet' : 'yearReview.quiet', { n: 50 })}
+                </p>
             ) : (
                 <button
                     type="button"
                     data-year-review-start=""
-                    disabled={generating || years.length === 0}
+                    disabled={generating || (!career && years.length === 0)}
                     onClick={onStart}
                     className="yr-start"
                 >
@@ -639,43 +707,112 @@ const ReadingView: React.FC<{
     pageIndex: number;
     stale: boolean;
     aiPending: boolean;
+    refreshPending: boolean;
+    canRebuild: boolean;
+    years: number[];
     onGo: (delta: number) => void;
     onSetPage: (index: number) => void;
     onUpdate: () => void;
+    onRefresh: () => void;
+    onChooseTarget: (scope: YearReviewScope, year?: number | null) => void;
     onClose: () => void;
 }> = ({
     record,
     pageIndex,
     stale,
     aiPending,
+    refreshPending,
+    canRebuild,
+    years,
     onGo,
     onSetPage,
     onUpdate,
+    onRefresh,
+    onChooseTarget,
     onClose,
 }) => {
     const { t, i18n } = useTranslation();
+    const [confirmUpdate, setConfirmUpdate] = useState(false);
+    const scope: YearReviewScope = record.scope === 'career' || record.id === 'career' ? 'career' : 'year';
     const pages = record.pages;
     const total = pages.length;
     const page = pages[Math.min(pageIndex, total - 1)];
     const comment = record.prose.pages[page.key] ?? '';
     const anthemEssay = record.prose.pages['anthem-essay'] ?? '';
     const unheardEssay = record.prose.pages['unheard-essay'] ?? '';
+    const targetYears = useMemo(() => {
+        const merged = new Set(years);
+        if (scope === 'year') merged.add(record.year);
+        return [...merged].sort((left, right) => right - left);
+    }, [years, scope, record.year]);
+    const targetValue = scope === 'career' ? 'career' : String(record.year);
+    const targetOptions = useMemo<CustomSelectOption[]>(() => [
+        ...targetYears.map(candidate => ({ value: String(candidate), label: String(candidate) })),
+        { value: 'career', label: t('yearReview.careerLabel') },
+    ], [targetYears, t]);
+    const canRefresh = isYearReviewAiAvailable();
+    const busy = aiPending || refreshPending;
+    useEffect(() => {
+        setConfirmUpdate(false);
+    }, [record.id, scope]);
     // 三年外没有明细：这一年只剩汇总。不是错误，也不该藏着。
     const detailKept = pages.some(item => item.kind === 'rhythm' || item.kind === 'top-songs');
     const opening = pageIndex === 0 ? record.prose.opening : '';
     return (
         <div className="yr-reading">
-            {aiPending ? (
-                <div className="yr-busy" data-year-review-busy="">
-                    <span className="yr-busy__ring" aria-hidden="true" />
-                    <span className="yr-busy__text">{t('yearReview.aiWriting')}</span>
-                </div>
-            ) : null}
             <div className="yr-reading__head">
-                <span className="yr-reading__year">{record.year}</span>
+                <div
+                    className="yr-reading__target"
+                    data-year-review-target-select=""
+                    data-target-value={targetValue}
+                >
+                    <CustomSelect
+                        ariaLabel={t('yearReview.targetLabel')}
+                        value={targetValue}
+                        onChange={value => {
+                            if (value === 'career') onChooseTarget('career');
+                            else {
+                                const next = Number(value);
+                                if (Number.isFinite(next)) onChooseTarget('year', next);
+                            }
+                        }}
+                        options={targetOptions}
+                        triggerClassName="yr-target-select"
+                    />
+                </div>
                 <span className="yr-reading__tools">
+                    {busy ? (
+                        <span className="yr-inline-busy" data-year-review-ai-pending="">
+                            <span className="yr-inline-spinner" aria-hidden="true" />
+                            <span>{t('yearReview.aiWriting')}</span>
+                        </span>
+                    ) : null}
                     {stale ? <span className="yr-note" data-year-review-stale="">{t('yearReview.staleHint')}</span> : null}
-                    <button type="button" data-year-review-update="" onClick={onUpdate} className="yr-update">
+                    {!canRebuild ? (
+                        <span className="yr-note" data-year-review-snapshot-only="">{t('yearReview.snapshotOnly')}</span>
+                    ) : null}
+                    {!canRefresh ? (
+                        <span className="yr-note" data-year-review-refresh-unavailable="">{t('yearReview.refreshUnavailable')}</span>
+                    ) : null}
+                    <button
+                        type="button"
+                        data-year-review-refresh=""
+                        onClick={onRefresh}
+                        disabled={!canRefresh || busy}
+                        title={canRefresh ? t('yearReview.refreshProse') : t('yearReview.refreshUnavailable')}
+                        className="yr-update"
+                    >
+                        {refreshPending ? <RefreshCw size={11} className="yr-refresh-spin" aria-hidden="true" /> : null}
+                        {t('yearReview.refreshProse')}
+                    </button>
+                    <button
+                        type="button"
+                        data-year-review-update=""
+                        disabled={!canRebuild}
+                        title={!canRebuild ? t('yearReview.snapshotOnly') : undefined}
+                        onClick={() => setConfirmUpdate(true)}
+                        className="yr-update"
+                    >
                         {t('yearReview.update')}
                     </button>
                     <button
@@ -690,6 +827,29 @@ const ReadingView: React.FC<{
                     </button>
                 </span>
             </div>
+            {confirmUpdate ? (
+                <div className="yr-confirm" data-year-review-confirm="">
+                    <span>{t('yearReview.updateConfirm')}</span>
+                    <span className="yr-confirm__actions">
+                        <button
+                            type="button"
+                            data-year-review-update-confirm=""
+                            className="yr-update"
+                            onClick={() => { setConfirmUpdate(false); onUpdate(); }}
+                        >
+                            {t('yearReview.confirm')}
+                        </button>
+                        <button
+                            type="button"
+                            data-year-review-update-cancel=""
+                            className="yr-update"
+                            onClick={() => setConfirmUpdate(false)}
+                        >
+                            {t('yearReview.cancel')}
+                        </button>
+                    </span>
+                </div>
+            ) : null}
 
             <div className="yr-reading__body">
                 {opening ? <p className="yr-reading__opening" data-year-review-ai-opening="">{opening}</p> : null}
@@ -698,6 +858,7 @@ const ReadingView: React.FC<{
                         page={page}
                         locale={i18n.language}
                         stats={record.stats}
+                        scope={scope}
                         essay={record.prose.essay}
                         anthemEssay={anthemEssay}
                         unheardEssay={unheardEssay}
@@ -759,18 +920,28 @@ const YearReviewPanel: React.FC<YearReviewPanelProps> = ({ isDaylight: daylightP
     const status = useYearReviewStore(state => state.status);
     const year = useYearReviewStore(state => state.year);
     const years = useYearReviewStore(state => state.years);
+    const scope = useYearReviewStore(state => state.scope);
     const record = useYearReviewStore(state => state.record);
     const stale = useYearReviewStore(state => state.stale);
+    const canRebuild = useYearReviewStore(state => state.canRebuild);
     const aiPending = useYearReviewStore(state => state.aiPending);
+    const refreshPending = useYearReviewStore(state => state.refreshPending);
     const pageIndex = useYearReviewStore(state => state.pageIndex);
     const close = useYearReviewStore(state => state.closeYearReview);
     const chooseYear = useYearReviewStore(state => state.chooseYear);
+    const chooseTarget = useYearReviewStore(state => state.chooseTarget);
     const startReview = useYearReviewStore(state => state.startReview);
+    const refreshReviewProse = useYearReviewStore(state => state.refreshReviewProse);
     const setPage = useYearReviewStore(state => state.setPage);
     const goToPage = useYearReviewStore(state => state.goToPage);
 
     const handleStart = useCallback(() => { void startReview(i18n.language); }, [startReview, i18n.language]);
     const handlePickYear = useCallback((next: number) => { void chooseYear(next); }, [chooseYear]);
+    const handlePickCareer = useCallback(() => { void chooseTarget('career'); }, [chooseTarget]);
+    const handleRefresh = useCallback(() => { void refreshReviewProse(i18n.language); }, [refreshReviewProse, i18n.language]);
+    const handleChooseTarget = useCallback((nextScope: YearReviewScope, nextYear?: number | null) => {
+        void chooseTarget(nextScope, nextYear);
+    }, [chooseTarget]);
 
     // 左右键翻页：只在阅读态、且焦点不在输入框里时接管。
     useEffect(() => {
@@ -818,9 +989,14 @@ const YearReviewPanel: React.FC<YearReviewPanelProps> = ({ isDaylight: daylightP
                                 pageIndex={pageIndex}
                                 stale={stale}
                                 aiPending={aiPending}
+                                refreshPending={refreshPending}
+                                canRebuild={canRebuild}
+                                years={years}
                                 onGo={goToPage}
                                 onSetPage={setPage}
                                 onUpdate={handleStart}
+                                onRefresh={handleRefresh}
+                                onChooseTarget={handleChooseTarget}
                                 onClose={close}
                             />
                         ) : (
@@ -837,9 +1013,11 @@ const YearReviewPanel: React.FC<YearReviewPanelProps> = ({ isDaylight: daylightP
                                 </button>
                                 <OpeningView
                                     status={status === 'ready' ? 'generating' : status}
+                                    scope={scope}
                                     year={year ?? reviewYearOf(Date.now())}
                                     years={years}
                                     onPickYear={handlePickYear}
+                                    onPickCareer={handlePickCareer}
                                     onStart={handleStart}
                                 />
                             </>
