@@ -3432,3 +3432,107 @@ describe('mpv session: equalizer', () => {
         expect(afCommands(harness)).toHaveLength(before);
     });
 });
+
+describe('mpv session: native effects', () => {
+    const FX = { enabled: true, highpass: 100, lowpass: 8000, width: 0.5, punch: 0.5 };
+    const FX_AF = 'lavfi=[highpass=f=100:t=q:w=1.083926914:precision=f64,lowpass=f=8000:t=q:w=1.083926914:precision=f64,'
+        + 'pan=stereo|c0=0.75*c0+0.25*c1|c1=0.25*c0+0.75*c1,'
+        + 'acompressor=threshold=0.363078055:ratio=4.5:attack=2:release=145:knee=8:makeup=1.490242299:detection=rms:link=maximum]';
+    const FX_6CH_AF = 'lavfi=[highpass=f=100:t=q:w=1.083926914:precision=f64,lowpass=f=8000:t=q:w=1.083926914:precision=f64,'
+        + 'acompressor=threshold=0.363078055:ratio=4.5:attack=2:release=145:knee=8:makeup=1.490242299:detection=rms:link=maximum]';
+    const fxConfig = (overrides: Record<string, unknown> = {}) => ({
+        mpvPath: null,
+        audioDevice: 'auto',
+        exclusive: true,
+        dsdMode: 'pcm' as const,
+        softwareVolume: false,
+        volume: 100,
+        muted: false,
+        effects: FX,
+        ...overrides,
+    });
+    const afCommands = (harness: Harness) =>
+        harness.mpv().commands('set_property').filter(command => command[1] === 'af');
+    const stereo = (trackKey: string) => localRequest(trackKey, { channels: 2 });
+
+    it('builds the effect chain after the equalizer and sends no af when effects are off or neutral', async () => {
+        const neutral = createHarness({ platform: 'darwin' });
+        await neutral.session.configure(fxConfig({ effects: { enabled: true, highpass: 20, lowpass: 20000, width: 1, punch: 0 } }));
+        await loadAndStart(neutral, stereo('local:a#1'), 1);
+        expect(afCommands(neutral)).toEqual([]);
+
+        const harness = createHarness({ platform: 'darwin' });
+        const equalizer = { enabled: true, gains: [3, 0, 0, 0, 0, 0, 0, 0, 0, 0] };
+        await harness.session.configure(fxConfig({ equalizer }));
+        await loadAndStart(harness, stereo('local:a#1'), 1);
+        const expected = `lavfi=[lowshelf=f=31:g=3:t=s:w=1:precision=f64,${FX_AF.slice(7)}`;
+        expect(afCommands(harness)).toEqual([['set_property', 'af', expected]]);
+    });
+
+    it('a live effects change sends only af and leaves exclusive, spdif and ao-reload alone', async () => {
+        const harness = createHarness({ platform: 'darwin' });
+        await harness.session.configure(fxConfig({ effects: { enabled: false, highpass: 100, lowpass: 8000, width: 0.5, punch: 0.5 } }));
+        await loadAndStart(harness, stereo('local:a#1'), 1);
+        const mpv = harness.mpv();
+        const count = (name: string) => mpv.commands(name).length;
+        const beforeExclusive = mpv.commands('set_property').filter(command => command[1] === 'audio-exclusive').length;
+        const beforeSpdif = mpv.commands('set_property').filter(command => command[1] === 'audio-spdif').length;
+        const beforeReload = count('ao-reload');
+
+        await harness.session.configure(fxConfig());
+        expect(afCommands(harness)).toEqual([['set_property', 'af', FX_AF]]);
+        expect(mpv.commands('set_property').filter(command => command[1] === 'audio-exclusive')).toHaveLength(beforeExclusive);
+        expect(mpv.commands('set_property').filter(command => command[1] === 'audio-spdif')).toHaveLength(beforeSpdif);
+        expect(count('ao-reload')).toBe(beforeReload);
+    });
+
+    it('applies effects af before the first loadfile', async () => {
+        const harness = createHarness({ platform: 'darwin' });
+        await harness.session.configure(fxConfig());
+        const loading = harness.session.load(stereo('local:a#1'), { ownerId: 7 });
+        await flush();
+        const commands = harness.mpv().requests.map(entry => entry.command);
+        const afIndex = commands.findIndex(command => command[0] === 'set_property' && command[1] === 'af');
+        const loadIndex = commands.findIndex(command => command[0] === 'loadfile');
+        expect(afIndex).toBeGreaterThanOrEqual(0);
+        expect(loadIndex).toBeGreaterThan(afIndex);
+        expect(commands[afIndex]).toEqual(['set_property', 'af', FX_AF]);
+        await startEntry(harness, 1);
+        await loading;
+    });
+
+    it('clears af for a DoP DSD track before loadfile but keeps effects on DSD when decoding to PCM', async () => {
+        const harness = createHarness({ platform: 'darwin' });
+        await harness.session.configure(fxConfig({ dsdMode: 'dop' }));
+        await loadAndStart(harness, stereo('local:a#1'), 1);
+        expect(afCommands(harness).at(-1)).toEqual(['set_property', 'af', FX_AF]);
+        const before = afCommands(harness).length;
+        await loadAndStart(harness, localRequest('local:dsd#2', {
+            channels: 2,
+            source: { kind: 'local', sourceKey: 'key-dsd', size: 1000, mimeType: 'audio/dsd', fileName: 'song.dsf' },
+        }), 2);
+        expect(afCommands(harness).slice(before)).toEqual([['set_property', 'af', '']]);
+
+        const pcmMode = createHarness({ platform: 'darwin' });
+        await pcmMode.session.configure(fxConfig({ dsdMode: 'pcm' }));
+        await loadAndStart(pcmMode, localRequest('local:dsd#1', {
+            channels: 2,
+            source: { kind: 'local', sourceKey: 'key-dsd', size: 1000, mimeType: 'audio/dsd', fileName: 'song.dsf' },
+        }), 1);
+        expect(afCommands(pcmMode).at(-1)).toEqual(['set_property', 'af', FX_AF]);
+    });
+
+    it('skips width for more than two channels, refuses a preload that changes whether width applies, keeps other effects', async () => {
+        const harness = createHarness({ platform: 'darwin' });
+        await harness.session.configure(fxConfig());
+        await loadAndStart(harness, stereo('local:a#1'), 1);
+        const stereoCommands = afCommands(harness).length;
+        expect(afCommands(harness).at(-1)).toEqual(['set_property', 'af', FX_AF]);
+
+        await loadAndStart(harness, localRequest('local:a#6', { channels: 6 }), 2);
+        expect(afCommands(harness).slice(stereoCommands)).toEqual([['set_property', 'af', FX_6CH_AF]]);
+        expect(await harness.session.preloadNext(localRequest('local:b#2', { channels: 2 }))).toBe(false);
+        expect(harness.mpv().commands('loadfile')).toHaveLength(2);
+        expect(await harness.session.preloadNext(localRequest('local:b#6', { channels: 6 }))).toBe(true);
+    });
+});

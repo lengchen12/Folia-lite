@@ -26,11 +26,23 @@ type AudioEffectGridProps = {
     onCommit: () => void;
     /** The sliders are out of reach (inert); the names, the values and the noise tag's hint still read. */
     readOnly?: boolean;
+    /** 单个效果是否只读（HiFi 下仅支持项可编辑，宽度在非双声道曲目禁用）。 */
+    effectReadOnly?: (id: AudioEffectId) => boolean;
+    /** 单个效果只读的原因提示。 */
+    effectHint?: (id: AudioEffectId) => 'webOnly' | 'stereoOnly' | null;
     /** The caller already provides the vertical rhythm between its cards. */
     flush?: boolean;
 };
 
-const AudioEffectGrid: React.FC<AudioEffectGridProps> = ({ effects, onEffectChange, onCommit, readOnly = false, flush = false }) => {
+const AudioEffectGrid: React.FC<AudioEffectGridProps> = ({
+    effects,
+    onEffectChange,
+    onCommit,
+    readOnly = false,
+    effectReadOnly,
+    effectHint,
+    flush = false,
+}) => {
     const { t } = useTranslation();
 
     return (
@@ -41,8 +53,10 @@ const AudioEffectGrid: React.FC<AudioEffectGridProps> = ({ effects, onEffectChan
                     const isNeutral = value === control.neutral;
                     const name = t(`ui.equalizerEffect.${control.id}`);
                     const valueText = formatAudioEffectValue(control, value);
+                    const controlReadOnly = readOnly || effectReadOnly?.(control.id) === true;
+                    const hint = effectHint?.(control.id) ?? null;
                     return (
-                        <div key={control.id} className="min-w-0">
+                        <div key={control.id} className={`min-w-0${controlReadOnly && !readOnly ? ' opacity-55' : ''}`}>
                             <div className="flex items-center gap-1.5 text-[13px] leading-5">
                                 <span className="truncate">{name}</span>
                                 {/* Shown whether or not the slider is up: the point is to answer
@@ -58,10 +72,15 @@ const AudioEffectGrid: React.FC<AudioEffectGridProps> = ({ effects, onEffectChan
                                         </span>
                                     </Tooltip>
                                 )}
+                                {hint && (
+                                    <span className="st-t-fast shrink-0 rounded bg-[var(--st-fill2)] px-[5px] text-[11px] leading-4 text-[color:var(--st-t2)]">
+                                        {t(hint === 'webOnly' ? 'ui.equalizerEffectWebOnly' : 'ui.equalizerEffectStereoOnly')}
+                                    </span>
+                                )}
                                 <span className="ml-auto shrink-0 font-mono text-xs text-[color:var(--st-t2)]">{valueText}</span>
                             </div>
                             {/* The gap keeps the slider's focus ring clear of the name above it. */}
-                            <div inert={readOnly} className="mt-1 flex">
+                            <div inert={controlReadOnly} className="mt-1 flex">
                                 <PanelSlider
                                     value={audioEffectToSliderPosition(control, value) / SLIDER_POSITIONS}
                                     label={name}

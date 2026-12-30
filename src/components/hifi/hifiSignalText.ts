@@ -28,6 +28,7 @@ const STAGE_KEY: Record<HifiSignalStageId, string> = {
     decode: 'decode',
     process: 'process',
     equalizer: 'equalizer',
+    effects: 'effects',
     output: 'output',
     system: 'system',
 };
@@ -329,6 +330,8 @@ export const describeConversion = (
             return t('hifi.signal.conversion.dop');
         case 'equalizer':
             return t('hifi.signal.conversion.equalizer');
+        case 'effects':
+            return t('hifi.signal.conversion.effects');
         case 'volume': {
             if (inSystem) {
                 // PipeWire 那一级：流上和设备上没过的软件音量（'87%'、'93%'）。

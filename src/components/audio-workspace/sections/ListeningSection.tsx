@@ -46,7 +46,14 @@ const ListeningSection: React.FC<{ active: boolean }> = ({ active }) => {
     return (
         <div className="flex flex-col gap-3" data-audio-workspace-listening="">
             <ModCurveNotice className="mb-0" />
-            {eq.isHifiRoute && <HifiBypassNotice className="mb-0" onSwitchToWeb={() => setHifiEnabled(false)} equalizerActive={eq.equalizerActive} />}
+            {eq.isHifiRoute && (
+                <HifiBypassNotice
+                    className="mb-0"
+                    onSwitchToWeb={() => setHifiEnabled(false)}
+                    equalizerActive={eq.equalizerActive}
+                    effectsActive={eq.effectsActive}
+                />
+            )}
             {eq.isExternalRoute && <ExternalPlayerNotice className="mb-0" />}
 
             <section className="rounded-xl bg-[var(--st-fill)] px-3 py-3">
@@ -131,7 +138,9 @@ const ListeningSection: React.FC<{ active: boolean }> = ({ active }) => {
                     effects={eq.draft.effects}
                     onEffectChange={eq.updateEffectDraft}
                     onCommit={eq.commitDraft}
-                    readOnly={eq.effectsReadOnly || eq.curveHeard}
+                    readOnly={eq.readOnly}
+                    effectReadOnly={eq.effectReadOnly}
+                    effectHint={eq.effectHint}
                     flush
                 />
             </div>

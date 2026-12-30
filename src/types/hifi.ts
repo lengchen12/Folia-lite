@@ -91,6 +91,15 @@ export type HifiEqualizerConfig = {
     gains: number[];
 };
 
+/** 下发给 mpv 的 Phase 1 效果链参数；与均衡器共用总开关，但各自带 enabled 表示当前听到的总开关。 */
+export type HifiEffectsConfig = {
+    enabled: boolean;
+    highpass: number;
+    lowpass: number;
+    width: number;
+    punch: number;
+};
+
 /** 渲染端设置推给主进程的那部分；主进程只在内存里保存，变化时对运行中的 mpv 直接 set_property。 */
 export type HifiEngineConfig = {
     /** 手动指定的 mpv 路径，null 表示自动检测。 */
@@ -112,6 +121,8 @@ export type HifiEngineConfig = {
     muted: boolean;
     /** 均衡器（当前听到的曲线）；不提供时按无均衡器处理。 */
     equalizer?: HifiEqualizerConfig | null;
+    /** 原生效果链（Phase 1）；不提供时按无效果链处理。 */
+    effects?: HifiEffectsConfig | null;
 };
 
 export type HifiSourceRequest =
@@ -147,6 +158,8 @@ export type HifiLoadRequest = {
     startSec: number;
     paused: boolean;
     loopFile: boolean;
+    /** 当前曲目源声道数；未知时不传，宽度效果按「当前曲目不适用」跳过。 */
+    channels?: number;
 };
 
 export type HifiLoadResult =
@@ -335,7 +348,7 @@ export type HifiSourceSpec = {
 export type HifiSignalVerdict = 'bit-perfect' | 'native-processed' | 'dop' | 'rate-passthrough' | 'converted' | 'shared-mixer' | 'unknown';
 
 /** system：mpv 之后、声卡之前的系统音频服务（目前只有 Linux 的 PipeWire）。 */
-export type HifiSignalStageId = 'source' | 'transport' | 'decode' | 'process' | 'equalizer' | 'output' | 'system';
+export type HifiSignalStageId = 'source' | 'transport' | 'decode' | 'process' | 'equalizer' | 'effects' | 'output' | 'system';
 
 export type HifiSignalStageStatus = 'passthrough' | 'converted' | 'bypassed' | 'unknown';
 
@@ -345,7 +358,7 @@ export type HifiSignalStageStatus = 'passthrough' | 'converted' | 'bypassed' | '
  * 只有超过 0 dBFS 的被截顶；数据格式变了，仍不算比特完美。to-float：转成浮点而数值不变（有效位数不超过尾数的整数转 float /
  * double、float 转 double）。别的采样格式变化（float 转 s24 / s16、double 转整数、32 bit 整数转 float、缩窄位宽）是 format。
  */
-export type HifiSignalConversion = 'resample' | 'format' | 'float-to-int' | 'to-float' | 'channels' | 'dsd-to-pcm' | 'dop' | 'volume' | 'equalizer' | 'shared-mixer' | 'filter';
+export type HifiSignalConversion = 'resample' | 'format' | 'float-to-int' | 'to-float' | 'channels' | 'dsd-to-pcm' | 'dop' | 'volume' | 'equalizer' | 'effects' | 'shared-mixer' | 'filter';
 
 export type HifiSignalFormat = {
     sampleRate: number | null;

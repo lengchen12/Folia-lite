@@ -24,6 +24,7 @@ export const useHifiTrackDeferred = () => useHifiTrackStore(state => state.loadS
 export const useHifiSignalPath = (): HifiSignalPath | null => {
     const isHifiRoute = useIsHifiRoute();
     const trackKey = useHifiTrackStore(state => state.current?.trackKey ?? null);
+    const sourceChannels = useHifiTrackStore(state => state.current?.sourceChannels ?? null);
     const sourceSpec = useHifiTrackStore(state => state.sourceSpec);
     const deferred = useHifiTrackDeferred();
     const engine = useHifiEngineStore(state => state.engine);
@@ -41,12 +42,19 @@ export const useHifiSignalPath = (): HifiSignalPath | null => {
         const engineForTrack = !deferred && engine && trackKey !== null && engine.trackKey === trackKey ? engine : null;
         const heardEqualizer = resolveHeardAudioEqualizerSettings(equalizerSettings, equalizerCurve, equalizerCurveSuspended);
         const equalizerActive = heardEqualizer.enabled && heardEqualizer.gains.some(gain => Math.abs(gain) > 0.05);
+        const effectsActive = heardEqualizer.enabled && (
+            heardEqualizer.effects.highpass > 20.0005
+            || heardEqualizer.effects.lowpass < 19999.9995
+            || (Math.abs(heardEqualizer.effects.width - 1) > 0.0005 && sourceChannels === 2)
+            || heardEqualizer.effects.punch > 0.0005
+        );
         return buildSignalPath(sourceSpec, engineForTrack, {
             exclusive,
             dsdMode,
             softwareVolume,
             volume,
             equalizerActive,
+            effectsActive,
         }, null);
-    }, [isHifiRoute, trackKey, sourceSpec, deferred, engine, exclusive, dsdMode, softwareVolume, volume, equalizerSettings, equalizerCurve, equalizerCurveSuspended]);
+    }, [isHifiRoute, trackKey, sourceChannels, sourceSpec, deferred, engine, exclusive, dsdMode, softwareVolume, volume, equalizerSettings, equalizerCurve, equalizerCurveSuspended]);
 };

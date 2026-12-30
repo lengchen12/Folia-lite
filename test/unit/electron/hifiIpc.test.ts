@@ -304,6 +304,7 @@ describe('hifi ipc: channels and trust', () => {
 describe('hifi ipc: payload validation', () => {
     it('accepts a valid local and navidrome request, keeping only known fields', () => {
         expect(validateLoadRequest({ ...validRequest(), extra: 1 })).toEqual(validRequest());
+        expect(validateLoadRequest(validRequest({ channels: 6 }))).toEqual(validRequest({ channels: 6 }));
         const navidrome = validRequest({
             trackKey: 'navidrome:tr-1#9a',
             songKey: 'navidrome:tr-1',
@@ -345,6 +346,10 @@ describe('hifi ipc: payload validation', () => {
             validRequest({ startSec: Number.POSITIVE_INFINITY }),
             validRequest({ paused: 'yes' }),
             validRequest({ loopFile: undefined }),
+            validRequest({ channels: 0 }),
+            validRequest({ channels: 33 }),
+            validRequest({ channels: 2.5 }),
+            validRequest({ channels: '2' }),
             validRequest({ source: { kind: 'local', sourceKey: '../etc', size: 1, mimeType: '', fileName: '' } }),
             validRequest({ source: { kind: 'local', sourceKey: 'k'.repeat(257), size: 1, mimeType: '', fileName: '' } }),
             validRequest({ source: { kind: 'local', sourceKey: 'abc', size: -1, mimeType: '', fileName: '' } }),
@@ -438,6 +443,42 @@ describe('hifi ipc: payload validation', () => {
             .toEqual(validConfig({ equalizer: null }));
         expect(validateEngineConfig(validConfig({ equalizer: undefined }))).not.toHaveProperty('equalizer');
         expect(validateEngineConfig(validConfig())).not.toHaveProperty('equalizer');
+    });
+
+    it('validates the effects config: complete finite in-range fields, boolean enabled, undefined / null semantics', () => {
+        const fx = (overrides: Record<string, unknown> = {}) => ({
+            enabled: true,
+            highpass: 100,
+            lowpass: 8000,
+            width: 0.5,
+            punch: 0.25,
+            ...overrides,
+        });
+        expect(validateEngineConfig(validConfig({ effects: fx() })))
+            .toEqual(validConfig({ effects: fx() }));
+        const source = fx();
+        const validated = validateEngineConfig(validConfig({ effects: source })) as { effects: { width: number } };
+        source.width = 2;
+        expect(validated.effects.width).toBe(0.5);
+        for (const bad of [
+            fx({ highpass: 19.99 }),
+            fx({ highpass: 2000.01 }),
+            fx({ lowpass: 499.99 }),
+            fx({ lowpass: 20000.01 }),
+            fx({ width: -0.01 }),
+            fx({ width: 2.01 }),
+            fx({ punch: -0.01 }),
+            fx({ punch: 1.01 }),
+            fx({ punch: Number.NaN }),
+            fx({ enabled: 'yes' }),
+            fx({ highpass: undefined }),
+        ]) {
+            expect(validateEngineConfig(validConfig({ effects: bad })), JSON.stringify(bad)).toBeNull();
+        }
+        expect(validateEngineConfig(validConfig({ effects: null })))
+            .toEqual(validConfig({ effects: null }));
+        expect(validateEngineConfig(validConfig({ effects: undefined }))).not.toHaveProperty('effects');
+        expect(validateEngineConfig(validConfig())).not.toHaveProperty('effects');
     });
 
     it('a device name mpv would never list becomes auto before it reaches the session; the rest of the config still applies', async () => {

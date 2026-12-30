@@ -10,11 +10,17 @@ import {
     type AudioEqualizerSettings,
 } from '../../utils/audioEqualizer';
 import { AUDIO_SOUND_PRESETS, AUDIO_UI_SOUND_PRESET_IDS } from '../../utils/audioPresets';
-import { createNeutralAudioEffects, type AudioEffectId, type AudioEffectSettings } from '../../utils/audioEffects';
+import {
+    createNeutralAudioEffects,
+    isHifiSupportedAudioEffect,
+    type AudioEffectId,
+    type AudioEffectSettings,
+} from '../../utils/audioEffects';
 import { resolveHeardAudioEqualizerSettings } from '../../utils/audioEqualizerModCurve';
 import { useIsExternalPlayerRoute } from '../panelTab/ExternalPlayerNotice';
 import { useHifiSignalPath, useIsHifiRoute } from '../hifi/useHifiSignalPath';
 import { useAudioSettingsStore } from '../../stores/useAudioSettingsStore';
+import { useHifiTrackStore } from '../../services/hifi/hifiTrackStore';
 
 // src/components/audio-workspace/useAudioEqualizerDraft.ts
 // 音效草稿：窗口（AudioEqualizerDialog）与工作台的「听感」分区共用同一份实现，不复制第二份。
@@ -50,6 +56,14 @@ export type AudioEqualizerDraft = {
     readOnly: boolean;
     /** 效果链（混响、声道等）只读：HiFi 与外部播放器路线下 Web 效果链不参与。 */
     effectsReadOnly: boolean;
+    /** 当前曲目源声道数；未知为 null。宽度只在双声道时可用。 */
+    sourceChannels: number | null;
+    /** HiFi 原生效果链里至少有一项支持的效果正在生效。 */
+    effectsActive: boolean;
+    /** HiFi 下某个效果是否只读（仅 Web 的效果、或当前声道不适用的宽度）。 */
+    effectReadOnly: (id: AudioEffectId) => boolean;
+    /** 该效果在 HiFi 下只读的原因；可编辑或非 HiFi 路线返回 null。 */
+    effectHint: (id: AudioEffectId) => 'webOnly' | 'stereoOnly' | null;
     /** 当前听到的均衡器实质生效（开着且至少一段偏高/偏低超过 0.05 dB）。 */
     equalizerActive: boolean;
     presetIds: readonly AudioEqualizerModeId[];
@@ -93,11 +107,33 @@ export const useAudioEqualizerDraft = (active: boolean): AudioEqualizerDraft => 
     const signalPath = useHifiSignalPath();
     const routeReadOnly = isExternalRoute;
     const readOnly = curveHeard || isExternalRoute;
-    const effectsReadOnly = isHifiRoute || isExternalRoute;
+    const effectsReadOnly = curveHeard || isExternalRoute;
+    const sourceChannels = useHifiTrackStore(state => state.current?.sourceChannels ?? null);
     // DoP 直通曲目由 mpv 清空 af：设置里开着均衡器也不算正在处理，提示文案不能误称生效。
     const equalizerActive = heard.enabled
         && heard.gains.some(gain => Math.abs(gain) > 0.05)
         && signalPath?.verdict !== 'dop';
+    const effectsActive = isHifiRoute
+        && heard.enabled
+        && signalPath?.verdict !== 'dop'
+        && (
+            heard.effects.highpass > 20.0005
+            || heard.effects.lowpass < 19999.9995
+            || Math.abs(heard.effects.width - 1) > 0.0005 && sourceChannels === 2
+            || heard.effects.punch > 0.0005
+        );
+    const effectReadOnly = useCallback((id: AudioEffectId) => {
+        if (effectsReadOnly) return true;
+        if (!isHifiRoute) return false;
+        if (!isHifiSupportedAudioEffect(id)) return true;
+        return id === 'width' && sourceChannels !== 2;
+    }, [effectsReadOnly, isHifiRoute, sourceChannels]);
+    const effectHint = useCallback((id: AudioEffectId): 'webOnly' | 'stereoOnly' | null => {
+        if (!isHifiRoute || effectsReadOnly) return null;
+        if (!isHifiSupportedAudioEffect(id)) return 'webOnly';
+        if (id === 'width' && sourceChannels !== 2) return 'stereoOnly';
+        return null;
+    }, [effectsReadOnly, isHifiRoute, sourceChannels]);
     const [draft, setDraft] = useState<AudioEqualizerSettings>(heard);
     const draftRef = useRef(draft);
     const resolvedDraft = useMemo(() => resolveAudioEqualizerSettings(draft), [draft]);
@@ -141,8 +177,10 @@ export const useAudioEqualizerDraft = (active: boolean): AudioEqualizerDraft => 
 
     const updateEffectDraft = useCallback((id: AudioEffectId, value: number) => {
         if (readOnly || effectsReadOnly) return;
+        if (isHifiRoute && !isHifiSupportedAudioEffect(id)) return;
+        if (isHifiRoute && id === 'width' && sourceChannels !== 2) return;
         writeCustomDraft([...draftRef.current.gains], { ...draftRef.current.effects, [id]: value });
-    }, [effectsReadOnly, readOnly, writeCustomDraft]);
+    }, [effectsReadOnly, isHifiRoute, readOnly, sourceChannels, writeCustomDraft]);
 
     const choosePreset = useCallback((presetId: AudioEqualizerModeId) => {
         if (readOnly) return;
@@ -204,6 +242,10 @@ export const useAudioEqualizerDraft = (active: boolean): AudioEqualizerDraft => 
         routeReadOnly,
         readOnly,
         effectsReadOnly,
+        sourceChannels,
+        effectsActive,
+        effectReadOnly,
+        effectHint,
         equalizerActive,
         presetIds: AUDIO_EQUALIZER_PRESET_IDS,
         chosenPreset: curveHeard ? null : draft.preset,

@@ -1,7 +1,7 @@
 # HiFi 原生效果链（部分效果）策划书
 
 日期：2026-12-30
-状态：计划（Phase 1 详案；Phase 2–3 只记方向，尚未实装）
+状态：Phase 1 已实装（2026-12-30）；Phase 2–3 只记方向，尚未实装
 前置阅读：[hifi-equalizer.md](hifi-equalizer.md)、[hifi-equalizer-p0.md](hifi-equalizer-p0.md)、[hifi-scene-sound.md](hifi-scene-sound.md)、`docs/plans/hifi-baseline.md`、`src/services/hifi/README.md`、AGENTS.md 的音质冻结区。
 
 本计划只写方案，不改代码。真开工前先冻结包含均衡器的基线、切 `feat/hifi-*` 分支，并按 AGENTS 跑探针；当前工作树里已有的 HiFi 均衡器未提交改动不要混进来。

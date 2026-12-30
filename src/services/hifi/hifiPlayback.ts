@@ -22,6 +22,7 @@ import { applyHifiClock, applyHifiEngineState } from './hifiTrackDriver';
 import {
     deferHifiLoad,
     dropDeferredHifiLoad,
+    hifiSourceChannels,
     hifiLoadStartSec,
     loadSourceSpec,
     noteWebEngineLeft,
@@ -169,7 +170,7 @@ const adoptRunningTrack = (
     if (source.kind === 'local' && localSourceKey) hifiEngine.responder.register(localSourceKey, source.file);
     claimHifiTrack(snapshot.trackKey);
     showHifiTrack(
-        { trackKey: snapshot.trackKey, songKey, origin: source.kind, song, localSourceKey, stillWanted },
+        { trackKey: snapshot.trackKey, songKey, origin: source.kind, song, localSourceKey, stillWanted, sourceChannels: hifiSourceChannels(source) ?? null },
         { positionSec: snapshot.positionSec, paused: snapshot.paused, durationSec: snapshot.durationSec },
         { loadState: 'ready' },
     );
@@ -185,7 +186,9 @@ type GaplessAdoption = { song: SongResult; source: HifiTrackSource; stillWanted:
 /** 无缝接上的那一首（promotedByGapless）就是这次要放的歌：认领它，不重新载入。歌换成这次播放给的对象，曲目记下这次播放的 stillWanted。 */
 const adoptGaplessTrack = (track: HifiTrack, { song, source, stillWanted }: GaplessAdoption): BeginHifiTrackOutcome => {
     dropDeferredHifiLoad();
-    useHifiTrackStore.setState({ current: { ...track, song, stillWanted, promotedByGapless: false } });
+    useHifiTrackStore.setState({
+        current: { ...track, song, stillWanted, promotedByGapless: false, sourceChannels: hifiSourceChannels(source) ?? null },
+    });
     // Navidrome：这次播放刚把服务器记的原文件格式写到歌上。本地文件的格式在接上时就开始读了。
     if (source.kind === 'navidrome') useHifiTrackStore.setState({ sourceSpec: navidromeSourceSpec(source.carrier.navidromeData) });
     console.info('[HiFi] took over the song mpv switched to gaplessly', { trackKey: track.trackKey });
@@ -239,7 +242,19 @@ export const beginHifiTrack = async ({
     if (source.kind === 'local' && localSourceKey) hifiEngine.responder.register(localSourceKey, source.file);
     // 停在结尾的那一首（放完之后恢复）从头载入，见 hifiLoadStartSec。
     const safeStartSec = hifiLoadStartSec(startSec, songDurationSec(song.durationMs));
-    const job: HifiLoadJob = { attempt, track: { trackKey, songKey, origin: source.kind, song, localSourceKey, stillWanted }, source };
+    const job: HifiLoadJob = {
+        attempt,
+        track: {
+            trackKey,
+            songKey,
+            origin: source.kind,
+            song,
+            localSourceKey,
+            stillWanted,
+            sourceChannels: hifiSourceChannels(source) ?? null,
+        },
+        source,
+    };
     if (deferLoad) {
         deferHifiLoad(job, safeStartSec, snapshot ?? useHifiEngineStore.getState().engine);
         return 'deferred';

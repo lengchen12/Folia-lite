@@ -4,7 +4,7 @@ import { getPlaybackSongKey } from '../../utils/appPlaybackGuards';
 import { hifiEngine } from './hifiEngine';
 import { isHifiRoute } from './hifiRouteGuard';
 import { createSourceKey } from './hifiSourceResponder';
-import { loadSourceSpec, retireHifiSourceKey, toSourceRequest, type HifiTrackSource } from './hifiTrackLoad';
+import { hifiSourceChannels, loadSourceSpec, retireHifiSourceKey, toSourceRequest, type HifiTrackSource } from './hifiTrackLoad';
 import { nextHifiAttempt, showHifiTrack, useHifiTrackStore, type HifiNextTrack } from './hifiTrackStore';
 
 // src/services/hifi/hifiGapless.ts
@@ -70,7 +70,16 @@ const runPreload = async (song: SongResult, source: HifiTrackSource, afterTrackK
     const localSourceKey = source.kind === 'local' ? createSourceKey() : null;
     if (source.kind === 'local' && localSourceKey) hifiEngine.responder.register(localSourceKey, source.file);
     // 被认领之前它算当前这一首的那次播放：“还要不要”问的是同一个。
-    const slot: HifiNextTrack = { trackKey, songKey, origin: source.kind, song, localSourceKey, stillWanted: current.stillWanted, source };
+    const slot: HifiNextTrack = {
+        trackKey,
+        songKey,
+        origin: source.kind,
+        song,
+        localSourceKey,
+        stillWanted: current.stillWanted,
+        sourceChannels: hifiSourceChannels(source) ?? null,
+        source,
+    };
     // 先记下再问主进程：回话到之前 mpv 就可能已经接上了它。
     useHifiTrackStore.setState({ next: slot });
     const accepted = await hifiEngine.preloadNext({
@@ -80,6 +89,7 @@ const runPreload = async (song: SongResult, source: HifiTrackSource, afterTrackK
         startSec: 0,
         paused: false,
         loopFile: false,
+        ...(hifiSourceChannels(source) !== undefined ? { channels: hifiSourceChannels(source) } : {}),
     });
     const after = useHifiTrackStore.getState();
     if (after.current?.trackKey === trackKey) return true;

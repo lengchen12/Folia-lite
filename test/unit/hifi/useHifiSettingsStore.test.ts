@@ -268,4 +268,15 @@ describe('selectHifiEngineConfig', () => {
         expect(config.equalizer!.gains).not.toBe(equalizer.gains);
         expect(selectHifiEngineConfig(base, 1, false, null).equalizer).toBeNull();
     });
+
+    it('leaves effects off the config when no fifth argument is given and copies them when given', async () => {
+        const { selectHifiEngineConfig } = await loadStore();
+        const effects = { enabled: true, highpass: 100, lowpass: 8000, width: 0.5, punch: 0.25 };
+
+        expect('effects' in selectHifiEngineConfig(base, 1, false)).toBe(false);
+        const config = selectHifiEngineConfig(base, 1, false, undefined, effects);
+        expect(config.effects).toEqual(effects);
+        expect(config.effects).not.toBe(effects);
+        expect(selectHifiEngineConfig(base, 1, false, undefined, null).effects).toBeNull();
+    });
 });

@@ -29,6 +29,8 @@ export type HifiTrack = {
      * （不重新载入）时清掉。
      */
     promotedByGapless?: boolean;
+    /** 起播时源文件/服务器已知的声道数；主进程用它判断 width 是否适用。 */
+    sourceChannels?: number | null;
 };
 
 /** 用 loadfile append 交给 mpv 预载、等着无缝接上的下一首，带着它的源（接上时读源格式要用）。 */

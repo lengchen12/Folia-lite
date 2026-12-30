@@ -70,6 +70,7 @@ import { useAudioWorkspaceStore } from '@/stores/useAudioWorkspaceStore';
 import { useAutomixSettingsStore } from '@/stores/useAutomixSettingsStore';
 import { useEffectsPanelStore } from '@/stores/useEffectsPanelStore';
 import { useHifiSettingsStore } from '@/stores/useHifiSettingsStore';
+import { useHifiTrackStore } from '@/services/hifi/hifiTrackStore';
 import { useLyricSegmentationStore } from '@/stores/useLyricSegmentationStore';
 import { setPlaybackRoute, usePlaybackStore } from '@/stores/usePlaybackStore';
 import { useStemExportStore } from '@/stores/useStemExportStore';
@@ -113,6 +114,7 @@ describe('the audio-workbench sections', () => {
         storage.clear();
         useAudioSettingsStore.setState(initialAudio, true);
         useHifiSettingsStore.setState(initialHifi, true);
+        useHifiTrackStore.setState({ current: null });
         useAutomixSettingsStore.setState({ ...initialAutomix, automixEnabled: false });
         useStemMixerStore.setState({ ...initialStemMixer, stemMixerEnabled: false, stemMixerStatus: { phase: 'off' } });
         useStemExportStore.setState({ ...initialStemExport, phase: 'idle', songId: null, coveredSamples: 0, durationSamples: 0, filePath: null, failure: null });
@@ -132,9 +134,10 @@ describe('the audio-workbench sections', () => {
         setPlaybackRoute('web');
     });
 
-    it('keeps the equalizer switch, presets and bands editable on HiFi, locks only effects, and the switch button goes back to Web', () => {
+    it('keeps the equalizer switch, presets, bands and supported effects editable on HiFi, locks Web-only effects, and the switch button goes back to Web', () => {
         act(() => {
             useHifiSettingsStore.setState({ enabled: true });
+            useHifiTrackStore.setState({ current: { sourceChannels: 2 } as never });
             setPlaybackRoute('hifi');
         });
         draw(React.createElement(ListeningSection, { active: true }));
@@ -151,8 +154,9 @@ describe('the audio-workbench sections', () => {
         expect(sliders.length).toBeGreaterThan(0);
         const inReach = sliders.filter((slider) => slider.closest('[inert]') === null);
         const outOfReach = sliders.filter((slider) => slider.closest('[inert]') !== null);
-        expect(inReach.length).toBe(10);
-        expect(outOfReach.length).toBeGreaterThan(0);
+        // Ten equalizer bands plus the four native HiFi effects; the five Web-only effects are locked.
+        expect(inReach.length).toBe(14);
+        expect(outOfReach.length).toBe(5);
 
         press(buttonNamed(i18n.t('audioWorkspace.switchToWeb')));
         expect(useHifiSettingsStore.getState().enabled).toBe(false);

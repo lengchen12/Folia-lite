@@ -7,7 +7,8 @@ const { createHifiError, isHifiErrorCode, toHifiErrorCode, sanitizeDetail, class
 const { buildMpvArgs, buildPipeName, buildLoadfileCommand, sanitizeAudioDevice, effectiveExclusive } = require('./mpvArgs.cjs');
 const { createMpvIpcClient, connectNamedPipe } = require('./mpvIpcClient.cjs');
 const { createHifiLogs } = require('./hifiLog.cjs');
-const { validateEqualizerConfig, buildEqualizerAf } = require('./equalizerFilter.cjs');
+const { validateEqualizerConfig } = require('./equalizerFilter.cjs');
+const { validateEffectsConfig, buildNativeAf } = require('./effectFilter.cjs');
 
 // mpv 会话的状态机：按需拉起 mpv，经 JSON IPC 下发载入和走带，把事件和属性变化归成 HifiEngineState 和节流后的时钟。
 
@@ -115,6 +116,8 @@ const DEFAULT_CONFIG = Object.freeze({
     streamSilence: true,
     // 十段均衡器：null 表示未启用。
     equalizer: null,
+    // 原生效果链（Phase 1）：null 表示未启用。
+    effects: null,
 });
 
 const numberOrNull = value => (typeof value === 'number' && Number.isFinite(value) ? value : null);
@@ -252,6 +255,12 @@ const normalizeConfig = (config, previous) => {
                 : source.equalizer === null
                     ? null
                     : (validateEqualizerConfig(source.equalizer) ?? (previous.equalizer ?? null)),
+        effects:
+            source.effects === undefined
+                ? (previous.effects ?? null)
+                : source.effects === null
+                    ? null
+                    : (validateEffectsConfig(source.effects) ?? (previous.effects ?? null)),
         volume,
         muted: source.muted === true,
     };
@@ -711,9 +720,11 @@ let endpointVolumePercent = null;
         }
     };
 
-    /** 指定曲目/输出下的目标 af：DoP 直通的 DSD 源清空；PCM 源与解码 PCM 的 DSD 照常挂均衡器。 */
+    /** 指定曲目/输出下的目标 af：DoP 直通的 DSD 源清空；PCM 源与解码 PCM 的 DSD 照常挂均衡器与效果链。 */
     const afFor = (configValue, spdif, entry = current) =>
-        spdif === 'dsd' && entry?.dsdSource === true ? '' : buildEqualizerAf(configValue.equalizer);
+        spdif === 'dsd' && entry?.dsdSource === true
+            ? ''
+            : buildNativeAf(configValue.equalizer, configValue.effects, entry?.channels);
 
     /** 只同步 af；不碰输出属性，也不触发 ao-reload / arm。 */
     const syncEqualizerAf = async record => {
@@ -1823,6 +1834,7 @@ let endpointVolumePercent = null;
         // 只看这首自己的来源，不看全局 dsdMode —— 否则「偏好 DoP」的人所有 PCM 歌都被连坐。
         dsdSource: /\.(dsf|dff)$/i.test(request.source.fileName ?? '')
             || /dsd/i.test(request.source.mimeType ?? ''),
+        channels: typeof request.channels === 'number' ? request.channels : null,
         startSec: typeof request.startSec === 'number' && request.startSec > 0 ? request.startSec : 0,
         ownerId,
         token: null,

@@ -252,6 +252,8 @@ export type HifiBadgeArtProps = {
     isDaylight?: boolean;
     rate: string;
     depth: string;
+    /** 原生处理徽标左上角的小字（由调用方本地化）。 */
+    eqLabel: string;
     /** 相对 92×27 的缩放（收起细条 0.72、紧凑胶囊 0.85、展开/快捷 1）。 */
     scale?: number;
     mode?: string;
@@ -263,7 +265,7 @@ export type HifiBadgeArtProps = {
  * 字标、参数、记号之间的间距不会被浏览器各自重排。
  */
 export const HifiBadgeArt: React.FC<HifiBadgeArtProps> = ({
-    tier, isDaylight = false, rate, depth, scale = 1, mode, attachment,
+    tier, isDaylight = false, rate, depth, eqLabel, scale = 1, mode, attachment,
 }) => {
     const p = hifiBadgePalette(tier, isDaylight);
     const uid = React.useId().replace(/[^a-zA-Z0-9]/g, '');
@@ -330,7 +332,7 @@ export const HifiBadgeArt: React.FC<HifiBadgeArtProps> = ({
                             fontWeight="700"
                             letterSpacing="-.2"
                         >
-                            EQ
+                            {eqLabel}
                         </text>
                     </g>
                 );

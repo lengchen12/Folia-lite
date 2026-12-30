@@ -139,7 +139,6 @@ const installEqualizerListenProbe = (session, {
         };
     }
 
-    let lastStatus = null;
     const sample = () => {
         if (stopped) return;
         try {
@@ -147,7 +146,6 @@ const installEqualizerListenProbe = (session, {
             const active = snapshot && snapshot.status !== 'idle';
             if (active) {
                 write(snapshotLine(snapshot));
-                lastStatus = snapshot.status;
             }
         } catch {
             // 忽略单次采样失败

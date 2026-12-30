@@ -8,10 +8,16 @@ import { useIsHifiRoute } from './useHifiSignalPath';
 // 设置留着给 Web 引擎用。
 // 和外部播放器、模组曲线两条说明保持同一种卡片底纹，在音频工作台的玻璃面板上也是同一套节奏。
 
-const HifiBypassNotice: React.FC<{ onSwitchToWeb?: () => void; className?: string; equalizerActive?: boolean }> = ({
+const HifiBypassNotice: React.FC<{
+    onSwitchToWeb?: () => void;
+    className?: string;
+    equalizerActive?: boolean;
+    effectsActive?: boolean;
+}> = ({
     onSwitchToWeb,
     className = 'mb-4',
     equalizerActive = false,
+    effectsActive = false,
 }) => {
     const { t } = useTranslation();
     const isHifiRoute = useIsHifiRoute();
@@ -20,8 +26,9 @@ const HifiBypassNotice: React.FC<{ onSwitchToWeb?: () => void; className?: strin
         return null;
     }
 
-    const title = t(equalizerActive ? 'hifi.player.bypassNoticeTitleActive' : 'hifi.player.bypassNoticeTitle');
-    const body = t(equalizerActive ? 'hifi.player.bypassNoticeBodyActive' : 'hifi.player.bypassNoticeBody');
+    const active = equalizerActive || effectsActive;
+    const title = t(active ? 'hifi.player.bypassNoticeTitleActive' : 'hifi.player.bypassNoticeTitle');
+    const body = t(active ? 'hifi.player.bypassNoticeBodyActive' : 'hifi.player.bypassNoticeBody');
 
     return (
         <div role="note" className={`${className} flex items-center gap-2.5 rounded-xl bg-[var(--st-card)] px-3 py-1 shadow-[0_0_0_1px_var(--st-line)]`}>

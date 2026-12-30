@@ -9,6 +9,7 @@ const { sanitizeAudioDevice } = require('./mpvArgs.cjs');
 const { resolveLocalPathUrl } = require('./localPathSource.cjs');
 const { createHifiLogs } = require('./hifiLog.cjs');
 const { validateEqualizerConfig } = require('./equalizerFilter.cjs');
+const { validateEffectsConfig } = require('./effectFilter.cjs');
 
 // HiFi 的 IPC 层：只认主窗口的调用并校验每个载荷，把状态推回主窗口，替来源桥向持有 File 的渲染进程要字节。
 
@@ -103,9 +104,14 @@ const validateLoadRequest = request => {
     if (!isKeyLabel(trackKey) || !isKeyLabel(songKey)) return null;
     if (!isFiniteNumber(startSec) || startSec < 0) return null;
     if (typeof paused !== 'boolean' || typeof loopFile !== 'boolean') return null;
+    let channels;
+    if (request.channels !== undefined) {
+        if (typeof request.channels !== 'number' || !Number.isInteger(request.channels) || request.channels < 1 || request.channels > 32) return null;
+        channels = request.channels;
+    }
     const source = validateSource(request.source);
     if (!source) return null;
-    return { trackKey, songKey, source, startSec, paused, loopFile };
+    return { trackKey, songKey, source, startSec, paused, loopFile, ...(channels !== undefined ? { channels } : {}) };
 };
 
 /**
@@ -139,6 +145,16 @@ const validateEngineConfig = config => {
             equalizer = validated;
         }
     }
+    let effects;
+    if (config.effects !== undefined) {
+        if (config.effects === null) {
+            effects = null;
+        } else {
+            const validated = validateEffectsConfig(config.effects);
+            if (!validated) return null;
+            effects = validated;
+        }
+    }
     return {
         mpvPath: mpvPath !== null && mpvPath.trim() !== '' ? mpvPath : null,
         audioDevice,
@@ -152,6 +168,7 @@ const validateEngineConfig = config => {
             : {}),
         ...(typeof config.streamSilence === 'boolean' ? { streamSilence: config.streamSilence } : {}),
         ...(equalizer !== undefined ? { equalizer } : {}),
+        ...(effects !== undefined ? { effects } : {}),
     };
 };
 

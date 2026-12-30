@@ -73,6 +73,7 @@ export const SignalBadgeView: React.FC<SignalBadgeViewProps> = ({
             isDaylight={isDaylight}
             rate={rate}
             depth={depth}
+            eqLabel={t('hifi.player.badgeEq')}
             scale={scale}
             mode={spec.mode}
             attachment={spec.attachment}

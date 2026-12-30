@@ -127,6 +127,7 @@ import { useShallow } from 'zustand/react/shallow';
 import { nextAnimationIntensity } from './utils/animationIntensity';
 import { clampMediaVolume, toSafeRemoteUrl } from './utils/appPlaybackHelpers';
 import { resolveHeardAudioEqualizerSettings } from './utils/audioEqualizerModCurve';
+import { toHifiEffectsConfig } from './utils/audioEffects';
 import { isLocalPlaybackSong } from './utils/appPlaybackGuards';
 import type { PlaybackNavigationOptions } from './types/appPlayback';
 import { writeLyricOffset } from './utils/lyrics/lyricOffsetMemory';
@@ -564,7 +565,7 @@ export default function App() {
                     void hifiEngine.configure(selectHifiEngineConfig(hifiSettings, nextVolume, isMuted, {
                         enabled: heardAudioEqualizer.enabled,
                         gains: [...heardAudioEqualizer.gains],
-                    }));
+                    }, toHifiEffectsConfig(heardAudioEqualizer.enabled, heardAudioEqualizer.effects)));
                 }
             }
         });

@@ -104,6 +104,7 @@ const playOnHifi = (engineTrackKey = 'local:1#a', loadState: HifiLoadState = 're
                 origin: 'local',
                 song: { id: 1, name: 'Track One', artists: [], album: { id: 1, name: 'Album' }, durationMs: 200000 } as never,
                 localSourceKey: 'source-1',
+                sourceChannels: 2,
                 stillWanted: () => true,
             },
             loadState,
@@ -393,20 +394,34 @@ describe('the HiFi player surfaces', () => {
             useAudioSettingsStore.getState().openAudioEqualizer();
         });
 
-        it('says it is bypassed on HiFi, keeps the equalizer switch, presets and bands in reach and only effects out of reach', () => {
+        it('says it is bypassed on HiFi, keeps the equalizer switch, presets and supported effects in reach and Web-only effects out of reach', () => {
             playOnHifi();
             draw(React.createElement(AudioEqualizerDialog, { isDaylight: false }));
             expect(place.querySelector('[role="note"]')!.textContent).toContain(i18n.t('hifi.player.bypassNoticeTitle'));
             expect((place.querySelector('[role="switch"]') as HTMLButtonElement).disabled).toBe(false);
             const inReach = sliders().filter(slider => slider.closest('[inert]') === null);
             const outOfReach = sliders().filter(slider => slider.closest('[inert]') !== null);
-            // ten equalizer bands are editable; the effect-chain sliders are not.
-            expect(inReach.length).toBe(10);
-            expect(outOfReach.length).toBeGreaterThan(0);
+            // Ten equalizer bands and the four native HiFi effects (highpass, lowpass, width, punch);
+            // the other five effect controls stay Web-only.
+            expect(inReach.length).toBe(14);
+            expect(outOfReach.length).toBe(5);
             const preset = Array.from(place.querySelectorAll('button')).find(button => button.textContent === i18n.t('ui.equalizerPreset.lofi'));
             expect(preset?.closest('[inert]')).toBeNull();
             expect((preset as HTMLButtonElement).disabled).toBe(false);
             expect(Array.from(place.querySelectorAll('button')).some(button => button.textContent === i18n.t('ui.equalizerPreset.flat'))).toBe(false);
+        });
+
+        it('leaves width out of reach until a stereo source channel count is known', () => {
+            playOnHifi();
+            act(() => {
+                useHifiTrackStore.setState(state => ({
+                    current: state.current ? { ...state.current, sourceChannels: null } : null,
+                }));
+            });
+            draw(React.createElement(AudioEqualizerDialog, { isDaylight: false }));
+            const widthSlider = sliders().find(slider => slider.getAttribute('aria-label') === i18n.t('ui.equalizerEffect.width'));
+            expect(widthSlider).toBeDefined();
+            expect(widthSlider!.closest('[inert]')).not.toBeNull();
         });
 
         it('uses the active notice when the heard equalizer curve actually boosts or cuts a band', () => {

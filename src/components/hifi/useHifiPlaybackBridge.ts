@@ -8,6 +8,7 @@ import type { NextTrackOptions } from '../../types/appPlayback';
 import type { HifiErrorCode, HifiPlaybackStatus } from '../../types/hifi';
 import { useAudioSettingsStore } from '../../stores/useAudioSettingsStore';
 import { resolveHeardAudioEqualizerSettings } from '../../utils/audioEqualizerModCurve';
+import { toHifiEffectsConfig } from '../../utils/audioEffects';
 import { selectHifiEngineConfig, useHifiSettingsStore } from '../../stores/useHifiSettingsStore';
 import { setDuration, setPlayerState, usePlaybackStore } from '../../stores/usePlaybackStore';
 import { setStatusMessage } from '../../stores/useStatusMessageStore';
@@ -228,7 +229,7 @@ export function useHifiPlaybackBridge({
         const config = selectHifiEngineConfig(settings, volume, isMuted, {
             enabled: heardEqualizer.enabled,
             gains: [...heardEqualizer.gains],
-        });
+        }, toHifiEffectsConfig(heardEqualizer.enabled, heardEqualizer.effects));
         // 开发期把真正下发的开关打出来：这个字段在链路里被漏过三次（normalizeConfig、spawn 常量、本文件的
         // 手写子集），没有这行日志就只能靠猜主进程有没有收到。
         if (import.meta.env.DEV) {

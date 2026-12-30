@@ -80,7 +80,6 @@ function buildActions(initialGains, requestedCount) {
         ['classical', [3, 2, 1, 0, -1, -1, 0, 1, 2, 3]],
     ];
     const dragTarget = Math.max(0, requestedCount - 20);
-    const presetTarget = dragTarget + 10;
     for (let i = 0; i < dragTarget; i += 1) {
         const band = i % gains.length;
         let candidate = dragCandidates[i % dragCandidates.length];
@@ -163,8 +162,10 @@ function acquireLock() {
     } catch (error) {
         if (error.code === 'EEXIST') {
             let existing = '';
-            try { existing = fs.readFileSync(LOCK_PATH, 'utf8').trim(); } catch {}
-            throw new Error(`audio.lock 被占用：${existing || '(空)'}；等其它音频探针结束后再跑（锁：${LOCK_PATH}）`);
+            try { existing = fs.readFileSync(LOCK_PATH, 'utf8').trim(); } catch {
+                // 锁文件读不到时只显示空占位
+            }
+            throw new Error(`audio.lock 被占用：${existing || '(空)'}；等其它音频探针结束后再跑（锁：${LOCK_PATH}）`, { cause: error });
         }
         throw error;
     }
@@ -191,9 +192,13 @@ let lockOwner = null;
 
 async function shutdown() {
     if (session) {
-        try { await session.dispose(); } catch {}
+        try { await session.dispose(); } catch {
+            // 退出阶段忽略 dispose 失败
+        }
         await sleep(1200);
-        try { if (typeof session.killSync === 'function') session.killSync(); } catch {}
+        try { if (typeof session.killSync === 'function') session.killSync(); } catch {
+            // 退出阶段忽略 kill 失败
+        }
         session = null;
     }
     if (lockOwner) {
@@ -361,7 +366,6 @@ async function main() {
     const distinctAfValues = new Set(actionResults.map(action => action.actualAf)).size;
     const nonExclusiveSamples = samples.filter(s => s.outputMode !== 'exclusive').length;
     const outputModes = [...new Set(samples.map(s => s.outputMode))];
-    const phases = [...new Set(samples.map(s => s.phase))];
     const outputModeTransitions = samples.filter((s, i) => i > 0 && s.outputMode !== samples[i - 1].outputMode).length;
     const paramLossEvents = paramEvents.filter((event, i) => i > 0 && paramEvents[i - 1].present && !event.present).length;
     const outputParamsLostSnapshot = (after.outputParamsLost ?? 0) - (before.outputParamsLost ?? 0);

@@ -83,6 +83,20 @@ export const areAudioEffectsEqual = (left: AudioEffectSettings, right: AudioEffe
     AUDIO_EFFECT_CONTROLS.every(control => left[control.id] === right[control.id])
 );
 
+/** Phase 1 搬进 HiFi 原生滤镜链的效果；其余效果在 HiFi 下只读并标「仅 Web」。 */
+export const HIFI_SUPPORTED_AUDIO_EFFECT_IDS: readonly AudioEffectId[] = ['highpass', 'lowpass', 'width', 'punch'];
+
+export const isHifiSupportedAudioEffect = (id: AudioEffectId): boolean => HIFI_SUPPORTED_AUDIO_EFFECT_IDS.includes(id);
+
+/** 把当前听到的效果值折成主进程要的 HifiEffectsConfig；总开关与均衡器共用。 */
+export const toHifiEffectsConfig = (enabled: boolean, effects: AudioEffectSettings) => ({
+    enabled,
+    highpass: effects.highpass,
+    lowpass: effects.lowpass,
+    width: effects.width,
+    punch: effects.punch,
+});
+
 export const isNeutralAudioEffects = (effects: AudioEffectSettings): boolean => (
     areAudioEffectsEqual(effects, DEFAULT_AUDIO_EFFECT_SETTINGS)
 );

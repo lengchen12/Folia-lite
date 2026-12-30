@@ -30,6 +30,8 @@ export type SignalPathSettings = {
     volume: number;
     /** 均衡器当前实际在 mpv 滤镜链里处理（总开关开、非全平直，且不是 DoP 曲目）。 */
     equalizerActive?: boolean;
+    /** Phase 1 原生效果链是否有支持项在 mpv 滤镜链里处理（总开关开、至少一项非中性，且不是 DoP 曲目）。 */
+    effectsActive?: boolean;
 };
 
 type SampleFormatKind = 'int' | 'float' | 'spdif' | 'other';
@@ -268,6 +270,16 @@ export const buildSignalPath = (
             detail: null,
         }
         : null;
+    const effectsApplied = settings.effectsActive === true && !dop;
+    const effectsStage: HifiSignalStage | null = effectsApplied
+        ? {
+            id: 'effects',
+            status: 'converted',
+            conversions: ['effects'],
+            format: null,
+            detail: null,
+        }
+        : null;
 
     const outputConversions: HifiSignalConversion[] = [];
     const shared = out !== null && isSharedOutput(mpvState.currentAo, mpvState.audioDevice, mpvState.exclusive);
@@ -297,6 +309,7 @@ export const buildSignalPath = (
         ...decodeConversions,
         ...processConversions,
         ...(equalizerStage ? ['equalizer' as const] : []),
+        ...(effectsStage ? ['effects' as const] : []),
         ...outputConversions,
     ];
     const conversions = [...mpvConversions, ...(system?.stage.conversions ?? [])];
@@ -304,10 +317,10 @@ export const buildSignalPath = (
         // 没有实际输出格式，或者没有解码格式可比，就判断不了。
         if (!out || (!input && !dop)) return 'unknown';
         if (dop) return 'dop';
-        if (equalizerStage) {
-            // 均衡器只改自己的那一步；仍被系统混音、或还叠了别的 mpv 转换时，不能挂「原生独占 + EQ」的高档。
+        if (equalizerStage || effectsStage) {
+            // 均衡器 / 原生效果链只改自己的那几步；仍被系统混音、或还叠了别的 mpv 转换时，不能挂「原生独占 + 处理」的高档。
             if (shared || (system && !system.ratePasses)) return 'shared-mixer';
-            if (mpvConversions.some(conversion => conversion !== 'equalizer' && conversion !== 'shared-mixer' && conversion !== 'volume')) {
+            if (mpvConversions.some(conversion => conversion !== 'equalizer' && conversion !== 'effects' && conversion !== 'shared-mixer' && conversion !== 'volume')) {
                 return 'converted';
             }
             return 'native-processed';
@@ -326,6 +339,7 @@ export const buildSignalPath = (
         decodeStage,
         processStage,
         ...(equalizerStage ? [equalizerStage] : []),
+        ...(effectsStage ? [effectsStage] : []),
         outputStage,
     ];
     if (system) stages.push({ ...system.stage, status: stageStatus(system.stage.conversions) });

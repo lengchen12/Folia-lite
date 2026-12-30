@@ -95,6 +95,16 @@ export const toSourceRequest = (source: HifiTrackSource, localSourceKey: string 
     return { kind: 'navidrome', url: source.streamUrl, fileName: suffix ? `${id}.${suffix}` : id };
 };
 
+/** 当前源已知的声道数；未知时不传，宽度效果会被判为当前曲目不适用。 */
+export const hifiSourceChannels = (source: HifiTrackSource): number | undefined => {
+    const channels = source.kind === 'local'
+        ? source.localSong.audioFormat?.channels
+        : source.carrier.navidromeData.channelCount;
+    return typeof channels === 'number' && Number.isInteger(channels) && channels >= 1 && channels <= 32
+        ? channels
+        : undefined;
+};
+
 // 延后着的那一次载入（见 BeginHifiTrackOptions.deferLoad）；新的起播或真正载入时清掉。
 let deferredJob: HifiLoadJob | null = null;
 
@@ -137,6 +147,7 @@ export const runHifiLoad = async (job: HifiLoadJob, startSec: number): Promise<B
         startSec,
         paused: true,
         loopFile: isLoopOne(),
+        ...(hifiSourceChannels(source) !== undefined ? { channels: hifiSourceChannels(source) } : {}),
     });
     let result = await hifiEngine.load(request());
     let retriesLeft = Date.now() - webEngineLeftAt <= WEB_HANDOVER_WINDOW_MS ? BUSY_RETRY_COUNT : 0;

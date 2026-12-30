@@ -477,6 +477,55 @@ describe('buildSignalPath', () => {
         expect(shared.verdict).toBe('shared-mixer');
     });
 
+    it('shows an effects stage after the equalizer and reports native processing', () => {
+        const withEffects = { ...settings, effectsActive: true };
+        const path = buildSignalPath(
+            pcmSpec(24, 96000),
+            engine({ audioParams: params('s32', 96000), audioOutParams: params('s32', 96000) }),
+            withEffects,
+        );
+        expect(path.verdict).toBe('native-processed');
+        expect(path.conversions).toEqual(['effects']);
+        expect(path.stages.map(stage => stage.id)).toEqual(['source', 'transport', 'decode', 'process', 'effects', 'output']);
+        expect(path.stages[4]).toEqual({ id: 'effects', status: 'converted', conversions: ['effects'], format: null, detail: null });
+
+        const both = buildSignalPath(
+            pcmSpec(24, 96000),
+            engine({ audioParams: params('s32', 96000), audioOutParams: params('s32', 96000) }),
+            { ...withEffects, equalizerActive: true },
+        );
+        expect(both.verdict).toBe('native-processed');
+        expect(both.conversions).toEqual(['equalizer', 'effects']);
+        expect(both.stages.map(stage => stage.id)).toEqual(['source', 'transport', 'decode', 'process', 'equalizer', 'effects', 'output']);
+    });
+
+    it('does not show effects on DoP DSD output and lets shared/converted tiers win', () => {
+        const path = buildSignalPath(
+            dsdSpec,
+            engine({ spdif: 'dsd', audioParams: params('s32', 176400), audioOutParams: params('s32', 176400) }),
+            { ...settings, dsdMode: 'dop', effectsActive: true },
+        );
+        expect(path.verdict).toBe('dop');
+        expect(path.conversions).toEqual(['dop']);
+        expect(path.stages.map(stage => stage.id)).toEqual(['source', 'transport', 'decode', 'process', 'output']);
+
+        const shared = buildSignalPath(
+            pcmSpec(16, 44100),
+            engine({ exclusive: false, audioParams: params('s16', 44100), audioOutParams: params('s16', 44100) }),
+            { ...settings, effectsActive: true },
+        );
+        expect(shared.conversions).toEqual(['effects', 'shared-mixer']);
+        expect(shared.verdict).toBe('shared-mixer');
+
+        const converted = buildSignalPath(
+            pcmSpec(24, 96000),
+            engine({ audioParams: params('s32', 96000), audioOutParams: params('float', 96000) }),
+            { ...settings, effectsActive: true },
+        );
+        expect(converted.conversions).toEqual(['effects', 'to-float']);
+        expect(converted.verdict).toBe('converted');
+    });
+
     it('marks the stage that converts', () => {
         const dsd = buildSignalPath(dsdSpec, engine({ audioParams: params('floatp', 352800), audioOutParams: params('floatp', 352800) }), settings);
         expect(dsd.stages[2]).toMatchObject({ id: 'decode', status: 'converted', conversions: ['dsd-to-pcm'] });
