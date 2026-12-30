@@ -282,7 +282,10 @@ export const needsTranslation = (
         // 只有数字/标点的行不是唱词，不进分母。
         if (!ranked.dominant) continue;
         lineCount += 1;
-        if (!allowed.has(ranked.dominant)) foreignLines += 1;
+        // 中文任务里，汉字占主导但带假名/韩文的行仍然是日文/韩文：日文歌词的汉字占比
+        // 常常超过 60%，只看主导脚本会把很多日语歌算成「不需要翻译」（用户 2026-12-30）。
+        const hasKanaOrHangul = line.census.hiragana > 0 || line.census.katakana > 0 || line.census.hangul > 0;
+        if (!allowed.has(ranked.dominant) || (userLanguage === 'zh' && hasKanaOrHangul)) foreignLines += 1;
     }
     if (lineCount === 0) {
         return { needed: false, reason: 'unknown', foreignShare: 0, foreignLines: 0, lineCount: 0 };

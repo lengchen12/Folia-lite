@@ -15,6 +15,7 @@ import type {
   RemoteControlThemeState,
   RemoteControlVocalMode,
 } from './types/remoteControl';
+import type { TranslateLyricsContext } from './services/aiText';
 
 declare global {
   const __COMMIT_HASH__: string;
@@ -929,7 +930,7 @@ declare global {
       /** Proofreads draft lines with the user's configured model; the answer is validated by the caller. */
       polishLyrics?: (payload: { lines: string[]; title?: string | null; artist?: string | null }) => Promise<unknown>;
       lookupLyrics?: (payload: { title?: string | null; artist?: string | null; durationMs?: number | null }) => Promise<unknown>;
-      translateLyrics?: (payload: { lines: string[]; language: string }) => Promise<unknown>;
+      translateLyrics?: (payload: { lines: string[]; language: string; context?: TranslateLyricsContext }) => Promise<unknown>;
       romanizeLyrics?: (payload: { lines: string[] }) => Promise<unknown>;
     /** The built-in system prompt of each AI task, and the token an override may use for the target language. */
     getAiPromptDefaults?: () => Promise<{ languageToken: string; prompts: Record<string, string> }>;

@@ -24,6 +24,7 @@ const { state, actions } = vi.hoisted(() => ({
         swap: vi.fn(),
         restoreAll: vi.fn(),
         writeLibrary: vi.fn(),
+        recognize: vi.fn(),
         getLocalSong: vi.fn(),
     },
 }));
@@ -56,7 +57,7 @@ vi.mock('@/services/lyrics/lyricsDraftActions', () => ({
     loadLyricsFiaForSource: actions.loadFia,
     loadCurrentTranslationLines: actions.loadTranslation,
     openTranslationDraft: actions.openDraft,
-    recognizeTranslationInDraft: vi.fn(),
+    recognizeTranslationInDraft: actions.recognize,
     reimportTranslationDraft: vi.fn(),
     restoreTranslationRow: actions.restore,
     swapTranslationDraft: actions.swap,
@@ -125,6 +126,7 @@ beforeEach(() => {
         restored: ['She got a body like an hourglass她的身体凹凸有致又怎样'],
     });
     actions.writeLibrary.mockReset().mockResolvedValue({ lines: 3, translated: 1 });
+    actions.recognize.mockReset();
 });
 
 afterEach(async () => {
@@ -194,6 +196,28 @@ describe('翻译第二步：一行一对', () => {
             restoreAll?.click();
         });
         expect(actions.restoreAll).toHaveBeenCalledWith('song-1', 'zh', 'system');
+    });
+
+    it('已有译文时点识别不报「没有认出译文」', async () => {
+        actions.recognize.mockResolvedValue({
+            draft: { fia: FIA, restored: [] },
+            pairs: 0,
+            inline: 0,
+            ambiguous: 0,
+            translated: 1,
+        });
+        await mount();
+        const recognize = container?.querySelector('[data-lyrics-workspace-button="translation-recognize"]') as HTMLButtonElement | null;
+        expect(recognize).not.toBeNull();
+        await act(async () => {
+            recognize?.click();
+        });
+        await act(async () => {
+            await Promise.resolve();
+            await Promise.resolve();
+        });
+        expect(container?.querySelector('[data-translation-recognize-note]')?.textContent).toContain('lyricsTranslation.recognizeAlready');
+        expect(container?.querySelector('[data-translation-recognize-note]')?.textContent).not.toContain('recognizeNone');
     });
 
     it('第二步也有「写入曲库」，写完后按来源重读一遍', async () => {

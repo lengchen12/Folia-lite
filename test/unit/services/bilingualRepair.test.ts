@@ -29,6 +29,21 @@ describe('detectBilingualRepair', () => {
         expect(plan.inline[0]).toMatchObject({ foreignText: 'Hello darkness', localText: '你好黑暗' });
     });
 
+    it('tries every occurrence of a separator before giving up on it', () => {
+        const plan = detectBilingualRepair(lines('English / abc / 你好'), 'en');
+        expect(plan.inline).toEqual([{ index: 0, foreignText: '你好', localText: 'English / abc' }]);
+    });
+
+    it('ignores parentheses inside the translation and splits at the script boundary', () => {
+        const text = 'Do you believe it, can you receive it? 你相信吗？你可以接受（上帝是女孩）吗？';
+        const plan = detectBilingualRepair(lines(text), 'zh');
+        expect(plan.inline).toEqual([{
+            index: 0,
+            foreignText: 'Do you believe it, can you receive it',
+            localText: '你相信吗？你可以接受（上帝是女孩）吗',
+        }]);
+    });
+
     it('keeps only the last of several consecutive foreign lines and reports the rest as ambiguous', () => {
         const plan = detectBilingualRepair(lines('First line', 'Second line', '中文那一行'), 'zh');
         expect(plan.pairs).toHaveLength(1);

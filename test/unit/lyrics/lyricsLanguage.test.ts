@@ -19,6 +19,12 @@ describe('looksChinese', () => {
         expect(looksChinese('you were always right')).toBe(false);
     });
 
+    it('does not treat Japanese or Korean lines as Chinese just because kanji dominate', () => {
+        expect(looksChinese('水面に散った 琥珀の枯れ叶を')).toBe(false);
+        expect(looksChinese('月の雫を 左手に')).toBe(false);
+        expect(looksChinese('사랑해')).toBe(false);
+    });
+
     it('treats punctuation and digits as neither', () => {
         expect(looksChinese('12345')).toBe(false);
         expect(looksChinese('，。！？')).toBe(false);

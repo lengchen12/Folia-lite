@@ -281,6 +281,20 @@ describe('applyDraftEditsPreservingWords', () => {
         ]);
     });
 
+    it('edits a source line while keeping its translation and untouched lines', () => {
+        const source = draft({
+            lines: [
+                { ...line('水面に散った 琥珀の枯れ叶を', 0, 2), translation: '若能抵达你身边' },
+                line('月の雫を 左手に', 2, 4),
+            ],
+        });
+        const next = applyDraftEditsPreservingWords(source, { texts: new Map([[0, '水面に散った 琥珀の枯れ葉を']]) });
+        const lines = parseFoliaLyricDocument(next as string)?.lines ?? [];
+        expect(lines[0].fullText).toBe('水面に散った 琥珀の枯れ葉を');
+        expect(lines[0].translation).toBe('若能抵达你身边');
+        expect(lines[1].fullText).toBe('月の雫を 左手に');
+    });
+
     // 保留行内 words 却把文档级 isWordByWord 写成 false，下游会把它当行级稿（审计 P3）。
     it('keeps the document word-by-word flag when the words survive', () => {
         const next = applyDraftEditsPreservingWords(wordedDraft, {

@@ -5,8 +5,13 @@
 // 所以第一步是判断而不是盲翻。判据故意粗：汉字占字母类字符的一半以上就算中文；
 // 中英混排的歌（副歌有英文）仍然算中文，因为它的主体是中文，翻英文那几句没有收益。
 
-/** True when Han characters dominate the letters in `text`. */
+// 假名与韩文是「不是中文」的决定性反证：日文歌词里汉字常常过半，只看汉字占比会把
+// `水面に散った 琥珀の枯れ叶を` 这样的行当成中文而跳过翻译（用户 2026-12-30）。
+const KANA_OR_HANGUL = /[\p{Script=Hiragana}\p{Script=Katakana}\p{Script=Hangul}]/u;
+
+/** True when `text` is Chinese rather than Japanese/Korean mixed with Han characters. */
 export const looksChinese = (text: string): boolean => {
+    if (KANA_OR_HANGUL.test(text)) return false;
     const han = text.match(/[\u3400-\u4dbf\u4e00-\u9fff]/g)?.length ?? 0;
     const letters = text.match(/\p{L}/gu)?.length ?? 0;
     return letters > 0 && han / letters >= 0.5;

@@ -239,7 +239,13 @@ const TranslationSourceSection: React.FC = () => {
             return;
         }
         if (result.pairs + result.inline === 0) {
-            setNote(t('lyricsTranslation.recognizeNone'));
+            setRows(rowsOfDraft(result.draft.fia, result.draft.restored));
+            setFromDraft(true);
+            setNote(
+                result.translated > 0
+                    ? t('lyricsTranslation.recognizeAlready', { lines: result.translated })
+                    : t('lyricsTranslation.recognizeNone'),
+            );
             return;
         }
         setRows(rowsOfDraft(result.draft.fia, result.draft.restored));

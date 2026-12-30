@@ -192,15 +192,26 @@ const scriptBoundaryParts = (text: string, target: BilingualTarget): [string, st
 
 const inlineParts = (text: string, target?: BilingualTarget): [string, string] | null => {
     for (const separator of INLINE_SEPARATORS) {
-        const match = separator.exec(text);
-        if (!match) continue;
-        const head = text.slice(0, match.index).trim();
-        let tail = text.slice(match.index + match[0].length).trim();
-        // 括号形式：去掉右括号。
-        tail = tail.replace(/[）)]\s*$/, '').trim();
-        // 署名行不拆：`Lyrics by：苏朵`、`制作人：刘涛`。冒号前是人员/版权的字段名，
-        // 不是歌词的一半；拆开只会让原文行只剩标签、人名被当成译文（用户 2026-12-11 第 3 条）。
-        if (head && tail && !CREDIT_LABEL.test(head)) return [head, tail];
+        const flags = separator.flags.includes('g') ? separator.flags : `${separator.flags}g`;
+        for (const match of text.matchAll(new RegExp(separator.source, flags))) {
+            const index = match.index;
+            const head = text.slice(0, index).trim();
+            let tail = text.slice(index + match[0].length).trim();
+            // 括号形式：去掉右括号。
+            tail = tail.replace(/[）)]\s*$/, '').trim();
+            // 署名行不拆：`Lyrics by：苏朵`、`制作人：刘涛`。冒号前是人员/版权的字段名，
+            // 不是歌词的一半；拆开只会让原文行只剩标签、人名被当成译文（用户 2026-12-11 第 3 条）。
+            if (!head || !tail || CREDIT_LABEL.test(head)) continue;
+            // 分隔符也可能落在译文内部（中文译文里的括号、斜杠）。真正能用的切分必须一边有目标
+            // 语言文字、另一边完全没有；否则继续找下一个分隔符，最后退到脚本边界
+            // （用户 2026-12-30：`Do you believe it... 你相信吗？你可以接受（上帝是女孩）吗？`）。
+            if (target) {
+                const headLocal = localCharCount(head, target);
+                const tailLocal = localCharCount(tail, target);
+                if (!((headLocal === 0 && tailLocal > 0) || (headLocal > 0 && tailLocal === 0))) continue;
+            }
+            return [head, tail];
+        }
     }
     return target ? scriptBoundaryParts(text, target) : null;
 };

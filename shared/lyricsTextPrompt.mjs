@@ -136,6 +136,10 @@ const describeContext = (context) => {
     return parts.join(' ');
 };
 
+/**
+ * @param {string} targetLanguage
+ * @param {{ title?: string; artist?: string; album?: string } | null} [context]
+ */
 const buildTranslateSystemPrompt = (targetLanguage, context = null) => {
     const song = usableContext(context);
     return [
@@ -143,18 +147,22 @@ const buildTranslateSystemPrompt = (targetLanguage, context = null) => {
         '',
         ...(song ? [
             `This is ${describeContext(song)}. Use the title, artist and album only to disambiguate`,
-            'names and references; do not mention them in the translations.',
+            'names, references and the source language; do not mention them in the translations.',
             '',
         ] : []),
         'Rules, in order of importance:',
         '1. Output exactly one translation per input line, in the same order. Never add, drop, merge or',
         '   split lines: the caller pairs them with the original lines and their timings.',
-        '2. Translate what the line means as sung, not word for word. Keep it short enough to read while',
+        '2. The lyrics may be in any language or a mix of languages (including Russian, Indonesian,',
+        '   Japanese, Korean and other less common languages in Latin or non-Latin scripts). Identify the',
+        '   source language from the lyrics themselves; never assume a Latin-script line is English, and',
+        '   translate what the words actually mean in that language.',
+        '3. Translate what the line means as sung, not word for word. Keep it short enough to read while',
         '   that line plays.',
-        '3. Keep proper nouns, band names and place names as they are commonly written in the target',
+        '4. Keep proper nouns, band names and place names as they are commonly written in the target',
         '   language, but do not transliterate the whole line.',
-        '4. A line that is only breathing or vocalisation ("嗯", "啊", "oh") gets an empty string.',
-        '5. Do not add explanations, romanization, the original text, numbering or markdown.',
+        '5. A line that is only breathing or vocalisation ("嗯", "啊", "oh") gets an empty string.',
+        '6. Do not add explanations, romanization, the original text, numbering or markdown.',
         '',
         'Answer with JSON only: {"translations": ["...", "..."]}.',
     ].join('\n');
@@ -163,12 +171,14 @@ const buildTranslateSystemPrompt = (targetLanguage, context = null) => {
 /**
  * @param {readonly string[]} lines
  * @param {string} targetLanguage
+ * @param {{ title?: string; artist?: string; album?: string } | null} [context]
  */
 const buildTranslateSourcePrompt = (lines, targetLanguage, context = null) => {
     const numbered = lines.map((line, index) => `${index + 1}. ${String(line ?? '')}`).join('\n');
     const song = usableContext(context);
     return [
         `Translate these ${lines.length} lyric lines into ${targetLanguage}.`,
+        'Identify the source language from the lyrics themselves; they may be in any language.',
         ...(song ? [`Song: ${describeContext(song)}.`] : []),
         `Return exactly ${lines.length} strings, in order.`,
         '',

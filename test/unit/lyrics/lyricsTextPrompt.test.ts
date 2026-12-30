@@ -22,6 +22,25 @@ describe('lyric text prompt parity', () => {
     it('produces an identical translate prompt in both module formats', () => {
         expect(cjs.buildTranslateSystemPrompt('English')).toBe(esm.buildTranslateSystemPrompt('English'));
         expect(cjs.buildTranslateSourcePrompt(LINES, 'English')).toBe(esm.buildTranslateSourcePrompt(LINES, 'English'));
+        const context = { title: 'Катюша', artist: 'Русский хор', album: 'Песни' };
+        expect(cjs.buildTranslateSystemPrompt('Chinese', context))
+            .toBe(esm.buildTranslateSystemPrompt('Chinese', context));
+        expect(cjs.buildTranslateSourcePrompt(LINES, 'Chinese', context))
+            .toBe(esm.buildTranslateSourcePrompt(LINES, 'Chinese', context));
+    });
+
+    it('asks the model to identify non-English source languages', () => {
+        for (const prompt of [
+            esm.buildTranslateSystemPrompt('Chinese', { title: 'Катюша' }),
+            cjs.buildTranslateSystemPrompt('Chinese', { title: 'Катюша' }),
+        ]) {
+            const flat = prompt.replace(/\s+/g, ' ');
+            expect(flat).toContain('Russian, Indonesian');
+            expect(flat).toContain('never assume a Latin-script line is English');
+            expect(flat).toContain('Identify the source language from the lyrics themselves');
+        }
+        expect(esm.buildTranslateSourcePrompt(LINES, 'Chinese', { title: 'Катюша' }).replace(/\s+/g, ' '))
+            .toContain('Identify the source language from the lyrics themselves');
     });
 
     it('shares the schemas and the token budget', () => {

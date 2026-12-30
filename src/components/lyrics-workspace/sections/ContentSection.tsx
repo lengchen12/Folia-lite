@@ -1,5 +1,5 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { Check, Languages, Loader2, Trash2 } from 'lucide-react';
+import { Check, Languages, Loader2, Lock, LockOpen, Trash2 } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 import { usePlaybackStore } from '../../../stores/usePlaybackStore';
 import { useLyricsWorkspaceStore } from '../../../stores/useLyricsWorkspaceStore';
@@ -12,6 +12,7 @@ import {
 } from '../../../services/lyrics/lyricsAnnotate';
 import type { LyricsDraft } from '../../../services/lyrics/lyricsDraftModel';
 import {
+    applyDraftEditsPreservingWords,
     readDraftLines,
     writeLineAnnotations,
     type EditableDraftLine,
@@ -83,6 +84,69 @@ const AnnotationField: React.FC<{
     );
 };
 
+const SourceField: React.FC<{
+    value: string;
+    locked: boolean;
+    unlockLabel: string;
+    lockLabel: string;
+    onToggleLock: () => void;
+    onCommit: (value: string) => void;
+}> = ({ value, locked, unlockLabel, lockLabel, onToggleLock, onCommit }) => {
+    const [draft, setDraft] = useState(value);
+    useEffect(() => {
+        setDraft(value);
+    }, [value]);
+    if (locked) {
+        return (
+            <div className="flex min-w-0 flex-1 items-start gap-1.5">
+                <div className="min-w-0 flex-1 text-[13px] leading-5 text-[var(--st-t1)]" data-translate-source-locked="">
+                    {value}
+                </div>
+                <button
+                    type="button"
+                    onClick={onToggleLock}
+                    title={unlockLabel}
+                    aria-label={unlockLabel}
+                    data-translate-source-unlock=""
+                    className="mt-0.5 shrink-0 rounded p-0.5 text-[var(--st-t3)] transition-colors hover:text-[var(--st-t1)]"
+                >
+                    <Lock className="h-3.5 w-3.5" />
+                </button>
+            </div>
+        );
+    }
+    return (
+        <div className="flex min-w-0 flex-1 items-start gap-1.5">
+            <textarea
+                autoFocus
+                value={draft}
+                rows={1}
+                onChange={(event) => setDraft(event.target.value)}
+                onBlur={() => {
+                    if (draft.trim() === value) return;
+                    if (!draft.trim()) {
+                        setDraft(value);
+                        return;
+                    }
+                    onCommit(draft);
+                }}
+                data-translate-source-input=""
+                className="min-w-0 flex-1 resize-y rounded border border-[color:var(--st-line)] bg-transparent px-1.5 py-1 text-[13px] leading-5 text-[var(--st-t1)]"
+            />
+            <button
+                type="button"
+                onClick={onToggleLock}
+                title={lockLabel}
+                aria-label={lockLabel}
+                data-translate-source-lock=""
+                className="mt-1 shrink-0 rounded p-0.5 text-[var(--st-t3)] transition-colors hover:text-[var(--st-t1)]"
+            >
+                <LockOpen className="h-3.5 w-3.5" />
+            </button>
+        </div>
+    );
+};
+
 const ContentSection: React.FC = () => {
     const { t, i18n } = useTranslation();
     const mode = useLyricsWorkspaceStore(state => state.mode);
@@ -107,8 +171,12 @@ const ContentSection: React.FC = () => {
     const [note, setNote] = useState<string | null>(null);
     const [failure, setFailure] = useState<string | null>(null);
     const [reading, setReading] = useState(true);
+    const [unlockedSource, setUnlockedSource] = useState<ReadonlySet<number>>(new Set());
     /** 失焦触发的最近一次译文保存：点「暂存草稿」/「写入曲库」前先等它落盘，免得拿旧草稿覆盖。 */
     const pendingSave = useRef<Promise<void> | null>(null);
+    /** 当前打开的歌曲：连点多个输入框时，旧保存完成不得覆盖切歌后的编辑内容。 */
+    const songIdRef = useRef<string | null>(null);
+    songIdRef.current = songId;
 
     const adopt = useCallback((next: LyricsDraft | null) => {
         setDraft(next);
@@ -134,6 +202,10 @@ const ContentSection: React.FC = () => {
     useEffect(() => {
         void load();
     }, [load]);
+
+    useEffect(() => {
+        setUnlockedSource(new Set());
+    }, [songId]);
 
     const allSelected = rows.length > 0 && selected.size === rows.length;
     const selectedCount = selected.size;
@@ -181,42 +253,67 @@ const ContentSection: React.FC = () => {
         setBusy('translate');
         setNote(null);
         setFailure(null);
-        const result = await translateDraftLines(draft, indices, translateLanguageLabel(i18n.language), { context: songContext });
+        await pendingSave.current?.catch(() => undefined);
+        const latest = (await getLyricsDraft(draft.songId).catch(() => null)) ?? draft;
+        if (songIdRef.current !== latest.songId) {
+            setBusy(null);
+            return;
+        }
+        const result = await translateDraftLines(latest, indices, translateLanguageLabel(i18n.language), { context: songContext });
         setBusy(null);
         if (!result.ok) {
             setFailure(t(FAILURE_KEYS[result.failure]));
             return;
         }
+        if (songIdRef.current !== latest.songId) return;
         adopt(result.draft);
         setNote(t('lyricsWorkspace.translateDone', { lines: result.lines }));
+    };
+
+    /** 连续编辑串行落盘，每次都基于最新草稿应用本次改动。 */
+    const queueEdit = (apply: (fia: string) => string | null | undefined): void => {
+        if (!draft) return;
+        const { songId: targetSongId } = draft;
+        const task = (pendingSave.current ?? Promise.resolve())
+            .catch(() => undefined)
+            .then(async () => {
+                const latest = (await getLyricsDraft(targetSongId).catch(() => null)) ?? draft;
+                const fia = apply(latest.fia);
+                if (!fia) return;
+                const saved = await saveLyricsDraft({
+                    songId: latest.songId,
+                    kind: latest.kind,
+                    fia,
+                    lines: readDraftLines(fia).length,
+                    chars: latest.chars,
+                    refined: latest.refined,
+                    params: latest.params,
+                    source: latest.source,
+                    restored: latest.restored,
+                });
+                if (!saved) {
+                    setFailure(t('lyricsWorkspace.translateWriteFailed'));
+                    return;
+                }
+                if (songIdRef.current !== saved.songId) return;
+                adopt(saved);
+            });
+        pendingSave.current = task;
     };
 
     // Editing an annotation writes it straight back into the draft: a machine translation the user
     // has fixed up is worth keeping even if they close the panel before saving it to the library.
     const editAnnotation = (index: number, value: string): void => {
-        if (!draft) return;
         const layer = { translations: new Map([[index, value]]) };
-        const fia = writeLineAnnotations(draft.fia, layer);
-        if (!fia) return;
-        const task = (async () => {
-            const saved = await saveLyricsDraft({
-                songId: draft.songId,
-                kind: draft.kind,
-                fia,
-                lines: readDraftLines(fia).length,
-                chars: draft.chars,
-                refined: draft.refined,
-                params: draft.params,
-                source: draft.source,
-                restored: draft.restored,
-            });
-            if (!saved) {
-                setFailure(t('lyricsWorkspace.translateWriteFailed'));
-                return;
-            }
-            adopt(saved);
-        })();
-        pendingSave.current = task;
+        queueEdit(fia => writeLineAnnotations(fia, layer));
+    };
+
+    // 原文默认锁住，点一行旁边的锁形按钮才变成可编辑；失焦时只改这一行的正文，
+    // 保留它的译文、时间轴和其余所有行（日语歌里模型翻错的原文常要手工修）。
+    const editSource = (index: number, value: string): void => {
+        const text = value.trim();
+        if (!text) return;
+        queueEdit(fia => applyDraftEditsPreservingWords(fia, { texts: new Map([[index, text]]) }));
     };
 
     /** 暂存：把当前草稿原样落盘。写进曲库在「写入曲库」按钮里做（第 2/3/4 步共用同一动作）。 */
@@ -266,6 +363,7 @@ const ContentSection: React.FC = () => {
 
     const discardDraft = async () => {
         if (!draft) return;
+        await pendingSave.current?.catch(() => undefined);
         await deleteLyricsDraft(draft.songId);
         setNote(null);
         setFailure(null);
@@ -342,7 +440,23 @@ const ContentSection: React.FC = () => {
                                     className="mt-1"
                                     aria-label={t('lyricsWorkspace.translateSelectAll')}
                                 />
-                                <div className="min-w-0 flex-1 text-[13px] leading-5 text-[var(--st-t1)]">{line.text}</div>
+                                {translationMode ? (
+                                    <SourceField
+                                        value={line.text}
+                                        locked={!unlockedSource.has(line.index)}
+                                        unlockLabel={t('lyricsWorkspace.translateSourceUnlock')}
+                                        lockLabel={t('lyricsWorkspace.translateSourceLock')}
+                                        onToggleLock={() => setUnlockedSource((previous) => {
+                                            const next = new Set(previous);
+                                            if (next.has(line.index)) next.delete(line.index);
+                                            else next.add(line.index);
+                                            return next;
+                                        })}
+                                        onCommit={(value) => editSource(line.index, value)}
+                                    />
+                                ) : (
+                                    <div className="min-w-0 flex-1 text-[13px] leading-5 text-[var(--st-t1)]">{line.text}</div>
+                                )}
                             </div>
                             <div className="mt-1 flex flex-col gap-1 pl-6">
                                 {translationMode ? (

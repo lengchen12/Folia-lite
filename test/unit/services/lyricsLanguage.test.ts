@@ -96,6 +96,18 @@ describe('needsTranslation', () => {
         expect(needsTranslation(censusOf('きみのこえ なみだ'), 'zh').needed).toBe(true);
     });
 
+    it('counts Japanese lines whose dominant script is Han as foreign for a Chinese UI', () => {
+        const need = needsTranslation(lines(
+            '水面に散った 琥珀の枯れ叶を',
+            '月の雫を 左手に',
+            '風つまびく音符にして',
+            '想い伝える',
+        ), 'zh');
+        expect(need.foreignLines).toBe(4);
+        expect(need.foreignShare).toBeCloseTo(1, 5);
+        expect(need.needed).toBe(true);
+    });
+
     it('treats Chinese as foreign for an Indonesian UI (Latin scripts only)', () => {
         expect(needsTranslation(censusOf(HAN20), 'id').needed).toBe(true);
     });
