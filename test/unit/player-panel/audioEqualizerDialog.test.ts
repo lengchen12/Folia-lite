@@ -30,7 +30,7 @@ vi.mock('@/components/shared/Sheet', () => ({
 import i18n from '@/i18n/config';
 import AudioEqualizerDialog from '@/components/panelTab/AudioEqualizerDialog';
 import { AUDIO_EQUALIZER_MOD_CURVE_KEY, useAudioSettingsStore } from '@/stores/useAudioSettingsStore';
-import { AUDIO_EQUALIZER_STORAGE_KEY, resolveAudioEqualizerSettings, type AudioEqualizerSettings } from '@/utils/audioEqualizer';
+import { AUDIO_EQUALIZER_BANDS, AUDIO_EQUALIZER_STORAGE_KEY, resolveAudioEqualizerSettings, type AudioEqualizerSettings } from '@/utils/audioEqualizer';
 import { normalizeAudioEffects } from '@/utils/audioEffects';
 
 // test/unit/player-panel/audioEqualizerDialog.test.ts
@@ -87,6 +87,26 @@ describe('the audio effects window', () => {
     afterEach(() => {
         act(() => root.unmount());
         place.remove();
+    });
+
+    it('shows each band\'s boost words above, and the frequency, cut words and sound labels below', () => {
+        draw();
+        const bands = sliders().slice(0, 10).map(slider => slider.parentElement!);
+        expect(bands).toHaveLength(10);
+        bands.forEach((band, index) => {
+            const frequency = AUDIO_EQUALIZER_BANDS[index].frequency;
+            const copy = i18n.t(`ui.equalizerBandCopy.${frequency}`, { returnObjects: true }) as { boost: string; cut: string; sounds: string };
+            const text = band.textContent ?? '';
+            expect(text).toContain(AUDIO_EQUALIZER_BANDS[index].label);
+            expect(text).toContain(copy.boost);
+            expect(text).toContain(copy.cut);
+            const cutAt = text.indexOf(copy.cut);
+            expect(cutAt).toBeGreaterThan(text.indexOf(copy.boost));
+            copy.sounds.split(' · ').forEach((part) => {
+                expect(text.slice(cutAt + copy.cut.length)).toContain(part);
+            });
+            expect(sliders()[index].textContent).not.toContain(copy.sounds);
+        });
     });
 
     describe('under a mod\'s curve', () => {

@@ -41,6 +41,13 @@
         hall: '大厅',
         vocal: '人声',
         bass: '低音',
+        loudness: '等响补偿',
+        harman: '哈曼曲线',
+        deharsh: '柔化齿音',
+        gentle: '轻柔',
+        live: '现场',
+        classical: '古典',
+        electronic: '电子',
     };
     // Inline SVG shapes mirror the lucide-react icons used by the desktop player
     // (lucide-react@1.48.0); the phone page has no bundler and runs under a strict CSP.
@@ -1662,8 +1669,8 @@
             els.equalizerState.textContent = !state
                 ? '均衡器暂不可用'
                 : !available
-                    ? '当前输出通道暂不可用（仅 Web 输出支持均衡器）'
-                    : enabled ? '均衡器已启用（Web 引擎）' : '均衡器暂不可用';
+                    ? '当前输出通道暂不可用（外部播放器接管时不可用）'
+                    : enabled ? '均衡器已启用' : '均衡器暂不可用';
         }
         const presets = state ? state.presets : [];
         const activePreset = state ? state.preset : '';

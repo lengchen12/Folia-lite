@@ -410,6 +410,36 @@ describe('hifi ipc: payload validation', () => {
         }
     });
 
+    it('validates the equalizer config: complete gains, finite in range, boolean enabled, undefined / null semantics', () => {
+        const eq = (overrides: Record<string, unknown> = {}) => ({
+            enabled: true,
+            gains: [1, -2, 0, 3.5, -4, 5, -6, 7, -8, 9],
+            ...overrides,
+        });
+        expect(validateEngineConfig(validConfig({ equalizer: eq() })))
+            .toEqual(validConfig({ equalizer: eq() }));
+        // 对象是副本：改过传入的数组不该影响校验结果。
+        const source = eq();
+        const validated = validateEngineConfig(validConfig({ equalizer: source })) as { equalizer: { gains: number[] } };
+        (source.gains as number[])[0] = 12;
+        expect(validated.equalizer.gains[0]).toBe(1);
+        // 缺段 / 多段。
+        expect(validateEngineConfig(validConfig({ equalizer: eq({ gains: [0, 0, 0, 0, 0, 0, 0, 0, 0] }) }))).toBeNull();
+        expect(validateEngineConfig(validConfig({ equalizer: eq({ gains: new Array(11).fill(0) }) }))).toBeNull();
+        // 非有限数 / 越界。
+        for (const bad of [Number.NaN, Number.POSITIVE_INFINITY, Number.NEGATIVE_INFINITY, 12.01, -12.01]) {
+            expect(validateEngineConfig(validConfig({ equalizer: eq({ gains: [bad, 0, 0, 0, 0, 0, 0, 0, 0, 0] }) }))).toBeNull();
+        }
+        // enabled 必须是 boolean。
+        expect(validateEngineConfig(validConfig({ equalizer: eq({ enabled: 'yes' }) }))).toBeNull();
+        expect(validateEngineConfig(validConfig({ equalizer: eq({ enabled: 1 }) }))).toBeNull();
+        // null 显式清空，undefined 缺省不返回该字段。
+        expect(validateEngineConfig(validConfig({ equalizer: null })))
+            .toEqual(validConfig({ equalizer: null }));
+        expect(validateEngineConfig(validConfig({ equalizer: undefined }))).not.toHaveProperty('equalizer');
+        expect(validateEngineConfig(validConfig())).not.toHaveProperty('equalizer');
+    });
+
     it('a device name mpv would never list becomes auto before it reaches the session; the rest of the config still applies', async () => {
         // ALSA 的 file 插件把 | 开头的文件名交给 shell 执行：主窗口里被注入的脚本不能借设备名跑命令。
         const hostile = 'alsa/file:|touch /tmp/x,raw';

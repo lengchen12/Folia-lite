@@ -62,14 +62,19 @@ export const playbackCommands: CommandPaletteCommand[] = [
             return true;
         },
     },
-    createSoundPresetCommand('flat', 'Sound: Level', 'Clear the equalizer and every effect', ['flat', 'reset audio effects', '水平', '关闭音效']),
     createSoundPresetCommand('lofi', 'Sound: Lo-Fi', 'Filtered, crushed and wobbly with vinyl noise', ['lofi', 'lo-fi', 'low fidelity', '低保真']),
     createSoundPresetCommand('radio', 'Sound: Radio', 'Narrow band, nearly mono broadcast tone', ['radio', 'am radio', 'telephone', '收音机', '广播']),
     createSoundPresetCommand('hall', 'Sound: Hall', 'Wide stereo image with reverb space', ['hall', 'reverb', 'space', '大厅', '混响', '空间', 'daating']),
     createSoundPresetCommand('vocal', 'Sound: Vocal', 'Lift the voice range and tighten dynamics', ['vocal', 'voice', '人声']),
     createSoundPresetCommand('bass', 'Sound: Bass boost', 'Heavier low end with extra punch', ['bass boost', 'bass', '低音增强', '重低音']),
+    createSoundPresetCommand('loudness', 'Sound: Loudness', 'Compensate for hearing at low volume', ['loudness', 'equal loudness', 'fletcher munson', 'iso 226', '等响', '响度补偿']),
+    createSoundPresetCommand('harman', 'Sound: Harman curve', 'Harman-style bass shelf with gentle presence', ['harman', 'harman target', 'headphone', '哈曼']),
+    createSoundPresetCommand('deharsh', 'Sound: Soften sibilance', 'Reduce harsh sibilance around 4–8 kHz', ['deharsh', 'sibilance', 'de-ess', '齿音', '柔化齿音']),
     createSoundPresetCommand('custom1', 'Sound: Custom 1', 'Apply the first saved custom sound', ['custom 1', 'custom sound 1', '自定义 1', '自定义音效1', 'zidingyi1', 'zdy1']),
     createSoundPresetCommand('custom2', 'Sound: Custom 2', 'Apply the second saved custom sound', ['custom 2', 'custom sound 2', '自定义 2', '自定义音效2', 'zidingyi2', 'zdy2']),
+    createSoundPresetCommand('custom3', 'Sound: Custom 3', 'Apply the third saved custom sound', ['custom 3', 'custom sound 3', '自定义 3', '自定义音效3', 'zidingyi3', 'zdy3']),
+    createSoundPresetCommand('custom4', 'Sound: Custom 4', 'Apply the fourth saved custom sound', ['custom 4', 'custom sound 4', '自定义 4', '自定义音效4', 'zidingyi4', 'zdy4']),
+    createSoundPresetCommand('custom5', 'Sound: Custom 5', 'Apply the fifth saved custom sound', ['custom 5', 'custom sound 5', '自定义 5', '自定义音效5', 'zidingyi5', 'zdy5']),
     // Folium 1.7: offered only while a mod's equalizer curve is kept, playing or on hold.
     defineCommand({
         id: 'playback-sound-mod-curve-release',

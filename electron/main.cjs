@@ -304,6 +304,11 @@ const hifiSession = createMpvSession({
   onClock: update => hifiIpc?.broadcastClock(update),
   onError: event => hifiIpc?.broadcastError(event),
 });
+// 人工听感验收用的只读探针，只在 FOLIA_HIFI_EQ_PROBE 非空时安装，不改变播放行为。
+const hifiEqProbe = require('./hifi/equalizerListenProbe.cjs').installEqualizerListenProbe(hifiSession, {
+  defaultDir: getHifiUserDataPath(),
+});
+if (hifiEqProbe) console.info(`[HiFi] equalizer listen probe -> ${hifiEqProbe.filePath}`);
 // The manual mpv path main itself got from the system file dialog. The renderer can only use or
 // clear it through hifi:configure, never name a program for main to run. It lives in a file of its
 // own under userData/hifi-runtime/, out of the shared store that save-settings writes.
@@ -337,6 +342,7 @@ const stopSpectrumHost = () => {
 };
 // Last resort for every way out, app.exit() included: an mpv left behind would keep playing.
 process.on('exit', () => {
+  hifiEqProbe?.stop();
   hifiSession.killSync();
   stopSpectrumHost();
 });

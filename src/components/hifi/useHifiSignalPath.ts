@@ -6,6 +6,7 @@ import { buildSignalPath } from '../../services/hifi/signalPath';
 import { useAudioSettingsStore } from '../../stores/useAudioSettingsStore';
 import { useHifiSettingsStore } from '../../stores/useHifiSettingsStore';
 import { usePlaybackStore } from '../../stores/usePlaybackStore';
+import { resolveHeardAudioEqualizerSettings } from '../../utils/audioEqualizerModCurve';
 
 // src/components/hifi/useHifiSignalPath.ts
 // 播放界面读 HiFi 信号链路的 hook：现在是不是 HiFi 路线，当前曲目载入了没有，以及它从源文件到声卡的每一级。
@@ -31,10 +32,21 @@ export const useHifiSignalPath = (): HifiSignalPath | null => {
     const softwareVolume = useHifiSettingsStore(state => state.softwareVolume);
     // 0–100 的整数。静音单独下发给 mpv 的 mute，不算改了采样值，这里不折算进音量。
     const volume = useAudioSettingsStore(state => Math.round(state.volume * 100));
+    const equalizerSettings = useAudioSettingsStore(state => state.audioEqualizerSettings);
+    const equalizerCurve = useAudioSettingsStore(state => state.audioEqualizerModCurve);
+    const equalizerCurveSuspended = useAudioSettingsStore(state => state.audioEqualizerModCurveSuspended);
 
     return useMemo(() => {
         if (!isHifiRoute) return null;
         const engineForTrack = !deferred && engine && trackKey !== null && engine.trackKey === trackKey ? engine : null;
-        return buildSignalPath(sourceSpec, engineForTrack, { exclusive, dsdMode, softwareVolume, volume }, null);
-    }, [isHifiRoute, trackKey, sourceSpec, deferred, engine, exclusive, dsdMode, softwareVolume, volume]);
+        const heardEqualizer = resolveHeardAudioEqualizerSettings(equalizerSettings, equalizerCurve, equalizerCurveSuspended);
+        const equalizerActive = heardEqualizer.enabled && heardEqualizer.gains.some(gain => Math.abs(gain) > 0.05);
+        return buildSignalPath(sourceSpec, engineForTrack, {
+            exclusive,
+            dsdMode,
+            softwareVolume,
+            volume,
+            equalizerActive,
+        }, null);
+    }, [isHifiRoute, trackKey, sourceSpec, deferred, engine, exclusive, dsdMode, softwareVolume, volume, equalizerSettings, equalizerCurve, equalizerCurveSuspended]);
 };

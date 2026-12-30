@@ -65,7 +65,9 @@ type FaderProps = {
     glide?: boolean;
 };
 
-export const Fader: React.FC<FaderProps> = ({ value, min, max, step = 1, label, valueText, onPreview, onCommit, glide = false }) => {
+export const Fader: React.FC<FaderProps> = ({
+    value, min, max, step = 1, label, valueText, onPreview, onCommit, glide = false,
+}) => {
     const [isHeld, setIsHeld] = useState(false);
     const scale: FaderScale = { min, max, step };
     const shown = Math.min(max, Math.max(min, value));
@@ -158,8 +160,13 @@ export const Fader: React.FC<FaderProps> = ({ value, min, max, step = 1, label, 
             </span>
             <span
                 aria-hidden
-                className={`absolute left-1 h-4 w-4${glide ? ' st-t-move transition-[bottom]' : ''}`}
-                style={{ bottom: `calc(${ratio} * (100% - ${THUMB_PX}px))` }}
+                className={`absolute${glide ? ' st-t-move transition-[bottom]' : ''}`}
+                style={{
+                    left: (24 - THUMB_PX) / 2,
+                    width: THUMB_PX,
+                    height: THUMB_PX,
+                    bottom: `calc(${ratio} * (100% - ${THUMB_PX}px))`,
+                }}
             >
                 <span
                     className="st-t-fast block h-full w-full rounded-full bg-white shadow-[0_0_0_1px_rgba(0,0,0,0.14),0_1px_3px_rgba(0,0,0,0.35)] transition-transform"

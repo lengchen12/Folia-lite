@@ -425,6 +425,58 @@ describe('buildSignalPath', () => {
         expect(path.output).toEqual({ ao: 'wasapi', device: 'wasapi/{0.0.0.00000000}.{d10}', exclusive: true });
     });
 
+    it('shows the equalizer stage and reports native processing when it is active', () => {
+        const withEqualizer = { ...settings, equalizerActive: true };
+        const path = buildSignalPath(
+            pcmSpec(24, 96000),
+            engine({ audioParams: params('s32', 96000), audioOutParams: params('s32', 96000) }),
+            withEqualizer,
+        );
+        expect(path.verdict).toBe('native-processed');
+        expect(path.conversions).toEqual(['equalizer']);
+        expect(path.stages.map(stage => stage.id)).toEqual(['source', 'transport', 'decode', 'process', 'equalizer', 'output']);
+        expect(path.stages[3].status).toBe('bypassed');
+        expect(path.stages[4]).toEqual({ id: 'equalizer', status: 'converted', conversions: ['equalizer'], format: null, detail: null });
+
+        const withVolume = buildSignalPath(
+            pcmSpec(16, 44100),
+            engine({ volume: 90, audioParams: params('s16', 44100), audioOutParams: params('s16', 44100) }),
+            withEqualizer,
+        );
+        expect(withVolume.verdict).toBe('native-processed');
+        expect(withVolume.conversions).toEqual(['volume', 'equalizer']);
+    });
+
+    it('does not show an equalizer stage on DoP DSD output', () => {
+        const path = buildSignalPath(
+            dsdSpec,
+            engine({ spdif: 'dsd', audioParams: params('s32', 176400), audioOutParams: params('s32', 176400) }),
+            { ...settings, dsdMode: 'dop', equalizerActive: true },
+        );
+        expect(path.verdict).toBe('dop');
+        expect(path.conversions).toEqual(['dop']);
+        expect(path.stages.map(stage => stage.id)).toEqual(['source', 'transport', 'decode', 'process', 'output']);
+    });
+
+    it('keeps higher tiers when the equalizer is combined with another conversion or the system mixer', () => {
+        const withEqualizer = { ...settings, equalizerActive: true };
+        const converted = buildSignalPath(
+            pcmSpec(24, 96000),
+            engine({ audioParams: params('s32', 96000), audioOutParams: params('float', 96000) }),
+            withEqualizer,
+        );
+        expect(converted.conversions).toEqual(['equalizer', 'to-float']);
+        expect(converted.verdict).toBe('converted');
+
+        const shared = buildSignalPath(
+            pcmSpec(16, 44100),
+            engine({ exclusive: false, audioParams: params('s16', 44100), audioOutParams: params('s16', 44100) }),
+            withEqualizer,
+        );
+        expect(shared.conversions).toEqual(['equalizer', 'shared-mixer']);
+        expect(shared.verdict).toBe('shared-mixer');
+    });
+
     it('marks the stage that converts', () => {
         const dsd = buildSignalPath(dsdSpec, engine({ audioParams: params('floatp', 352800), audioOutParams: params('floatp', 352800) }), settings);
         expect(dsd.stages[2]).toMatchObject({ id: 'decode', status: 'converted', conversions: ['dsd-to-pcm'] });

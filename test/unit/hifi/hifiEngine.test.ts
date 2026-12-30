@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { createHifiEngine, hifiEngine, isHifiLoadCancelled, type HifiApi } from '@/services/hifi/hifiEngine';
 import type { HifiClockUpdate, HifiEngineConfig, HifiEngineState, HifiErrorCode, HifiErrorEvent, HifiLoadRequest, HifiOutputProbe, HifiReadRequest, HifiRuntimeStatus } from '@/types/hifi';
-import { isOutputProbe, isPipewireOutputDriver, isSameOutputProbe, outputProbeLogFields } from '@/services/hifi/hifiEngineRules';
+import { isOutputProbe, isPipewireOutputDriver, isSameEngineConfig, isSameOutputProbe, outputProbeLogFields } from '@/services/hifi/hifiEngineRules';
 import { fixtureProbe } from './pipewireProbeFixture';
 
 // test/unit/hifi/hifiEngine.test.ts
@@ -613,5 +613,44 @@ describe('PipeWire probe rules', () => {
         expect(outputProbeLogFields(fixtureProbe({ otherStreams: [{ nodeId: 90, name: 'Folia', own: true }, { nodeId: 91, name: 'Firefox', own: false }] }))?.otherStreams)
             .toEqual(['Folia (own)', 'Firefox']);
         expect(outputProbeLogFields(null)).toBeNull();
+    });
+});
+
+describe('isSameEngineConfig with the equalizer', () => {
+    const baseConfig = {
+        mpvPath: null,
+        audioDevice: 'auto',
+        exclusive: true,
+        dsdMode: 'pcm' as const,
+        softwareVolume: false,
+        keepExclusiveOnSeek: false,
+        streamSilence: true,
+        volume: 100,
+        muted: false,
+    };
+    const withEq = (equalizer: { enabled: boolean; gains: number[] } | null | undefined) => ({ ...baseConfig, equalizer });
+
+    it('treats missing and null equalizer as the same', () => {
+        expect(isSameEngineConfig(baseConfig, withEq(null))).toBe(true);
+        expect(isSameEngineConfig(withEq(undefined), withEq(null))).toBe(true);
+        expect(isSameEngineConfig(baseConfig, withEq({ enabled: false, gains: [0, 0, 0, 0, 0, 0, 0, 0, 0, 0] }))).toBe(false);
+    });
+
+    it('compares the switch and every gain by value, with -0 equal to 0', () => {
+        const a = { enabled: true, gains: [3, 0, -2.5, 0, 0, 0, 0, 0, 0, 1] };
+        expect(isSameEngineConfig(withEq(a), withEq({ enabled: true, gains: [...a.gains] }))).toBe(true);
+        expect(isSameEngineConfig(withEq(a), withEq({ enabled: false, gains: [...a.gains] }))).toBe(false);
+        expect(isSameEngineConfig(withEq(a), withEq({ enabled: true, gains: [3, 0, -2.5, 0, 0, 0, 0, 0, 0, 0] }))).toBe(false);
+        expect(isSameEngineConfig(withEq(a), withEq({ enabled: true, gains: [3, 0, -2.5] }))).toBe(false);
+        expect(isSameEngineConfig(
+            withEq({ enabled: true, gains: [-0, 0, 0, 0, 0, 0, 0, 0, 0, 0] }),
+            withEq({ enabled: true, gains: [0, -0, 0, 0, 0, 0, 0, 0, 0, 0] }),
+        )).toBe(true);
+    });
+
+    it('keeps the other fields comparing as before', () => {
+        expect(isSameEngineConfig(withEq(null), { ...withEq(null), volume: 42 })).toBe(true);
+        expect(isSameEngineConfig(withEq(null), { ...withEq(null), muted: true })).toBe(false);
+        expect(isSameEngineConfig(withEq(null), { ...withEq(null), exclusive: false })).toBe(false);
     });
 });

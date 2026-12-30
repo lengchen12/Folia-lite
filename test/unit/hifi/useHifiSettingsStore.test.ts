@@ -251,4 +251,21 @@ describe('selectHifiEngineConfig', () => {
 
         expect(selectHifiEngineConfig(useHifiSettingsStore.getState(), 1, false).audioDevice).toBe('coreaudio/BuiltInSpeakerDevice');
     });
+
+    it('leaves the equalizer off the config when no fourth argument is given', async () => {
+        const { selectHifiEngineConfig } = await loadStore();
+
+        expect('equalizer' in selectHifiEngineConfig(base, 1, false)).toBe(false);
+    });
+
+    it('carries the equalizer (a copied curve) when given, and null as null', async () => {
+        const { selectHifiEngineConfig } = await loadStore();
+        const equalizer = { enabled: true, gains: [3, 0, -2.5, 0, 0, 0, 0, 0, 0, 1] };
+        const config = selectHifiEngineConfig(base, 1, false, equalizer);
+
+        expect(config.equalizer).toEqual(equalizer);
+        expect(config.equalizer).not.toBe(equalizer);
+        expect(config.equalizer!.gains).not.toBe(equalizer.gains);
+        expect(selectHifiEngineConfig(base, 1, false, null).equalizer).toBeNull();
+    });
 });

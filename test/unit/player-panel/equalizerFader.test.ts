@@ -49,6 +49,7 @@ describe('the value under the pointer', () => {
             expect(faderValueAt(4, length, GAIN), String(length)).toBe(0);
         }
     });
+
 });
 
 describe('the keys', () => {

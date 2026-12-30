@@ -8,7 +8,7 @@ import React from 'react';
 // 设计空间：92×27 个单位，等于展示尺寸（scale=1），所以 SVG 里的数字就是屏幕像素的 1:1。
 // 胶囊右内边距固定 6，记号永远贴着右沿；参数列固定 41 起，长读数最多到 62.5，不会碰到记号。
 
-export type HifiBadgeTier = 'premium' | 'native' | 'standard' | 'converted' | 'unknown' | 'web' | 'external';
+export type HifiBadgeTier = 'premium' | 'equalized' | 'native' | 'standard' | 'converted' | 'unknown' | 'web' | 'external';
 
 type Palette = {
     /** 描边颜色（外圈那一道亮边）。 */
@@ -31,6 +31,18 @@ type Palette = {
 
 const NIGHT: Record<HifiBadgeTier, Palette> = {
     premium: {
+        edge: '#E9B44C',
+        inner: '#3a2c12',
+        fillTop: '#8a6722',
+        fillBottom: '#241c10',
+        gloss: '#FFE7A8',
+        textFrom: '#FFF8E2',
+        textTo: '#F0C158',
+        mark: '#E4573D',
+        markLight: '#FFD27A',
+    },
+    // 原生独占 + 均衡器：沿用原生直通的金红底，靠皇冠左上角的小 EQ 字和循环记号区分。
+    equalized: {
         edge: '#E9B44C',
         inner: '#3a2c12',
         fillTop: '#8a6722',
@@ -113,6 +125,17 @@ const NIGHT: Record<HifiBadgeTier, Palette> = {
 // 日间：同一套几何，填充换成纸面上的淡彩，字标压深。
 const DAY: Record<HifiBadgeTier, Palette> = {
     premium: {
+        edge: '#B98C2A',
+        inner: '#e6d5ae',
+        fillTop: '#f6e3b8',
+        fillBottom: '#efd79f',
+        gloss: '#B98C2A',
+        textFrom: '#8A5F06',
+        textTo: '#A9791A',
+        mark: '#B63A2E',
+        markLight: '#C98F2E',
+    },
+    equalized: {
         edge: '#B98C2A',
         inner: '#e6d5ae',
         fillTop: '#f6e3b8',
@@ -276,6 +299,39 @@ export const HifiBadgeArt: React.FC<HifiBadgeArtProps> = ({
                             strokeWidth="1.1"
                             strokeLinecap="round"
                         />
+                    </g>
+                );
+            case 'equalized':
+                return (
+                    <g>
+                        {/* 原生直通的皇冠右移一点，左上角留给 EQ 小字。 */}
+                        <g transform="translate(2.4 0)">
+                            <path
+                                d={`M${markX - 17.4} ${centerY - 2.6} l3.4 2.6 3.5-6.4 3.5 6.4 3.3-2.6 -1.6 7.6 h-10.5 z`}
+                                fill={p.mark}
+                                stroke={p.markLight}
+                                strokeWidth=".7"
+                                strokeLinejoin="round"
+                            />
+                            <path d={`M${markX - 15.4} ${centerY + 6.6} h9.6`} stroke={p.mark} strokeWidth="1.6" strokeLinecap="round" />
+                            <path
+                                d={`M${markX - 1.2} ${centerY - 7.6} v3.4 m-1.7-1.7 h3.4`}
+                                stroke={p.markLight}
+                                strokeWidth="1.1"
+                                strokeLinecap="round"
+                            />
+                        </g>
+                        <text
+                            x={markX - 18.6}
+                            y={centerY - 4.2}
+                            fill={p.markLight}
+                            fontFamily="Arial, Helvetica, sans-serif"
+                            fontSize="4.4"
+                            fontWeight="700"
+                            letterSpacing="-.2"
+                        >
+                            EQ
+                        </text>
                     </g>
                 );
             case 'native':

@@ -7,6 +7,7 @@ const { createHifiError, isHifiErrorCode, toHifiErrorCode, sanitizeDetail, class
 const { buildMpvArgs, buildPipeName, buildLoadfileCommand, sanitizeAudioDevice, effectiveExclusive } = require('./mpvArgs.cjs');
 const { createMpvIpcClient, connectNamedPipe } = require('./mpvIpcClient.cjs');
 const { createHifiLogs } = require('./hifiLog.cjs');
+const { validateEqualizerConfig, buildEqualizerAf } = require('./equalizerFilter.cjs');
 
 // mpv 会话的状态机：按需拉起 mpv，经 JSON IPC 下发载入和走带，把事件和属性变化归成 HifiEngineState 和节流后的时钟。
 
@@ -112,6 +113,8 @@ const DEFAULT_CONFIG = Object.freeze({
     keepExclusiveOnSeek: false,
     // 2026-11-25：seek / 暂停期间保持输出运行（mpv --audio-stream-silence=yes）。默认开，见 docs/plans/hifi-stream-silence.md。
     streamSilence: true,
+    // 十段均衡器：null 表示未启用。
+    equalizer: null,
 });
 
 const numberOrNull = value => (typeof value === 'number' && Number.isFinite(value) ? value : null);
@@ -242,6 +245,13 @@ const normalizeConfig = (config, previous) => {
             source.streamSilence === undefined
                 ? previous.streamSilence === true
                 : source.streamSilence === true,
+        // 均衡器：undefined 沿用上一份，null 显式清空为未启用，对象只收合法副本，非法沿用上一份。
+        equalizer:
+            source.equalizer === undefined
+                ? (previous.equalizer ?? null)
+                : source.equalizer === null
+                    ? null
+                    : (validateEqualizerConfig(source.equalizer) ?? (previous.equalizer ?? null)),
         volume,
         muted: source.muted === true,
     };
@@ -395,6 +405,8 @@ let endpointVolumePercent = null;
         spdif: spdifFor(config, outputExclusive(config)),
         volume: 100,
         mute: false,
+        // 记录实际下发的 af，避免重复设置；空串表示清空滤镜链。
+        af: '',
     };
     // 独占该乘回 Windows 端点音量（系统音量滑块），共享交给混音器去乘；不是 Windows 就保持语义音量。
     const volumeForOutput = (exclusive, volume) => (isWindows && exclusive ? exclusiveVolumeFor(volume) : volume);
@@ -422,6 +434,7 @@ let endpointVolumePercent = null;
             applied = { ...applied, spdif };
             await runCommand(record, ['set_property', 'audio-spdif', spdif]);
         }
+        await syncEqualizerAf(record);
     };
     /**
      * 主动读一次端点音量并对齐 mpv 音量。mpv 只在值“变化”时推 ao-volume：独占流从无到有（属性从不可用
@@ -696,6 +709,19 @@ let endpointVolumePercent = null;
             if (record?.intentional) return;
             logWarn(`[HiFi] mpv ${args[0]} ${args[1] ?? ''} failed`.trimEnd(), error);
         }
+    };
+
+    /** 指定曲目/输出下的目标 af：DoP 直通的 DSD 源清空；PCM 源与解码 PCM 的 DSD 照常挂均衡器。 */
+    const afFor = (configValue, spdif, entry = current) =>
+        spdif === 'dsd' && entry?.dsdSource === true ? '' : buildEqualizerAf(configValue.equalizer);
+
+    /** 只同步 af；不碰输出属性，也不触发 ao-reload / arm。 */
+    const syncEqualizerAf = async record => {
+        if (!record) return;
+        const af = afFor(config, applied.spdif);
+        if (af === applied.af) return;
+        applied = { ...applied, af };
+        await runCommand(record, ['set_property', 'af', af]);
     };
 
     const getProperty = (record, name) => send(record, ['get_property', name]).catch(() => null);
@@ -1290,6 +1316,7 @@ let endpointVolumePercent = null;
             mpv.duration = null;
             logInfo(`[HiFi] gapless switch to ${entry.trackKey}`);
             gaplessGeneration = generation;
+            if (proc) void syncEqualizerAf(proc);
         }
         entry.started = true;
         mpv.timePos = null;
@@ -1755,6 +1782,7 @@ let endpointVolumePercent = null;
             volume: 100,
             // 启动参数里没有 --mute：mpv 起来时不静音。
             mute: false,
+            af: '',
         };
         logInfo(`[HiFi] ${runtime.version ? `mpv ${runtime.version}` : 'mpv'} started (pid ${child.pid ?? '?'})`);
         // 设置里的设备、启动期间又变了的设置、软件音量和静音：补发和启动参数不同的那几项。等它们发完才交出进程，
@@ -1857,6 +1885,8 @@ let endpointVolumePercent = null;
         await send(record, ['set_property', 'loop-file', loopFile ? 'inf' : 'no']);
         // 这一路还没出声：先把音量摆到眼下输出该有的值（独占乘回端点音量），免得开声时响度就不对。
         await syncOutputVolume(record);
+        // 首音前把均衡器对齐到当前曲目的正确值（DoP 的 DSD 源不挂 lavfi）。
+        await syncEqualizerAf(record);
         if (pending !== attempt || proc !== record) return;
         await sendLoadfile(record, attempt.entry, url, 'replace', attempt.entry.startSec);
         // 上一首退到共享只是「那一刻没撑住」，新歌必须把它要回来。但 loadfile 之后 mpv 还在收尾旧流：
@@ -2284,6 +2314,9 @@ let endpointVolumePercent = null;
         const base = current;
         const pausesBefore = pauseRequests;
         const entry = createEntry({ ...request, startSec: 0 }, ownerId);
+        // 预载项要换 af（PCM↔DSD 在 DoP 下）时接不上设置的时机：让渲染端走普通 load，在 loadfile 前换好。
+        // 均衡器没开、af 都是空串时照常预载，不改变原有的 DSD 无缝行为。
+        if (afFor(config, applied.spdif, entry) !== applied.af) return false;
         try {
             await bridge.start();
         } catch (error) {
@@ -2448,6 +2481,7 @@ let endpointVolumePercent = null;
             audioDevice,
             exclusive,
             spdif: spdifFor(config, exclusive),
+            af: afFor(config, spdifFor(config, exclusive)),
             // 独占要乘回 Windows 端点音量，共享交给混音器。
             volume: volumeForOutput(exclusive, volumeFor(config)),
             mute: config.muted,
@@ -2456,6 +2490,7 @@ let endpointVolumePercent = null;
         if (target.audioDevice !== applied.audioDevice) commands.push(['set_property', 'audio-device', target.audioDevice]);
         if (target.exclusive !== applied.exclusive) commands.push(['set_property', 'audio-exclusive', target.exclusive]);
         if (target.spdif !== applied.spdif) commands.push(['set_property', 'audio-spdif', target.spdif]);
+        if (target.af !== applied.af) commands.push(['set_property', 'af', target.af]);
         if (target.volume !== applied.volume) commands.push(['set_property', 'volume', target.volume]);
         if (target.mute !== applied.mute) commands.push(['set_property', 'mute', target.mute]);
         const exclusiveChanged = target.exclusive !== applied.exclusive;

@@ -128,7 +128,7 @@
 | 账号、登录与云同步               | 有：在线平台账号、Navidrome 同步                                                                        | 无：没有账号系统，不做任何同步                              |
 | 在线元数据与歌词检索             | 有：在线搜索补全标签、代理取歌词                                                                        | 无：只读本地标签与内嵌 / 外挂歌词                           |
 | 出网                             | 在线功能必需                                                                                            | 默认零出网；只有用户自填 API key 的 AI 与模型下载会发起请求 |
-| 播放引擎                         | mpv + HiFi 基础                                                                                         | 重做 mpv 直连 WASAPI 独占：七档信号牌、可测量、可回退       |
+| 播放引擎                         | mpv + HiFi 基础                                                                                         | 重做 mpv 直连 WASAPI 独占：八档信号牌、可测量、可回退       |
 | 歌词可视化                       | 18 套前景 + 6 套背景                                                                                    | 原样保留                                                    |
 | 库界面                           | Lattice 多套 suite（卡片墙、网格等）                                                                    | 只保留 bravais 卡片墙（含「有限墙」）                       |
 | 面板材质                         | 局部玻璃（胶囊等）                                                                                      | 整套沉浸光感（液态玻璃）材质，带设置项                      |
@@ -149,7 +149,7 @@
 - 主进程 spawn mpv，参数固定 `--ao=wasapi`、`--audio-exclusive=yes`；不设 `--audio-samplerate` / `--audio-format`，让 mpv 按源格式开输出（44.1 kHz / 16 bit FLAC → WASAPI 44100 Hz s16 stereo）。
 - 独占时绕过 Windows 混音器：别的程序在这块设备上没有声音，系统媒体控制也不可用；音量交给系统硬件音量或 DAC，软件音量默认关闭。
 
-![七档信号牌](docs/help/images/hifi-badges.png)
+![八档信号牌](docs/help/images/hifi-badges.png)
 
 ## 运行与构建
 

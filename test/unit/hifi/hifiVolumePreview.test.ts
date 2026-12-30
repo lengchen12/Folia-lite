@@ -20,13 +20,13 @@ describe('App handlePreviewVolume on the HiFi route', () => {
     it('configures mpv with the previewed volume and the mute, only with software volume on the HiFi route', () => {
         expect(preview).toMatch(/const hifiSettings = useHifiSettingsStore\.getState\(\);/);
         expect(preview).toMatch(/if \(isHifiRoute\(\) && hifiSettings\.softwareVolume\) \{/);
-        expect(preview).toMatch(/hifiEngine\.configure\(selectHifiEngineConfig\(hifiSettings, nextVolume, isMuted\)\)/);
+        expect(preview).toMatch(/hifiEngine\.configure\(selectHifiEngineConfig\(hifiSettings, nextVolume, isMuted, \{[\s\S]*?enabled: heardAudioEqualizer\.enabled,[\s\S]*?gains: \[\.\.\.heardAudioEqualizer\.gains\],[\s\S]*?\}\)\)/);
         // The Web engine's gain still follows the drag.
         expect(preview).toMatch(/syncOutputGain\(nextVolume, 0\.015\);/);
     });
 
     it('reads the mute it was built with', () => {
-        expect(preview).toMatch(/\}, \[isMuted,[^\]]*syncOutputGain[^\]]*\]\);/);
+        expect(preview).toMatch(/\}, \[heardAudioEqualizer, isMuted,[^\]]*syncOutputGain[^\]]*\]\);/);
     });
 
     it('imports what it calls', () => {

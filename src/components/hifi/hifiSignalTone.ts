@@ -54,6 +54,9 @@ export const signalMarkForPath = (path: HifiSignalPath, _isDaylight?: boolean): 
     if (path.verdict === 'rate-passthrough') {
         return { tone: 'green', mode: 'ring', attachment: 'dash' };
     }
+    if (path.verdict === 'native-processed') {
+        return { tone: 'gold', mode: 'solid' };
+    }
     if (path.verdict === 'converted') {
         return {
             tone: 'bronze',

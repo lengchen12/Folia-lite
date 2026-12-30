@@ -35,7 +35,7 @@ const AudioEffectGrid: React.FC<AudioEffectGridProps> = ({ effects, onEffectChan
 
     return (
         <EqualizerSection title={t('ui.equalizerEffects')} hint={t('ui.equalizerEffectsHint')} flush={flush}>
-            <div className="grid grid-cols-[repeat(auto-fit,minmax(200px,1fr))] gap-x-7 gap-y-1.5 px-4 pb-3.5 pt-3">
+            <div className="grid grid-cols-[repeat(auto-fit,minmax(160px,1fr))] gap-x-4 gap-y-1 px-4 pb-2 pt-1.5">
                 {AUDIO_EFFECT_CONTROLS.map(control => {
                     const value = effects[control.id] ?? control.neutral;
                     const isNeutral = value === control.neutral;

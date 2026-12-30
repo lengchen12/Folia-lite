@@ -10,7 +10,7 @@ import AudioSectionRail from './AudioSectionRail';
 import AudioSectionBody from './AudioSectionBody';
 
 // src/components/audio-workspace/AudioWorkspacePanel.tsx
-// 音频处理工作台：浮在播放页上的一块玻璃面板，860×620。壳（玻璃、层级、Esc）全部交给
+// 音频处理工作台：浮在播放页上的一块玻璃面板，1060×780。壳（玻璃、层级、Esc）全部交给
 // FloatingPanelFrame；这里只负责标题、快速条、左侧分区与右侧分区正文。
 //
 // 里面的控件是设置窗口那套 kit 原语，所以这里要自己带上一层 kit 变量（--st-*）：设置窗口
@@ -46,7 +46,8 @@ const AudioWorkspacePanel: React.FC<AudioWorkspacePanelProps> = ({ isDaylight, t
             label={title}
             testId="audio-workspace-panel"
             scrim="none"
-            className="w-[860px] max-w-[94vw] h-[620px] max-h-[86vh]"
+            glassPreset="work-window"
+            className="w-[1060px] max-w-[94vw] h-[780px] max-h-[90vh]"
         >
             <div className="st-window flex h-full min-h-0 flex-col gap-2 p-4" style={style} data-audio-workspace-surface="">
                 <FloatingPanelHeader

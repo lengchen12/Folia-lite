@@ -1,4 +1,4 @@
-import { useEffect, useRef } from 'react';
+import { useEffect, useMemo, useRef } from 'react';
 import type { MutableRefObject } from 'react';
 import { useTranslation } from 'react-i18next';
 import type { TFunction } from 'i18next';
@@ -7,6 +7,7 @@ import type { StageLoopMode } from '../../types';
 import type { NextTrackOptions } from '../../types/appPlayback';
 import type { HifiErrorCode, HifiPlaybackStatus } from '../../types/hifi';
 import { useAudioSettingsStore } from '../../stores/useAudioSettingsStore';
+import { resolveHeardAudioEqualizerSettings } from '../../utils/audioEqualizerModCurve';
 import { selectHifiEngineConfig, useHifiSettingsStore } from '../../stores/useHifiSettingsStore';
 import { setDuration, setPlayerState, usePlaybackStore } from '../../stores/usePlaybackStore';
 import { setStatusMessage } from '../../stores/useStatusMessageStore';
@@ -104,6 +105,13 @@ export function useHifiPlaybackBridge({
     const promotedByGapless = useHifiTrackStore(state => state.current?.promotedByGapless === true);
     const volume = useAudioSettingsStore(state => state.volume);
     const isMuted = useAudioSettingsStore(state => state.isMuted);
+    const audioEqualizerSettings = useAudioSettingsStore(state => state.audioEqualizerSettings);
+    const audioEqualizerModCurve = useAudioSettingsStore(state => state.audioEqualizerModCurve);
+    const audioEqualizerModCurveSuspended = useAudioSettingsStore(state => state.audioEqualizerModCurveSuspended);
+    const heardEqualizer = useMemo(
+        () => resolveHeardAudioEqualizerSettings(audioEqualizerSettings, audioEqualizerModCurve, audioEqualizerModCurveSuspended),
+        [audioEqualizerSettings, audioEqualizerModCurve, audioEqualizerModCurveSuspended],
+    );
     const mpvPath = useHifiSettingsStore(state => state.mpvPath);
     const audioDevice = useHifiSettingsStore(state => state.audioDevice);
     const exclusive = useHifiSettingsStore(state => state.exclusive);
@@ -217,7 +225,10 @@ export function useHifiPlaybackBridge({
     // 音量拖动时不会每一下都走 IPC。
     useEffect(() => {
         const settings = { mpvPath, audioDevice, exclusive, dsdMode, softwareVolume, seekRebuild, streamSilence };
-        const config = selectHifiEngineConfig(settings, volume, isMuted);
+        const config = selectHifiEngineConfig(settings, volume, isMuted, {
+            enabled: heardEqualizer.enabled,
+            gains: [...heardEqualizer.gains],
+        });
         // 开发期把真正下发的开关打出来：这个字段在链路里被漏过三次（normalizeConfig、spawn 常量、本文件的
         // 手写子集），没有这行日志就只能靠猜主进程有没有收到。
         if (import.meta.env.DEV) {
@@ -228,7 +239,7 @@ export function useHifiPlaybackBridge({
             });
         }
         void hifiEngine.configure(config);
-    }, [audioDevice, dsdMode, exclusive, isMuted, mpvPath, seekRebuild, softwareVolume, streamSilence, volume]);
+    }, [audioDevice, dsdMode, exclusive, heardEqualizer, isMuted, mpvPath, seekRebuild, softwareVolume, streamSilence, volume]);
 
     // 换到 HiFi 的那一首随载入带上了 loop-file；这里只管在 HiFi 上改了循环（含进出私人 FM），以及接管时对齐一次。
     useEffect(() => {

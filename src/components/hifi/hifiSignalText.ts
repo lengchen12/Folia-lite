@@ -17,6 +17,7 @@ const VERDICT_KEY: Record<HifiSignalVerdict, string> = {
     dop: 'dop',
     'rate-passthrough': 'ratePassthrough',
     converted: 'converted',
+    'native-processed': 'nativeProcessed',
     'shared-mixer': 'sharedMixer',
     unknown: 'unknown',
 };
@@ -26,6 +27,7 @@ const STAGE_KEY: Record<HifiSignalStageId, string> = {
     transport: 'transport',
     decode: 'decode',
     process: 'process',
+    equalizer: 'equalizer',
     output: 'output',
     system: 'system',
 };
@@ -61,7 +63,7 @@ export const isValuePreservingPath = (path: HifiSignalPath) => {
 };
 
 export const verdictTone = (verdict: HifiSignalVerdict): HifiVerdictTone => (
-    verdict === 'bit-perfect' || verdict === 'dop' || verdict === 'rate-passthrough' ? 'accent' : 'muted'
+    verdict === 'bit-perfect' || verdict === 'dop' || verdict === 'rate-passthrough' || verdict === 'native-processed' ? 'accent' : 'muted'
 );
 
 /**
@@ -191,7 +193,9 @@ export const formatBadgeFormat = (path: HifiSignalPath, t: TFunction, locale: st
     const sourceBits = source && !usableNumber(source.dsdRate) && usableNumber(source.bitDepth) && source.bitDepth > 1
         ? formatBitDepth(source.bitDepth, t)
         : null;
-    const depth = path.verdict === 'converted' ? formatSampleDepth(output, t) : sourceBits;
+    const depth = path.verdict === 'converted' || path.verdict === 'native-processed'
+        ? formatSampleDepth(output, t)
+        : sourceBits;
     const text = [rate, depth].filter((part): part is string => Boolean(part)).join(' / ');
     return text || null;
 };
@@ -244,7 +248,7 @@ export const formatBadgeToken = (path: HifiSignalPath, options: { deferred?: boo
         const dsd = formatDsdToken(output?.dsdRate ?? source?.dsdRate);
         if (dsd) return dsd;
     }
-    const depth = path.verdict === 'converted'
+    const depth = path.verdict === 'converted' || path.verdict === 'native-processed'
         ? formatDepthToken(output)
         : (source && !usableNumber(source.dsdRate) && usableNumber(source.bitDepth) && source.bitDepth > 1
             ? String(source.bitDepth)
@@ -323,6 +327,8 @@ export const describeConversion = (
             return t('hifi.signal.conversion.dsdToPcm');
         case 'dop':
             return t('hifi.signal.conversion.dop');
+        case 'equalizer':
+            return t('hifi.signal.conversion.equalizer');
         case 'volume': {
             if (inSystem) {
                 // PipeWire 那一级：流上和设备上没过的软件音量（'87%'、'93%'）。
@@ -412,7 +418,7 @@ export const formatBadgeDepth = (path: HifiSignalPath, options: { deferred?: boo
     if (path.verdict === 'dop') return '1bit';
     const source = findStage(path, 'source')?.format ?? null;
     const output = findStage(path, 'output')?.format ?? null;
-    if (path.verdict === 'converted') return formatDepthToken(output) ?? BADGE_TOKEN_UNKNOWN;
+    if (path.verdict === 'converted' || path.verdict === 'native-processed') return formatDepthToken(output) ?? BADGE_TOKEN_UNKNOWN;
     if (source && !usableNumber(source.dsdRate) && usableNumber(source.bitDepth) && source.bitDepth > 1) {
         return String(source.bitDepth);
     }

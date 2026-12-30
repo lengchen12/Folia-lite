@@ -66,9 +66,10 @@ describe('audio equalizer model', () => {
 
         expect(settings.preset).toBe('lofi');
         expect(settings.gains).toEqual(AUDIO_EQUALIZER_PRESETS.lofi);
-        expect(settings.customSlots).toHaveLength(2);
+        expect(settings.customSlots).toHaveLength(5);
         expect(settings.customSlots[0].gains).toEqual([3, 2, 1, 0, -1, -2, -3, -4, -5, -6]);
         expect(settings.customSlots[1].gains).toEqual(Array(10).fill(0));
+        expect(settings.customSlots.slice(2).map(slot => slot.gains)).toEqual(Array(3).fill(Array(10).fill(0)));
     });
 });
 
@@ -149,7 +150,7 @@ describe('audio effect model', () => {
         expect(settings.customSlots[1].gains).toEqual([6, 6, 6, 0, 0, 0, 0, 0, 0, 0]);
     });
 
-    it('maps the former single custom slot onto the first of the two slots', () => {
+    it('maps the former single custom slot onto the first of the five slots', () => {
         const settings = resolveAudioEqualizerSettings({
             enabled: true,
             preset: 'custom',
@@ -160,6 +161,27 @@ describe('audio effect model', () => {
         expect(settings.preset).toBe('custom1');
         expect(settings.customSlots[0].gains).toEqual(Array(10).fill(2));
         expect(settings.customSlots[1].gains).toEqual(Array(10).fill(0));
+        expect(settings.customSlots).toHaveLength(5);
+        expect(settings.customSlots[4].gains).toEqual(Array(10).fill(0));
+    });
+
+    it('keeps all five custom slots through a save and restore', () => {
+        const settings = resolveAudioEqualizerSettings({
+            enabled: true,
+            preset: 'custom5',
+            gains: [1, 2, 3, 4, 5, 6, 7, 8, 9, 10],
+            customSlots: [
+                { gains: Array(10).fill(1) },
+                { gains: Array(10).fill(2) },
+                { gains: Array(10).fill(3) },
+                { gains: Array(10).fill(4) },
+                { gains: [1, 2, 3, 4, 5, 6, 7, 8, 9, 10] },
+            ],
+        });
+
+        expect(settings.preset).toBe('custom5');
+        expect(settings.customSlots).toHaveLength(5);
+        expect(settings.customSlots.map(slot => slot.gains[0])).toEqual([1, 2, 3, 4, 1]);
     });
 });
 
@@ -256,6 +278,8 @@ describe('the equalizer helpers Folium 1.7 shares', () => {
         expect(second).toMatchObject({ enabled: false, preset: 'custom2', gains: Array(10).fill(-3), effects: off.customSlots[1].effects });
         expect(second?.customSlots).toEqual(off.customSlots);
         expect(turnedOn?.customSlots).toEqual(off.customSlots);
+        expect(planAudioSoundPreset(off, 'loudness')).toMatchObject({ enabled: true, preset: 'loudness', gains: [...AUDIO_SOUND_PRESETS.loudness.gains] });
+        expect(planAudioSoundPreset(off, 'custom5', { keepEnabled: true })?.preset).toBe('custom5');
     });
 
     it('plans nothing for a sound there is not', () => {

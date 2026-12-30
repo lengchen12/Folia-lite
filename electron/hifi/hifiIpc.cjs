@@ -8,6 +8,7 @@ const { restartAudioServices } = require('./audioServiceRecovery.cjs');
 const { sanitizeAudioDevice } = require('./mpvArgs.cjs');
 const { resolveLocalPathUrl } = require('./localPathSource.cjs');
 const { createHifiLogs } = require('./hifiLog.cjs');
+const { validateEqualizerConfig } = require('./equalizerFilter.cjs');
 
 // HiFi 的 IPC 层：只认主窗口的调用并校验每个载荷，把状态推回主窗口，替来源桥向持有 File 的渲染进程要字节。
 
@@ -126,6 +127,18 @@ const validateEngineConfig = config => {
     // seek / 暂停期间保持输出运行（--audio-stream-silence=yes）。同一条教训：白名单重建不能丢字段；
     // 缺省（undefined）表示沿用上一份配置，所以不带这条。
     if (config.streamSilence !== undefined && typeof config.streamSilence !== 'boolean') return null;
+    // 十段均衡器：对象必须完整合法，非法就整包拒掉（不能静默丢掉均衡器）；null 是显式清空为未启用；
+    // undefined 表示沿用上一份配置，所以不带这条。
+    let equalizer;
+    if (config.equalizer !== undefined) {
+        if (config.equalizer === null) {
+            equalizer = null;
+        } else {
+            const validated = validateEqualizerConfig(config.equalizer);
+            if (!validated) return null;
+            equalizer = validated;
+        }
+    }
     return {
         mpvPath: mpvPath !== null && mpvPath.trim() !== '' ? mpvPath : null,
         audioDevice,
@@ -138,6 +151,7 @@ const validateEngineConfig = config => {
             ? { keepExclusiveOnSeek: config.keepExclusiveOnSeek }
             : {}),
         ...(typeof config.streamSilence === 'boolean' ? { streamSilence: config.streamSilence } : {}),
+        ...(equalizer !== undefined ? { equalizer } : {}),
     };
 };
 

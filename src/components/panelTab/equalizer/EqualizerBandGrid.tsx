@@ -9,17 +9,23 @@ import EqualizerSection from './EqualizerSection';
 import Fader from './Fader';
 
 // src/components/panelTab/equalizer/EqualizerBandGrid.tsx
-// The band section of the audio effect window: ten faders, the gain above each and its frequency
-// under it, the scale at the left, and a curve through the thumbs. The faders are as tall as the
-// section has room for. In a narrow window the ten scroll sideways.
+// The band section of the audio effect window: ten faders, the boost words and gain above each, the
+// frequency, cut words and the band's two representative sounds under it, the scale at the left, and
+// a curve through the thumbs. The faders are as tall as the section has room for. In a narrow window
+// the ten scroll sideways.
 //
 // A gain a fader set is there at once, and the curve with it. Gains that come from outside (a
 // preset, the reset) make the thumbs and the curve glide to their new place.
 
-/** A fader's thumb is 16 px: its centre stops this far inside each end of the fader. */
-const THUMB_INSET_PX = 8;
-/** From a band's top to its fader, and from the fader to the band's bottom: a 16 px line of text and the 6 px gap. */
-const TEXT_ROW_PX = 22;
+/** The rows above the fader: the boost words (12 px), the gain (16 px), and the gap between them (4 px). */
+const ABOVE_FADER_PX = 12 + 4 + 16 + 4;
+/** The fader's round thumb, kept in step with Fader.tsx. */
+const THUMB_PX = 16;
+/** The rows under the fader: the frequency (16 px), the cut words (12 px), the fixed sound tile (34 px), and the gaps. */
+const BELOW_FADER_PX = 4 + 16 + 4 + 12 + 4 + 34;
+const SCALE_TEXT_PX = 14;
+/** Where the scale's first and last lines start, so they sit level with the thumb's top and bottom stops. */
+const SCALE_MARGIN_PX = ABOVE_FADER_PX + THUMB_PX / 2 - SCALE_TEXT_PX / 2;
 
 const MINUS = '−';
 const signed = (gain: number) => `${gain > 0 ? '+' : gain < 0 ? MINUS : ''}${Math.abs(gain)}`;
@@ -74,17 +80,17 @@ const EqualizerBandGrid: React.FC<EqualizerBandGridProps> = ({ gains, onBandChan
 
     const strip = (
         // st-scroll styles the bar; the height is set here, because the kit's bar is only ever upright.
-        <div className={`st-scroll flex gap-2 overflow-x-auto [&::-webkit-scrollbar]:h-3 ${embedded ? 'pb-1 pt-2' : 'flex-1 px-4 pb-3 pt-3.5'}`}>
+        <div className={`st-scroll flex gap-2 overflow-x-auto [&::-webkit-scrollbar]:h-3 ${embedded ? 'pb-0.5 pt-1' : 'flex-1 px-4 pb-3 pt-3.5'}`}>
             <div
                 aria-hidden
                 className="flex w-11 shrink-0 flex-col justify-between text-right font-mono text-[11px] leading-[14px] text-[color:var(--st-t3)]"
-                style={{ marginBlock: TEXT_ROW_PX }}
+                style={{ marginBlock: SCALE_MARGIN_PX }}
             >
                 <span>+{AUDIO_EQUALIZER_MAX_GAIN_DB} dB</span>
                 <span>0</span>
                 <span>{MINUS}{Math.abs(AUDIO_EQUALIZER_MIN_GAIN_DB)} dB</span>
             </div>
-            <div inert={readOnly} className="relative grid min-w-[360px] flex-1 grid-cols-10">
+            <div inert={readOnly} className="relative grid min-w-[640px] flex-1 grid-cols-10">
                 {/* Laid over the travel of the thumbs' centres, so the drawing needs no measuring. */}
                 <svg
                     aria-hidden
@@ -92,8 +98,8 @@ const EqualizerBandGrid: React.FC<EqualizerBandGridProps> = ({ gains, onBandChan
                     preserveAspectRatio="none"
                     className="pointer-events-none absolute inset-x-0 w-full overflow-visible"
                     style={{
-                        top: TEXT_ROW_PX + THUMB_INSET_PX,
-                        height: `calc(100% - ${2 * (TEXT_ROW_PX + THUMB_INSET_PX)}px)`,
+                        top: ABOVE_FADER_PX + THUMB_PX / 2,
+                        height: `calc(100% - ${ABOVE_FADER_PX + BELOW_FADER_PX + THUMB_PX}px)`,
                     }}
                 >
                     <line x1={0.5} x2={9.5} y1={50} y2={50} stroke="var(--st-line2)" strokeWidth={1} vectorEffect="non-scaling-stroke" />
@@ -109,8 +115,12 @@ const EqualizerBandGrid: React.FC<EqualizerBandGridProps> = ({ gains, onBandChan
                 </svg>
                 {AUDIO_EQUALIZER_BANDS.map((band, index) => {
                     const gain = gainAt(gains, index);
+                    const boost = t(`ui.equalizerBandCopy.${band.frequency}.boost`);
+                    const cut = t(`ui.equalizerBandCopy.${band.frequency}.cut`);
+                    const sounds = t(`ui.equalizerBandCopy.${band.frequency}.sounds`);
                     return (
-                        <div key={band.frequency} className="flex min-h-[192px] flex-col items-center gap-1.5 font-mono text-[11px] leading-4">
+                        <div key={band.frequency} className={`flex ${embedded ? 'min-h-[200px]' : 'min-h-[252px]'} flex-col items-center gap-1 font-mono text-[11px] leading-4`}>
+                            <span aria-hidden className="h-3 text-[10px] leading-3 text-[color:var(--st-t2)]">{boost}</span>
                             <span aria-hidden className="text-[color:var(--st-t2)]">{signed(gain)}</span>
                             <Fader
                                 value={gain}
@@ -123,6 +133,10 @@ const EqualizerBandGrid: React.FC<EqualizerBandGridProps> = ({ gains, onBandChan
                                 glide={glide}
                             />
                             <span aria-hidden className="text-[color:var(--st-t3)]">{band.label}</span>
+                            <span aria-hidden className="h-3 text-[10px] leading-3 text-[color:var(--st-t3)]">{cut}</span>
+                            <span aria-hidden className="flex h-[34px] w-[calc(100%-6px)] flex-col items-center justify-center gap-0.5 overflow-hidden rounded-md bg-[var(--st-fill2)] px-0 py-1 text-center text-[10px] leading-3 tracking-tight text-[color:var(--st-t2)]">
+                                {sounds.split(' · ').map(part => <span key={part} className="max-w-full truncate">{part}</span>)}
+                            </span>
                         </div>
                     );
                 })}

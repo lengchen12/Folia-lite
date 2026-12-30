@@ -1,5 +1,5 @@
 import React from 'react';
-import { BadgeCheck, BadgeInfo, CircleHelp, Merge, TriangleAlert, type LucideIcon } from 'lucide-react';
+import { BadgeCheck, BadgeInfo, CircleHelp, Merge, SlidersHorizontal, TriangleAlert, type LucideIcon } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 import type { HifiSignalPath, HifiSignalStage, HifiSignalStageStatus, HifiSignalVerdict } from '../../types/hifi';
 import { useHifiTrackStore } from '../../services/hifi/hifiTrackStore';
@@ -23,7 +23,7 @@ import {
 import { useHifiSignalPath, useHifiTrackDeferred, useIsHifiRoute } from './useHifiSignalPath';
 
 // src/components/hifi/HifiSignalPathPanel.tsx
-// HiFi 信号链路面板：顶上一行大字说结论（原生直通 / 经 DoP 原生输出 DSD / 已转换 /
+// HiFi 信号链路面板：顶上一行大字说结论（原生直通 / 经 DoP 原生输出 DSD / 原生处理 / 已转换 /
 // 经过系统混音器 / 尚未确认），下面从源文件到输出设备逐级列出每一级的状态、格式和改动。
 // 底部注明 HiFi 绕过了哪些功能。在 AppOverlays 里挂一次，开关由 hifiPanelStore 管；Web 路线显示引擎与应用转码情况。
 
@@ -32,6 +32,7 @@ const VERDICT_LOOK: Record<HifiSignalVerdict, { icon: LucideIcon; className: str
     dop: { icon: BadgeCheck, className: 'text-[color:var(--st-ok)]' },
     // 不用逐位直通的那个勾：这只是 PipeWire 报的采样率对得上。
     'rate-passthrough': { icon: BadgeInfo, className: 'text-[color:var(--st-accent)]' },
+    'native-processed': { icon: SlidersHorizontal, className: 'text-[color:var(--st-t2)]' },
     converted: { icon: TriangleAlert, className: 'text-[color:var(--st-warn)]' },
     'shared-mixer': { icon: Merge, className: 'text-[color:var(--st-warn)]' },
     unknown: { icon: CircleHelp, className: 'text-[color:var(--st-t3)]' },
@@ -135,6 +136,7 @@ const HifiSignalPathPanel: React.FC = () => {
 
     const look = path ? (isValuePreservingPath(path) ? VALUE_PRESERVING_LOOK : VERDICT_LOOK[path.verdict]) : null;
     const deviceLabel = path && audioDeviceLabel && path.output.device === audioDevice ? audioDeviceLabel : null;
+    const equalizerHandled = path?.verdict === 'native-processed';
 
     // 一直画同一个 Sheet，关上时它还能带着最后的内容退场。
     return (
@@ -144,7 +146,7 @@ const HifiSignalPathPanel: React.FC = () => {
             size="m"
             title={t(isHifiRoute ? 'hifi.signal.title' : 'hifi.web.title')}
             subtitle={(isHifiRoute ? songName : webSongName) ?? undefined}
-            footerNote={t(isHifiRoute ? 'hifi.signal.bypassedNote' : 'hifi.web.note')}
+            footerNote={t(isHifiRoute ? (equalizerHandled ? 'hifi.signal.equalizerNote' : 'hifi.signal.bypassedNote') : 'hifi.web.note')}
         >
             {!isHifiRoute && <WebAudioSignalPath />}
             {path && look && (

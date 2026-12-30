@@ -45,7 +45,7 @@ import {
     isAudioEqualizerCustomSlotId,
     type AudioEqualizerModeId,
 } from '../../../../utils/audioEqualizer';
-import { AUDIO_SOUND_PRESET_IDS } from '../../../../utils/audioPresets';
+import { AUDIO_SOUND_PRESET_IDS, AUDIO_UI_SOUND_PRESET_IDS } from '../../../../utils/audioPresets';
 import { useVisualizerSettingsStore } from '../../../../stores/useVisualizerSettingsStore';
 import { stemMixerVocalBlock } from '../../../../services/stemMixer/stemMixerAvailability';
 import { setStemMixerEnabledWithRoute, setStemMixerVocalMode } from '../../../hifi/toggleStemMixerWithRoute';
@@ -293,14 +293,15 @@ export const useElectronPlaybackBridge = ({
         });
         const audioSettings = useAudioSettingsStore.getState();
         const equalizerGains = [...audioSettings.audioEqualizerSettings.gains];
-        const equalizerAvailable = playbackRoute === 'web';
+        // HiFi 下 mpv 也会应用均衡器（当前听到的曲线随配置下发），只有外部播放器接管时不可用。
+        const equalizerAvailable = playbackRoute !== 'external';
         const equalizer = {
-            // 手机调音页不设独立开关：Web 输出下原始/伴奏/清唱都可直接调均衡器，HiFi 输出下禁用。
+            // 手机调音页不设独立开关：非外部播放器路线下原始/伴奏/清唱都可直接调均衡器。
             enabled: equalizerAvailable,
             available: equalizerAvailable,
             gains: equalizerGains,
             preset: audioSettings.audioEqualizerSettings.preset,
-            presets: [...AUDIO_SOUND_PRESET_IDS, ...AUDIO_EQUALIZER_CUSTOM_SLOT_IDS],
+            presets: [...AUDIO_UI_SOUND_PRESET_IDS, ...AUDIO_EQUALIZER_CUSTOM_SLOT_IDS],
         };
         const stemPreset = (Object.keys(STEM_MIXER_PRESETS) as Array<keyof typeof STEM_MIXER_PRESETS>).find(preset => (
             STEM_MIXER_PRESETS[preset].every((gain, index) => gain === stemMixer.stemMixerGains[index])
@@ -651,7 +652,7 @@ export const useElectronPlaybackBridge = ({
                 if (typeof command.enabled === 'boolean') {
                     store.handleSetAudioEqualizerEnabled(command.enabled);
                 } else if (command.preset !== undefined || command.gains !== undefined) {
-                    if (usePlaybackStore.getState().playbackRoute === 'web') {
+                    if (usePlaybackStore.getState().playbackRoute !== 'external') {
                         store.handleSetAudioEqualizerEnabled(true);
                     }
                 }

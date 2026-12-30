@@ -15,6 +15,7 @@ const ROWS: Array<{ label: string; note: string; spec: Spec; tier: Tier; rate: s
     { label: '直连', note: '独占输出、源采样率、绕过滤镜与软件音量', spec: { mode: 'solid', tone: 'gold' }, tier: 'premium', rate: '96k', depth: '24' },
     { label: '直连 · 44.1k', note: '同一级，只是速率不同', spec: { mode: 'solid', tone: 'gold' }, tier: 'premium', rate: '44k', depth: '16' },
     { label: '原生 DSD', note: 'DoP，右下角是皇冠，1 bit 写在第二行', spec: { mode: 'solid', attachment: 'dots', tone: 'gold' }, tier: 'premium', rate: 'D256', depth: '1bit' },
+    { label: '原生独占 + EQ', note: '独占输出、均衡器在 mpv 内处理；金红皇冠左上角带 EQ', spec: { mode: 'solid', tone: 'gold' }, tier: 'equalized', rate: '96k', depth: '24' },
     { label: '采样率直通', note: '设备支持这个速率，但经过系统混音器；金色靠音柱记号与直连区分', spec: { mode: 'ring', attachment: 'dash', tone: 'green' }, tier: 'native', rate: '48k', depth: '24' },
     { label: '已转换 · 重采样', note: '44.1k 源送到 48k 设备，数值变了', spec: { mode: 'ring', attachment: 'slash', tone: 'steel' }, tier: 'converted', rate: '48k', depth: '32f' },
     { label: '已转换 · 数值不变', note: '只换表示（s32→float），一个数都没丢', spec: { mode: 'ring', attachment: 'equals', tone: 'steel' }, tier: 'converted', rate: '48k', depth: '32f' },

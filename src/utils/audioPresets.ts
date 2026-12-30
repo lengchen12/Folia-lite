@@ -7,7 +7,7 @@ import {type AudioEffectSettings, DEFAULT_AUDIO_EFFECT_SETTINGS} from './audioEf
 // `folium.equalizer.setMode` must keep taking them. To retire a preset, point its old id at the closest
 // one left in the map of src/mods/runtime/equalizer/hostEqualizer.ts; "the contract's ids stay usable in
 // 1.x" in test/unit/mod-system/foliumEqualizer.test.ts holds it there.
-export type AudioSoundPresetId = 'flat' | 'lofi' | 'radio' | 'hall' | 'vocal' | 'bass';
+export type AudioSoundPresetId = 'flat' | 'lofi' | 'radio' | 'hall' | 'vocal' | 'bass' | 'loudness' | 'harman' | 'deharsh' | 'gentle' | 'live' | 'classical' | 'electronic';
 
 export type AudioSoundPreset = {
     gains: readonly number[];
@@ -77,9 +77,45 @@ export const AUDIO_SOUND_PRESETS: Record<AudioSoundPresetId, AudioSoundPreset> =
             punch: 0.45,
         }),
     },
+    // Pure EQ curves (neutral effect chain): they mean the same on Web and HiFi.
+    // Equal-loudness compensation: lift the extremes where hearing is least sensitive at low levels.
+    loudness: {
+        gains: [5, 4.5, 3, 1, 0, 0, 0.5, 1.5, 2.5, 3],
+        effects: withEffects({}),
+    },
+    // Harman-style headphone target: bass shelf and a gentle ear-gain presence lift.
+    harman: {
+        gains: [4, 3.5, 2, 0.5, 0, 0, 0.5, 1.5, 1, 0],
+        effects: withEffects({}),
+    },
+    // Soften sibilance and harshness around the 4–8 kHz band.
+    deharsh: {
+        gains: [0, 0, 0, 0, 0, -0.5, -1.5, -3, -2.5, -1],
+        effects: withEffects({}),
+    },
+    // Scene presets: pure EQ curves so they sound the same on Web and HiFi.
+    gentle: {
+        gains: [-1, 0, 0, 1, 1, 0, 0, -1, -2, -2],
+        effects: withEffects({}),
+    },
+    live: {
+        gains: [2, 2, 1, 0, 0, 0, 1, 2, 2, 1],
+        effects: withEffects({}),
+    },
+    classical: {
+        gains: [0, 0, 0, 0, 0, 0, 1, 1, 1, 0],
+        effects: withEffects({}),
+    },
+    electronic: {
+        gains: [3, 4, 2, 0, -1, 0, 1, 2, 2, 1],
+        effects: withEffects({}),
+    },
 };
 
 export const AUDIO_SOUND_PRESET_IDS = Object.keys(AUDIO_SOUND_PRESETS) as AudioSoundPresetId[];
+
+/** Built-ins offered in the UI; `flat` stays in the model as the neutral default and reset value. */
+export const AUDIO_UI_SOUND_PRESET_IDS = AUDIO_SOUND_PRESET_IDS.filter(id => id !== 'flat');
 
 export const isAudioSoundPresetId = (value: unknown): value is AudioSoundPresetId => (
     typeof value === 'string' && Object.hasOwn(AUDIO_SOUND_PRESETS, value)

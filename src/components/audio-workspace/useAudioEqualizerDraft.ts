@@ -9,11 +9,11 @@ import {
     type AudioEqualizerModeId,
     type AudioEqualizerSettings,
 } from '../../utils/audioEqualizer';
-import { AUDIO_SOUND_PRESETS, AUDIO_SOUND_PRESET_IDS } from '../../utils/audioPresets';
+import { AUDIO_SOUND_PRESETS, AUDIO_UI_SOUND_PRESET_IDS } from '../../utils/audioPresets';
 import { createNeutralAudioEffects, type AudioEffectId, type AudioEffectSettings } from '../../utils/audioEffects';
 import { resolveHeardAudioEqualizerSettings } from '../../utils/audioEqualizerModCurve';
 import { useIsExternalPlayerRoute } from '../panelTab/ExternalPlayerNotice';
-import { useIsHifiRoute } from '../hifi/useHifiSignalPath';
+import { useHifiSignalPath, useIsHifiRoute } from '../hifi/useHifiSignalPath';
 import { useAudioSettingsStore } from '../../stores/useAudioSettingsStore';
 
 // src/components/audio-workspace/useAudioEqualizerDraft.ts
@@ -22,15 +22,16 @@ import { useAudioSettingsStore } from '../../stores/useAudioSettingsStore';
 // 为什么要有草稿：推子拖动的每一帧只改这份本地副本（画得动），松手才写进 store（落盘 + 生效）；
 // 预设与开关是「一点就该生效」的，所以它们同时更新草稿与 store。
 //
-// 只读的三种情形：模组曲线正在响（这时听到的不是用户的设置）、HiFi 路线（mpv 出声，这些 Web 处理链不参与）、
-// 外部播放器接管。只读时编辑与预设写入被拦下；总开关只在路线只读（HiFi/外部）时拦下，模组曲线期间仍可停用处理。
+// 只读的情形：模组曲线正在响（这时听到的不是用户的设置）、外部播放器接管（这些 Web 处理链不参与）。
+// HiFi 下均衡器由 mpv 应用当前听到的曲线，所以总开关/推子/预设/槽都可编辑，只有效果链（Web 独有）只读。
+// 总开关只在外部播放器接管时拦下，模组曲线期间仍可停用处理。
 // 界面自己负责变淡并说明原因。
 //
 // `active` 决定「什么时候把 store 的值抄进草稿」：窗口在打开时抄，工作台在分区可见时抄。
 // 抄的时机只在打开/切换分区/外部值变化时发生，所以正在拖的那份草稿不会被自己抄回去。
 
 export const AUDIO_EQUALIZER_PRESET_IDS: AudioEqualizerModeId[] = [
-    ...AUDIO_SOUND_PRESET_IDS,
+    ...AUDIO_UI_SOUND_PRESET_IDS,
     ...AUDIO_EQUALIZER_CUSTOM_SLOT_IDS,
 ];
 
@@ -47,6 +48,10 @@ export type AudioEqualizerDraft = {
     routeReadOnly: boolean;
     /** 三种「调了也听不到」的情形之一。 */
     readOnly: boolean;
+    /** 效果链（混响、声道等）只读：HiFi 与外部播放器路线下 Web 效果链不参与。 */
+    effectsReadOnly: boolean;
+    /** 当前听到的均衡器实质生效（开着且至少一段偏高/偏低超过 0.05 dB）。 */
+    equalizerActive: boolean;
     presetIds: readonly AudioEqualizerModeId[];
     /** 亮起的预设；曲线在响时没有亮起的。 */
     chosenPreset: AudioEqualizerModeId | null;
@@ -85,8 +90,14 @@ export const useAudioEqualizerDraft = (active: boolean): AudioEqualizerDraft => 
     const curveHeard = Boolean(modCurve) && !modCurveSuspended;
     const isHifiRoute = useIsHifiRoute();
     const isExternalRoute = useIsExternalPlayerRoute();
-    const routeReadOnly = isHifiRoute || isExternalRoute;
-    const readOnly = curveHeard || isHifiRoute || isExternalRoute;
+    const signalPath = useHifiSignalPath();
+    const routeReadOnly = isExternalRoute;
+    const readOnly = curveHeard || isExternalRoute;
+    const effectsReadOnly = isHifiRoute || isExternalRoute;
+    // DoP 直通曲目由 mpv 清空 af：设置里开着均衡器也不算正在处理，提示文案不能误称生效。
+    const equalizerActive = heard.enabled
+        && heard.gains.some(gain => Math.abs(gain) > 0.05)
+        && signalPath?.verdict !== 'dop';
     const [draft, setDraft] = useState<AudioEqualizerSettings>(heard);
     const draftRef = useRef(draft);
     const resolvedDraft = useMemo(() => resolveAudioEqualizerSettings(draft), [draft]);
@@ -129,9 +140,9 @@ export const useAudioEqualizerDraft = (active: boolean): AudioEqualizerDraft => 
     }, [readOnly, writeCustomDraft]);
 
     const updateEffectDraft = useCallback((id: AudioEffectId, value: number) => {
-        if (readOnly) return;
+        if (readOnly || effectsReadOnly) return;
         writeCustomDraft([...draftRef.current.gains], { ...draftRef.current.effects, [id]: value });
-    }, [readOnly, writeCustomDraft]);
+    }, [effectsReadOnly, readOnly, writeCustomDraft]);
 
     const choosePreset = useCallback((presetId: AudioEqualizerModeId) => {
         if (readOnly) return;
@@ -192,6 +203,8 @@ export const useAudioEqualizerDraft = (active: boolean): AudioEqualizerDraft => 
         isExternalRoute,
         routeReadOnly,
         readOnly,
+        effectsReadOnly,
+        equalizerActive,
         presetIds: AUDIO_EQUALIZER_PRESET_IDS,
         chosenPreset: curveHeard ? null : draft.preset,
         canResetPreset: !curveHeard && isAudioEqualizerCustomSlotId(draft.preset),

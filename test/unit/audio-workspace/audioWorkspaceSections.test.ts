@@ -132,7 +132,7 @@ describe('the audio-workbench sections', () => {
         setPlaybackRoute('web');
     });
 
-    it('keeps the equalizer visible but locked on HiFi, and the switch button goes back to Web', () => {
+    it('keeps the equalizer switch, presets and bands editable on HiFi, locks only effects, and the switch button goes back to Web', () => {
         act(() => {
             useHifiSettingsStore.setState({ enabled: true });
             setPlaybackRoute('hifi');
@@ -142,14 +142,17 @@ describe('the audio-workbench sections', () => {
         expect(place.querySelector('[data-audio-workspace-listening]')).not.toBeNull();
         const switchToggle = place.querySelector<HTMLButtonElement>('[role="switch"]')!;
         expect(switchToggle).not.toBeNull();
-        expect(switchToggle.disabled).toBe(true);
+        expect(switchToggle.disabled).toBe(false);
 
         const presets = Array.from(place.querySelectorAll<HTMLButtonElement>('button[aria-pressed]'));
         expect(presets.length).toBeGreaterThan(0);
-        presets.forEach((preset) => expect(preset.disabled).toBe(true));
+        presets.forEach((preset) => expect(preset.disabled).toBe(false));
         const sliders = Array.from(place.querySelectorAll<HTMLElement>('[role="slider"]'));
         expect(sliders.length).toBeGreaterThan(0);
-        sliders.forEach((slider) => expect(slider.closest('[inert]')).not.toBeNull());
+        const inReach = sliders.filter((slider) => slider.closest('[inert]') === null);
+        const outOfReach = sliders.filter((slider) => slider.closest('[inert]') !== null);
+        expect(inReach.length).toBe(10);
+        expect(outOfReach.length).toBeGreaterThan(0);
 
         press(buttonNamed(i18n.t('audioWorkspace.switchToWeb')));
         expect(useHifiSettingsStore.getState().enabled).toBe(false);

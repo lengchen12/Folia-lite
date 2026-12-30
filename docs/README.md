@@ -88,6 +88,10 @@
 | [`plans/hifi-baseline.md`](plans/hifi-baseline.md) | 音质基线：当前的独占/共享/回独占行为、音量模型与历次踩坑 |
 | [plans/hifi-badge.md](plans/hifi-badge.md) | HiFi 小牌子：为什么宽度在 31.7–205 px 之间跳、改成「图标 + 定长 token」固定 104×20、token 规则与九种形态盘点、给设计师的八枚 16×16 图标清单与验收 | 现行 |
 | [plans/hifi-output-regression.md](plans/hifi-output-regression.md) | **下一阶段计划（专家评估后）**：指标口径重命名、阶段模型与 under-run 判定表、M3-16 回归矩阵 / M3-17 多格式 / M3-18 真实 DAC / M3-19 DSD / M3-20 bit-perfect / M3-21 Seek→Pause，顺序与预算 | 现行 |
+| [plans/hifi-equalizer.md](plans/hifi-equalizer.md) | 均衡器进 HiFi（mpv lavfi 原生滤镜）：上游无此特性对照、产品语义（直通/已处理、效果链边界、DoP）、契约与 `af` 更新策略、P0 频响/探针门禁、分期与待拍板清单（2026-12-30，P0 已通过） | 计划 |
+| [plans/hifi-equalizer-p0.md](plans/hifi-equalizer-p0.md) | 均衡器进 HiFi 的 Phase 0 实验报告：原生 lavfi 频响验收（44.1/48/96/192 kHz）、`af` 设置时机与热更新、6 声道保持、DoP 行为、削波/CPU 读数；真实 WASAPI 测试全程 `--mute=yes`，未静音验收仍待 Phase 3（2026-12-30） | 现行 |
+| [plans/hifi-effects.md](plans/hifi-effects.md) | HiFi 原生效果链（部分效果）策划：Phase 1 先做高/低通、宽度、压缩与逐项支持状态、信号链如实显示；Phase 2–3（比特降质、空间混响、场景声线统一；抖晃与黑胶噪声）只记方向（2026-12-30） | 计划 |
+| [plans/hifi-scene-sound.md](plans/hifi-scene-sound.md) | 场景声线与 HiFi：影厅声线目前仅在 Web 生效的链路取证、短期如实显示与切 Web 引导、长期复用 Steam Audio IR 进 mpv 卷积的方案与 P0 门禁、与「空间混响」的互斥规则（2026-12-30） | 计划 |
 | [plans/hifi-stream-silence-report.md](plans/hifi-stream-silence-report.md) | **实验报告（程序侧）**：A/B/C/D 四臂对照与两条 soak 的原始读数——设备重开 / 掉共享 / under-run / `keptAlive` / 恢复耗时；结论「`--audio-stream-silence=yes` + 不重建输出必须成对」，残余「刚拖完立刻暂停偶发掉共享」，以及用户自行试播的方法 | 现行 |
 | [plans/hifi-night-verify-report.md](plans/hifi-night-verify-report.md) | **通宵验证报告（程序侧）**：M3-16 回归矩阵七场景 300 次、M3-21 阶段建模与 190 次前后对比、M3-17 六种格式素材、M3-19 DSD/DoP 五项判据、M3-20 bit-perfect 三层验证；含「证明了什么 / 没证明什么」与明天的人工验收清单 | 现行 |
 | [plans/hifi-stream-silence.md](plans/hifi-stream-silence.md) | **实验分支（feat/hifi-stream-silence）**：用 `--audio-stream-silence=yes` 让独占流在 seek / 暂停期间保持运行、seek 后不再 `ao-reload` 拆设备；四组对照数据、四处接线、回退开关 `streamSilence` | 现行 |

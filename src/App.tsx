@@ -126,6 +126,7 @@ import { useThemeController } from './hooks/useThemeController';
 import { useShallow } from 'zustand/react/shallow';
 import { nextAnimationIntensity } from './utils/animationIntensity';
 import { clampMediaVolume, toSafeRemoteUrl } from './utils/appPlaybackHelpers';
+import { resolveHeardAudioEqualizerSettings } from './utils/audioEqualizerModCurve';
 import { isLocalPlaybackSong } from './utils/appPlaybackGuards';
 import type { PlaybackNavigationOptions } from './types/appPlayback';
 import { writeLyricOffset } from './utils/lyrics/lyricOffsetMemory';
@@ -374,6 +375,13 @@ export default function App() {
         isMuted,
         handleToggleLoopMode,
     } = useAudioSettingsStore(useShallow(selectAudioSettingsSnapshot));
+    const audioEqualizerSettings = useAudioSettingsStore(state => state.audioEqualizerSettings);
+    const audioEqualizerModCurve = useAudioSettingsStore(state => state.audioEqualizerModCurve);
+    const audioEqualizerModCurveSuspended = useAudioSettingsStore(state => state.audioEqualizerModCurveSuspended);
+    const heardAudioEqualizer = useMemo(
+        () => resolveHeardAudioEqualizerSettings(audioEqualizerSettings, audioEqualizerModCurve, audioEqualizerModCurveSuspended),
+        [audioEqualizerSettings, audioEqualizerModCurve, audioEqualizerModCurveSuspended],
+    );
     const {
         preventDisplaySleepDuringPlayback,
         wallpaperMode,
@@ -553,11 +561,14 @@ export default function App() {
                 // On HiFi with software volume the drag is heard from mpv; the engine skips a config it already has.
                 const hifiSettings = useHifiSettingsStore.getState();
                 if (isHifiRoute() && hifiSettings.softwareVolume) {
-                    void hifiEngine.configure(selectHifiEngineConfig(hifiSettings, nextVolume, isMuted));
+                    void hifiEngine.configure(selectHifiEngineConfig(hifiSettings, nextVolume, isMuted, {
+                        enabled: heardAudioEqualizer.enabled,
+                        gains: [...heardAudioEqualizer.gains],
+                    }));
                 }
             }
         });
-    }, [isMuted, pendingVolumePreviewRef, syncOutputGain, volumePreviewFrameRef]);
+    }, [heardAudioEqualizer, isMuted, pendingVolumePreviewRef, syncOutputGain, volumePreviewFrameRef]);
 
     const getCoverUrl = useMemo(
         () => createCoverUrlResolver(cachedCoverUrl, currentSong),

@@ -96,10 +96,53 @@ Stopping a run: Ctrl+C closes the app and the samplers. A runner that is killed 
 the app, the samplers and the screen helper each look for the runner's process and end by
 themselves within a few seconds (seen: nothing was left 7 s after the runner was stopped).
 
+## HiFi equalizer probe
+
+`hifi-equalizer-probe.mjs` is a separate, audio-only probe: it drives the production
+`electron/hifi/mpvSession.cjs` directly (no app window, no UI clicks), with real exclusive WASAPI
+output and `muted:false`, and performs equalizer band drags, preset switches and on/off toggles.
+It is the Phase 3 probe for `docs/plans/hifi-equalizer.md`; it is not part of `run.mjs`.
+
+```
+node dev/perf/app/hifi-equalizer-probe.mjs --actions=90 --tag=unmuted
+```
+
+It writes `eq-<tag>-<timestamp>.json` and `-report.md` under
+`.runtime/hifi-probe/verify/` (repo root), and holds `audio.lock` in that folder while running.
+Run it on a free output device with no other audio probe or player active; it does not change
+system volume and leaves no mpv process behind.
+
+### Pre-buried probe for manual listening
+
+For a real listening pass, launch the app with `FOLIA_HIFI_EQ_PROBE` set to a JSONL path:
+
+```powershell
+$env:FOLIA_HIFI_EQ_PROBE = ".runtime\hifi-probe\verify\listen-20261230.jsonl"
+npm run dev:electron
+```
+
+The main process installs `electron/hifi/equalizerListenProbe.cjs` only when that variable is
+non-empty, prints `[HiFi] equalizer listen probe -> <path>`, and quietly records method calls plus
+100 ms `getSnapshot()` samples while the app runs. `FOLIA_HIFI_EQ_PROBE=1` picks a timestamped
+file under userData instead. It is read-only: no session behavior, settings or network change.
+
+After quitting the app, summarize the log:
+
+```powershell
+node dev/perf/app/hifi-equalizer-listen-report.mjs .runtime\hifi-probe\verify\listen-20261230.jsonl
+```
+
+The reporter prints the human-readable summary and writes `<name>-report.json` next to the JSONL.
+It flags non-exclusive samples, `currentAo` changes, output-parameter loss/change, new under-run
+bursts, error samples and position stalls/backwards/unrequested jumps. A clean report is only an
+automatic check; the actual listening judgment remains a manual gate.
+
 ## The files
 
 | file | what it is |
 | --- | --- |
+| `hifi-equalizer-probe.mjs` | audio-only HiFi equalizer probe: unmuted exclusive output, 50+ real EQ actions |
+| `hifi-equalizer-listen-report.mjs` | summarizes `FOLIA_HIFI_EQ_PROBE` JSONL from a manual listening pass |
 | `entry.cjs` | the script Electron is started with: it loads the guard, then `electron/main.cjs` |
 | `guard.cjs` | keeps the app inside one folder and off the network, the screen and the speakers; notes what the main process does when |
 | `locks.cjs` | the guard's locks on node's own modules (files, child processes, sockets, DNS, UDP, listening): `guard.cjs` puts them on the main thread, `guardWorker.cjs` on every worker thread |

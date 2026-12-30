@@ -42,16 +42,19 @@ const EN: Record<string, string> = {
     'hifi.signal.verdictShort.dop': 'Native DSD',
     'hifi.signal.verdictShort.ratePassthrough': 'Rate passthrough',
     'hifi.signal.verdictShort.converted': 'Converted',
+    'hifi.signal.verdictShort.nativeProcessed': 'Natively processed',
     'hifi.signal.verdictShort.sharedMixer': 'System mixer',
     'hifi.signal.verdictShort.unknown': 'Unverified',
     'hifi.signal.verdict.bitPerfect': 'Bit-perfect',
     'hifi.signal.verdict.dop': 'Native DSD via DoP',
     'hifi.signal.verdict.ratePassthrough': 'Sample rate passthrough (via PipeWire)',
     'hifi.signal.verdict.converted': 'Converted on the way',
+    'hifi.signal.verdict.nativeProcessed': 'Processed by native equalizer',
     'hifi.signal.verdict.sharedMixer': 'Through the system mixer',
     'hifi.signal.verdict.unknown': 'Not verified yet',
     'hifi.signal.verdictDesc.bitPerfect': 'Every sample reaches your DAC exactly as it is in the file.',
     'hifi.signal.verdictDesc.converted': 'mpv changes the signal before it reaches the output.',
+    'hifi.signal.verdictDesc.nativeProcessed': 'The equalizer processed every sample inside mpv before output; this is therefore not bit-perfect.',
     'hifi.signal.verdictDesc.convertedFloatToInt': 'mpv only converts 32-bit float to 32-bit integer. Not bit-perfect.',
     'hifi.signal.verdictDesc.convertedToFloat': 'mpv only converts the samples to floating point. Not bit-perfect.',
     'hifi.signal.verdictDesc.sharedMixer': 'The output device is shared with other apps. Turn on exclusive mode in the HiFi settings.',
@@ -61,6 +64,7 @@ const EN: Record<string, string> = {
     'hifi.signal.verdictDesc.sharedMixerUnknownRate': 'PipeWire does not report the device rate. Whether it resamples is unknown.',
     'hifi.signal.verdictDesc.ratePassthrough': 'PipeWire reports the rate mpv sends. Not a bit-perfect check.',
     'hifi.signal.stage.output': 'Output',
+    'hifi.signal.stage.equalizer': 'Equalizer',
     'hifi.signal.stage.system': 'PipeWire',
     'hifi.signal.status.passthrough': 'Passthrough',
     'hifi.signal.status.converted': 'Converted',
@@ -84,6 +88,7 @@ const EN: Record<string, string> = {
     'hifi.signal.conversion.channelsPlain': 'Channels changed',
     'hifi.signal.conversion.dsdToPcm': 'DSD converted to PCM',
     'hifi.signal.conversion.dop': 'DSD packed into PCM frames (DoP), unchanged',
+    'hifi.signal.conversion.equalizer': 'Processed by the 10-band equalizer',
     'hifi.signal.conversion.volume': 'Software volume scales every sample ({{volume}})',
     'hifi.signal.conversion.volumePlain': 'Software volume scales every sample',
     'hifi.signal.conversion.volumePipewire': "PipeWire's software volume scales every sample ({{volume}})",
@@ -188,6 +193,12 @@ const dop64 = () => buildSignalPath(
     { ...settings, dsdMode: 'dop' },
 );
 
+const nativeProcessed96 = () => buildSignalPath(
+    pcmSpec(24, 96000),
+    engine({ audioParams: params('s32', 96000), audioOutParams: params('s32', 96000) }),
+    { ...settings, equalizerActive: true },
+);
+
 const resampledToFloat = () => buildSignalPath(
     pcmSpec(16, 44100),
     engine({ audioParams: params('s16', 44100), audioOutParams: params('float', 48000) }),
@@ -230,6 +241,21 @@ describe('verdict labels', () => {
     it('draws an untouched path, and one PipeWire reports at mpv\'s rate, in the accent colour', () => {
         // The badge and the sheet tell rate passthrough from bit-perfect by their icon.
         expect(VERDICTS.map(verdictTone)).toEqual(['accent', 'accent', 'accent', 'muted', 'muted', 'muted']);
+    });
+
+    it('labels an active equalizer as native processing, not bit-perfect', () => {
+        const path = nativeProcessed96();
+        expect(path.verdict).toBe('native-processed');
+        expect(verdictLabel(path.verdict, t)).toBe('Natively processed');
+        expect(verdictTitle(path.verdict, t)).toBe('Processed by native equalizer');
+        expect(verdictDescription(path, t)).toBe('The equalizer processed every sample inside mpv before output; this is therefore not bit-perfect.');
+        expect(verdictTone(path.verdict)).toBe('accent');
+        expect(signalPathTone(path)).toBe('accent');
+        expect(isValuePreservingPath(path)).toBe(false);
+        expect(stageLabel('equalizer', t)).toBe('Equalizer');
+        expect(describeConversion('equalizer', path, t, 'en')).toBe('Processed by the 10-band equalizer');
+        expect(formatBadgeFormat(path, t, 'en')).toBe('96 kHz / 32 bit');
+        expect(formatBadgeToken(path)).toBe('96k/32');
     });
 
     it('takes the accent colour away from rate passthrough on the badge when any PipeWire check fails', () => {

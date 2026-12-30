@@ -1,5 +1,5 @@
 import { create } from 'zustand';
-import type { HifiDsdMode, HifiEngineConfig } from '../types/hifi';
+import type { HifiDsdMode, HifiEngineConfig, HifiEqualizerConfig } from '../types/hifi';
 import { getStoredBoolean, getStoredString, removeStoredKey, setStoredBoolean, setStoredString } from './storagePrimitives';
 
 // src/stores/useHifiSettingsStore.ts
@@ -154,14 +154,21 @@ export const selectHifiEngineConfig = (
     state: Pick<HifiSettingsState, 'mpvPath' | 'audioDevice' | 'exclusive' | 'dsdMode' | 'softwareVolume' | 'seekRebuild' | 'streamSilence'>,
     appVolume: number,
     muted: boolean,
-): HifiEngineConfig => ({
-    mpvPath: state.mpvPath.trim() ? state.mpvPath : null,
-    audioDevice: state.audioDevice || DEFAULT_AUDIO_DEVICE,
-    exclusive: state.exclusive,
-    dsdMode: state.dsdMode === 'dop' ? 'dop' : 'pcm',
-    softwareVolume: state.softwareVolume,
-    keepExclusiveOnSeek: state.seekRebuild,
-    streamSilence: state.streamSilence,
-    volume: Math.cbrt(clampUnit(appVolume)) * 100,
-    muted: muted === true,
-});
+    equalizer?: HifiEqualizerConfig | null,
+): HifiEngineConfig => {
+    const config: HifiEngineConfig = {
+        mpvPath: state.mpvPath.trim() ? state.mpvPath : null,
+        audioDevice: state.audioDevice || DEFAULT_AUDIO_DEVICE,
+        exclusive: state.exclusive,
+        dsdMode: state.dsdMode === 'dop' ? 'dop' : 'pcm',
+        softwareVolume: state.softwareVolume,
+        keepExclusiveOnSeek: state.seekRebuild,
+        streamSilence: state.streamSilence,
+        volume: Math.cbrt(clampUnit(appVolume)) * 100,
+        muted: muted === true,
+    };
+    if (equalizer !== undefined) {
+        config.equalizer = equalizer === null ? null : { enabled: equalizer.enabled, gains: [...equalizer.gains] };
+    }
+    return config;
+};

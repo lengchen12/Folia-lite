@@ -46,14 +46,14 @@ const ListeningSection: React.FC<{ active: boolean }> = ({ active }) => {
     return (
         <div className="flex flex-col gap-3" data-audio-workspace-listening="">
             <ModCurveNotice className="mb-0" />
-            {eq.isHifiRoute && <HifiBypassNotice className="mb-0" onSwitchToWeb={() => setHifiEnabled(false)} />}
+            {eq.isHifiRoute && <HifiBypassNotice className="mb-0" onSwitchToWeb={() => setHifiEnabled(false)} equalizerActive={eq.equalizerActive} />}
             {eq.isExternalRoute && <ExternalPlayerNotice className="mb-0" />}
 
             <section className="rounded-xl bg-[var(--st-fill)] px-3 py-3">
                 <div className="flex items-start justify-between gap-3">
-                    <div className="flex min-w-0 flex-col">
-                        <span className="text-[13px] leading-[18px] text-[color:var(--st-t1)]">{t('audioWorkspace.toneTitle')}</span>
-                        <span className="text-[11px] leading-4 text-[color:var(--st-t3)]">{t('audioWorkspace.toneDescription')}</span>
+                    <div className="flex min-w-0 flex-1 items-baseline gap-1.5">
+                        <span className="shrink-0 text-[13px] leading-[18px] text-[color:var(--st-t1)]">{t('audioWorkspace.toneTitle')}</span>
+                        <span className="truncate text-[11px] leading-4 text-[color:var(--st-t3)]">{t('audioWorkspace.toneDescription')}</span>
                     </div>
                     <div className="flex shrink-0 items-center gap-2">
                         <span className="whitespace-nowrap text-[11px] text-[color:var(--st-t3)]">
@@ -63,12 +63,12 @@ const ListeningSection: React.FC<{ active: boolean }> = ({ active }) => {
                     </div>
                 </div>
 
-                <div data-audio-workspace-tone-status="" className="mt-3 flex flex-wrap items-center justify-between gap-2">
-                    <div className="flex min-w-0 flex-col">
-                        <span className="truncate text-[12px] leading-4 text-[color:var(--st-t1)]" data-tone-slot-state={isCustomSlot && !eq.curveHeard ? (eq.isDraftDirty ? 'pending' : 'saved') : eq.curveHeard ? 'curve' : 'builtin'}>
+                <div data-audio-workspace-tone-status="" className="mt-2 flex flex-wrap items-center justify-between gap-2">
+                    <div className="flex min-w-0 flex-1 items-baseline gap-1.5">
+                        <span className="shrink-0 text-[12px] leading-4 text-[color:var(--st-t1)]" data-tone-slot-state={isCustomSlot && !eq.curveHeard ? (eq.isDraftDirty ? 'pending' : 'saved') : eq.curveHeard ? 'curve' : 'builtin'}>
                             {statusTitle}
                         </span>
-                        <span className="text-[11px] leading-4 text-[color:var(--st-t3)]">{statusHint}</span>
+                        <span className="truncate text-[11px] leading-4 text-[color:var(--st-t3)]">{statusHint}</span>
                     </div>
                     {isCustomSlot && !eq.curveHeard && (
                         <div className="flex shrink-0 items-center gap-1.5">
@@ -131,7 +131,7 @@ const ListeningSection: React.FC<{ active: boolean }> = ({ active }) => {
                     effects={eq.draft.effects}
                     onEffectChange={eq.updateEffectDraft}
                     onCommit={eq.commitDraft}
-                    readOnly={eq.readOnly}
+                    readOnly={eq.effectsReadOnly || eq.curveHeard}
                     flush
                 />
             </div>

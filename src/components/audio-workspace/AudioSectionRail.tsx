@@ -39,7 +39,7 @@ const AudioSectionRail: React.FC = () => {
     return (
         <nav
             aria-label={t('audioWorkspace.railLabel')}
-            className="flex w-[9.5rem] shrink-0 flex-col gap-1 pr-3"
+            className="flex w-[8rem] shrink-0 flex-col gap-1 pr-2"
         >
             {AUDIO_WORKSPACE_SECTIONS.map(id => {
                 const Icon = SECTION_ICONS[id];
@@ -52,7 +52,7 @@ const AudioSectionRail: React.FC = () => {
                         data-active={active ? '' : undefined}
                         aria-current={active ? 'true' : undefined}
                         onClick={() => setSection(id)}
-                        className={`flex items-center gap-2.5 rounded-lg px-2.5 py-2 text-left text-[13px] leading-[18px] transition-colors ${
+                        className={`flex items-center gap-2 rounded-lg px-2 py-2 text-left text-[13px] leading-[18px] transition-colors ${
                             active
                                 ? 'bg-[var(--st-fill2)] text-[color:var(--st-t1)]'
                                 : 'text-[color:var(--st-t2)] hover:bg-[var(--st-fill)]'

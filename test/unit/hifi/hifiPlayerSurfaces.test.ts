@@ -46,6 +46,7 @@ import { useHifiTrackStore } from '@/services/hifi/hifiTrackStore';
 import { useAudioSettingsStore } from '@/stores/useAudioSettingsStore';
 import { useHifiSettingsStore } from '@/stores/useHifiSettingsStore';
 import { setPlaybackRoute } from '@/stores/usePlaybackStore';
+import { resolveAudioEqualizerSettings } from '@/utils/audioEqualizer';
 
 // test/unit/hifi/hifiPlayerSurfaces.test.ts
 // The player surfaces on the HiFi route, drawn in jsdom with the real stores: the badge (and the progress row
@@ -210,6 +211,21 @@ describe('the HiFi player surfaces', () => {
             expect(badge.getAttribute('data-hifi-tier')).toBe('converted');
             // 等级只跟判定走：记号（音柱 / 靶心 / 循环 / 问号 / 屏幕 / 皇冠）由 tier 决定。
             expect(badge.querySelector('svg')!.getAttribute('data-hifi-ornament')).toBe('converted');
+        });
+
+        it('gives native processing with the equalizer the gold crown with its own EQ mark', () => {
+            act(() => useAudioSettingsStore.setState({
+                audioEqualizerSettings: resolveAudioEqualizerSettings({ enabled: true, gains: [3, 2, 1, 0, 0, 0, 0, 0, 0, 0] }),
+                audioEqualizerModCurve: null,
+                audioEqualizerModCurveSuspended: false,
+            }));
+            playOnHifi();
+            draw(React.createElement(HifiBadge));
+            const badge = place.querySelector('button')!;
+            expect(badge.getAttribute('data-hifi-verdict')).toBe('native-processed');
+            expect(badge.getAttribute('data-hifi-tier')).toBe('equalized');
+            expect(badge.getAttribute('data-hifi-tone')).toBe('gold');
+            expect(badge.querySelector('svg')!.getAttribute('data-hifi-ornament')).toBe('equalized');
         });
 
         it('shows a note, not a warning, when the only change keeps every value, and the same in the sheet', () => {
@@ -377,14 +393,64 @@ describe('the HiFi player surfaces', () => {
             useAudioSettingsStore.getState().openAudioEqualizer();
         });
 
-        it('says it is bypassed on HiFi and keeps the switch, presets, bands and effects out of reach', () => {
+        it('says it is bypassed on HiFi, keeps the equalizer switch, presets and bands in reach and only effects out of reach', () => {
             playOnHifi();
             draw(React.createElement(AudioEqualizerDialog, { isDaylight: false }));
             expect(place.querySelector('[role="note"]')!.textContent).toContain(i18n.t('hifi.player.bypassNoticeTitle'));
-            expect((place.querySelector('[role="switch"]') as HTMLButtonElement).disabled).toBe(true);
-            sliders().forEach(slider => expect(slider.closest('[inert]')).not.toBeNull());
-            const preset = Array.from(place.querySelectorAll('button')).find(button => button.textContent === i18n.t('ui.equalizerPreset.flat'));
-            expect(preset?.closest('[inert]')).not.toBeNull();
+            expect((place.querySelector('[role="switch"]') as HTMLButtonElement).disabled).toBe(false);
+            const inReach = sliders().filter(slider => slider.closest('[inert]') === null);
+            const outOfReach = sliders().filter(slider => slider.closest('[inert]') !== null);
+            // ten equalizer bands are editable; the effect-chain sliders are not.
+            expect(inReach.length).toBe(10);
+            expect(outOfReach.length).toBeGreaterThan(0);
+            const preset = Array.from(place.querySelectorAll('button')).find(button => button.textContent === i18n.t('ui.equalizerPreset.lofi'));
+            expect(preset?.closest('[inert]')).toBeNull();
+            expect((preset as HTMLButtonElement).disabled).toBe(false);
+            expect(Array.from(place.querySelectorAll('button')).some(button => button.textContent === i18n.t('ui.equalizerPreset.flat'))).toBe(false);
+        });
+
+        it('uses the active notice when the heard equalizer curve actually boosts or cuts a band', () => {
+            act(() => {
+                useAudioSettingsStore.setState(state => ({
+                    audioEqualizerSettings: {
+                        ...state.audioEqualizerSettings,
+                        enabled: true,
+                        gains: state.audioEqualizerSettings.gains.map((gain, index) => (index === 0 ? 3 : gain)),
+                    },
+                }));
+            });
+            playOnHifi();
+            draw(React.createElement(AudioEqualizerDialog, { isDaylight: false }));
+            expect(place.querySelector('[role="note"]')!.textContent).toContain(i18n.t('hifi.player.bypassNoticeTitleActive'));
+            expect(place.querySelector('[role="note"]')!.textContent).toContain(i18n.t('hifi.player.bypassNoticeBodyActive'));
+            expect(place.querySelector('[role="note"]')!.textContent).not.toContain(i18n.t('hifi.player.bypassNoticeTitle'));
+        });
+
+        it('does not claim the equalizer is active on a DoP DSD track, where mpv clears af', () => {
+            playOnHifi();
+            act(() => {
+                useAudioSettingsStore.setState(state => ({
+                    audioEqualizerSettings: {
+                        ...state.audioEqualizerSettings,
+                        enabled: true,
+                        gains: state.audioEqualizerSettings.gains.map((gain, index) => (index === 0 ? 3 : gain)),
+                    },
+                }));
+                const engine = useHifiEngineStore.getState().engine!;
+                useHifiEngineStore.setState({
+                    engine: {
+                        ...engine,
+                        spdif: 'dsd',
+                        audioParams: params('s32', 176400),
+                        audioOutParams: params('s32', 176400),
+                    },
+                });
+                useHifiTrackStore.setState({ sourceSpec: { ...spec, isDsd: true, bitDepth: 1, dsdRate: 2822400 } });
+            });
+            draw(React.createElement(AudioEqualizerDialog, { isDaylight: false }));
+            const note = place.querySelector('[role="note"]')!.textContent;
+            expect(note).toContain(i18n.t('hifi.player.bypassNoticeTitle'));
+            expect(note).not.toContain(i18n.t('hifi.player.bypassNoticeTitleActive'));
         });
 
         it('has no notice and nothing out of reach on the web route', () => {

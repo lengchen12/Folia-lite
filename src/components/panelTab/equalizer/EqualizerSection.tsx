@@ -18,7 +18,7 @@ type EqualizerSectionProps = {
 
 const EqualizerSection: React.FC<EqualizerSectionProps> = ({ title, hint, grow, flush = false, children }) => (
     <section className={`flex flex-col${flush ? '' : ' mt-5'}${grow ? ' flex-1' : ''}`}>
-        <div className="mb-2 flex min-h-6 items-center justify-between gap-3 px-1">
+        <div className="mb-1 flex min-h-5 items-center justify-between gap-3 px-1">
             <h3 className="text-[13px] font-semibold leading-5 text-[color:var(--st-t2)]">{title}</h3>
             {hint && <span className="text-xs leading-[18px] text-[color:var(--st-t3)]">{hint}</span>}
         </div>

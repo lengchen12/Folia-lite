@@ -100,7 +100,7 @@ const AudioEqualizerDialog: React.FC<AudioEqualizerDialogProps> = ({ isDaylight 
                         {t('options.audioWorkspaceOpen')}
                     </Button>
                 </div>
-                <HifiBypassNotice onSwitchToWeb={() => setHifiEnabled(false)} />
+                <HifiBypassNotice onSwitchToWeb={() => setHifiEnabled(false)} equalizerActive={eq.equalizerActive} />
                 <ExternalPlayerNotice />
                 <ModCurveNotice />
                 {/* Out of reach on HiFi as well: a preset would write a sound that is not heard. */}
@@ -111,7 +111,7 @@ const AudioEqualizerDialog: React.FC<AudioEqualizerDialogProps> = ({ isDaylight 
                     className={`st-t-move flex flex-1 flex-col transition-opacity${eq.draft.enabled && !eq.readOnly ? '' : ' opacity-40'}`}
                 >
                     <EqualizerBandGrid gains={eq.draft.gains} onBandChange={eq.updateBandDraft} onCommit={eq.commitDraft} readOnly={eq.readOnly} />
-                    <AudioEffectGrid effects={eq.draft.effects} onEffectChange={eq.updateEffectDraft} onCommit={eq.commitDraft} readOnly={eq.readOnly} />
+                    <AudioEffectGrid effects={eq.draft.effects} onEffectChange={eq.updateEffectDraft} onCommit={eq.commitDraft} readOnly={eq.effectsReadOnly || eq.curveHeard} />
                 </div>
                 {/* 不随上面的音频处理开关变淡：它有自己的开关。 */}
                 <StemMixerSection isHifiRoute={eq.isHifiRoute} isExternalRoute={eq.isExternalRoute} />

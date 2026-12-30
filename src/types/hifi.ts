@@ -85,6 +85,12 @@ export type HifiDevice = {
 
 export type HifiDsdMode = 'pcm' | 'dop';
 
+/** 下发给 mpv 的均衡器：当前听到的那条曲线（开关与十段增益）。 */
+export type HifiEqualizerConfig = {
+    enabled: boolean;
+    gains: number[];
+};
+
 /** 渲染端设置推给主进程的那部分；主进程只在内存里保存，变化时对运行中的 mpv 直接 set_property。 */
 export type HifiEngineConfig = {
     /** 手动指定的 mpv 路径，null 表示自动检测。 */
@@ -104,6 +110,8 @@ export type HifiEngineConfig = {
     volume: number;
     /** 应用里的静音：不论软件音量开没开都下发给 mpv 的 mute；不静音时不碰样本，比特完美不受影响。 */
     muted: boolean;
+    /** 均衡器（当前听到的曲线）；不提供时按无均衡器处理。 */
+    equalizer?: HifiEqualizerConfig | null;
 };
 
 export type HifiSourceRequest =
@@ -324,10 +332,10 @@ export type HifiSourceSpec = {
  * rate-passthrough：Linux 上经 PipeWire 输出，PipeWire 报告的设备采样率和 mpv 交出的一致（没被 PipeWire 重采样）。
  * 这只是 PipeWire 自己报的状态，DAC 实际收到什么要在实机上由人确认。
  */
-export type HifiSignalVerdict = 'bit-perfect' | 'dop' | 'rate-passthrough' | 'converted' | 'shared-mixer' | 'unknown';
+export type HifiSignalVerdict = 'bit-perfect' | 'native-processed' | 'dop' | 'rate-passthrough' | 'converted' | 'shared-mixer' | 'unknown';
 
 /** system：mpv 之后、声卡之前的系统音频服务（目前只有 Linux 的 PipeWire）。 */
-export type HifiSignalStageId = 'source' | 'transport' | 'decode' | 'process' | 'output' | 'system';
+export type HifiSignalStageId = 'source' | 'transport' | 'decode' | 'process' | 'equalizer' | 'output' | 'system';
 
 export type HifiSignalStageStatus = 'passthrough' | 'converted' | 'bypassed' | 'unknown';
 
@@ -337,7 +345,7 @@ export type HifiSignalStageStatus = 'passthrough' | 'converted' | 'bypassed' | '
  * 只有超过 0 dBFS 的被截顶；数据格式变了，仍不算比特完美。to-float：转成浮点而数值不变（有效位数不超过尾数的整数转 float /
  * double、float 转 double）。别的采样格式变化（float 转 s24 / s16、double 转整数、32 bit 整数转 float、缩窄位宽）是 format。
  */
-export type HifiSignalConversion = 'resample' | 'format' | 'float-to-int' | 'to-float' | 'channels' | 'dsd-to-pcm' | 'dop' | 'volume' | 'shared-mixer' | 'filter';
+export type HifiSignalConversion = 'resample' | 'format' | 'float-to-int' | 'to-float' | 'channels' | 'dsd-to-pcm' | 'dop' | 'volume' | 'equalizer' | 'shared-mixer' | 'filter';
 
 export type HifiSignalFormat = {
     sampleRate: number | null;

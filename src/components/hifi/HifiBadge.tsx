@@ -135,7 +135,7 @@ export const SignalBadgeView: React.FC<SignalBadgeViewProps> = ({
     );
 };
 
-/** 判决 → 分级皮肤。金色只给最上面的两级（premium / native），其余按链路朝下依次变淡。 */
+/** 判决 → 分级皮肤。金色给原生直通（premium / equalized）与采样率直通（native），其余按链路朝下依次变淡。 */
 const badgeTierForVerdict = (verdict: HifiSignalVerdict | null): HifiBadgeTier => {
     switch (verdict) {
         case 'bit-perfect':
@@ -143,6 +143,8 @@ const badgeTierForVerdict = (verdict: HifiSignalVerdict | null): HifiBadgeTier =
             return 'premium';
         case 'rate-passthrough':
             return 'native';
+        case 'native-processed':
+            return 'equalized';
         case 'converted':
             return 'converted';
         case 'shared-mixer':

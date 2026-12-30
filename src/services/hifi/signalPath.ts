@@ -28,6 +28,8 @@ export type SignalPathSettings = {
     dsdMode: HifiDsdMode;
     softwareVolume: boolean;
     volume: number;
+    /** 均衡器当前实际在 mpv 滤镜链里处理（总开关开、非全平直，且不是 DoP 曲目）。 */
+    equalizerActive?: boolean;
 };
 
 type SampleFormatKind = 'int' | 'float' | 'spdif' | 'other';
@@ -255,6 +257,17 @@ export const buildSignalPath = (
         format: null,
         detail: volumeApplied ? `${appVolumePercent(mpvState.volume)}%` : null,
     };
+    // DoP 是 DSD 比特流直通，mpv 不会（也不能）给它挂 lavfi 均衡器；主进程会把 af 清空。
+    const equalizerApplied = settings.equalizerActive === true && !dop;
+    const equalizerStage: HifiSignalStage | null = equalizerApplied
+        ? {
+            id: 'equalizer',
+            status: 'converted',
+            conversions: ['equalizer'],
+            format: null,
+            detail: null,
+        }
+        : null;
 
     const outputConversions: HifiSignalConversion[] = [];
     const shared = out !== null && isSharedOutput(mpvState.currentAo, mpvState.audioDevice, mpvState.exclusive);
@@ -280,12 +293,25 @@ export const buildSignalPath = (
         detail: outputDetail(mpvState.currentAo, mpvState.audioDevice),
     };
 
-    const mpvConversions = [...decodeConversions, ...processConversions, ...outputConversions];
+    const mpvConversions = [
+        ...decodeConversions,
+        ...processConversions,
+        ...(equalizerStage ? ['equalizer' as const] : []),
+        ...outputConversions,
+    ];
     const conversions = [...mpvConversions, ...(system?.stage.conversions ?? [])];
     const resolveVerdict = (): HifiSignalVerdict => {
         // 没有实际输出格式，或者没有解码格式可比，就判断不了。
         if (!out || (!input && !dop)) return 'unknown';
         if (dop) return 'dop';
+        if (equalizerStage) {
+            // 均衡器只改自己的那一步；仍被系统混音、或还叠了别的 mpv 转换时，不能挂「原生独占 + EQ」的高档。
+            if (shared || (system && !system.ratePasses)) return 'shared-mixer';
+            if (mpvConversions.some(conversion => conversion !== 'equalizer' && conversion !== 'shared-mixer' && conversion !== 'volume')) {
+                return 'converted';
+            }
+            return 'native-processed';
+        }
         if (mpvConversions.some(conversion => conversion !== 'shared-mixer')) return 'converted';
         // PipeWire 报的设备采样率和 mpv 交出的一样：只说采样率没被 PipeWire 换掉。滤波链、音量、别的流只作提醒，不改结论
         // （徽标在它们没过时不用强调色，见 signalPathTone）。
@@ -294,7 +320,14 @@ export const buildSignalPath = (
         return 'bit-perfect';
     };
 
-    const stages = [sourceStage, transportStage, decodeStage, processStage, outputStage];
+    const stages = [
+        sourceStage,
+        transportStage,
+        decodeStage,
+        processStage,
+        ...(equalizerStage ? [equalizerStage] : []),
+        outputStage,
+    ];
     if (system) stages.push({ ...system.stage, status: stageStatus(system.stage.conversions) });
 
     return {

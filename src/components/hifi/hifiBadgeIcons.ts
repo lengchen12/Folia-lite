@@ -14,6 +14,7 @@ export const HIFI_BADGE_VERDICT_GLYPHS: Record<HifiSignalVerdict, HifiBadgeGlyph
     dop: 'dop',
     'rate-passthrough': 'rate-passthrough',
     converted: 'converted',
+    'native-processed': 'converted',
     'shared-mixer': 'shared-mixer',
     unknown: 'unknown',
 };

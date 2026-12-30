@@ -3258,3 +3258,177 @@ describe('mpv session: seek settling and paused phases (M3-21)', () => {
         expect(warnLines(logWarn).some(line => line.includes('disappeared while paused'))).toBe(true);
     });
 });
+
+describe('mpv session: equalizer', () => {
+    const EQ_GAINS = [3, -2, 0, 0, 0, 0, 0, 0, 0, 1.5];
+    const EQ_AF = 'lavfi=[lowshelf=f=31:g=3:t=s:w=1:precision=f64,equalizer=f=62:t=q:w=1.4:g=-2:precision=f64,highshelf=f=16000:g=1.5:t=s:w=1:precision=f64]';
+    const eqConfig = (overrides: Record<string, unknown> = {}) => ({
+        mpvPath: null,
+        audioDevice: 'auto',
+        exclusive: true,
+        dsdMode: 'pcm' as const,
+        softwareVolume: false,
+        volume: 100,
+        muted: false,
+        ...overrides,
+    });
+    const afCommands = (harness: Harness) =>
+        harness.mpv().commands('set_property').filter(command => command[1] === 'af');
+    const lastIndexWhere = (commands: unknown[][], predicate: (command: unknown[]) => boolean) => {
+        for (let index = commands.length - 1; index >= 0; index -= 1) if (predicate(commands[index])) return index;
+        return -1;
+    };
+    const dsdRequest = (trackKey: string, fileName: string, mimeType = 'audio/flac') => localRequest(trackKey, {
+        source: { kind: 'local', sourceKey: `key-${trackKey.replace(/[^A-Za-z0-9]/g, '')}`, size: 1000, mimeType, fileName },
+    });
+
+    it('sends no af when the equalizer is off or flat', async () => {
+        const off = createHarness({ platform: 'darwin' });
+        await off.session.configure(eqConfig({ equalizer: { enabled: false, gains: EQ_GAINS } }));
+        await loadAndStart(off, localRequest('local:a#1'), 1);
+        expect(afCommands(off)).toEqual([]);
+
+        const flat = createHarness({ platform: 'darwin' });
+        await flat.session.configure(eqConfig({ equalizer: { enabled: true, gains: new Array(10).fill(0) } }));
+        await loadAndStart(flat, localRequest('local:a#1'), 1);
+        expect(afCommands(flat)).toEqual([]);
+    });
+
+    it('sets the exact lavfi af for an enabled equalizer and does not repeat an identical config', async () => {
+        const harness = createHarness({ platform: 'darwin' });
+        const config = eqConfig({ equalizer: { enabled: true, gains: EQ_GAINS } });
+        await harness.session.configure(config);
+        await loadAndStart(harness, localRequest('local:a#1'), 1);
+        expect(afCommands(harness)).toEqual([['set_property', 'af', EQ_AF]]);
+
+        await harness.session.configure(config);
+        await harness.session.configure(eqConfig({ equalizer: { enabled: true, gains: EQ_GAINS } }));
+        expect(afCommands(harness)).toEqual([['set_property', 'af', EQ_AF]]);
+    });
+
+    it('a live equalizer change sends only af: no audio-exclusive, audio-spdif or ao-reload', async () => {
+        const harness = createHarness({ platform: 'darwin' });
+        await harness.session.configure(eqConfig({ equalizer: { enabled: false, gains: new Array(10).fill(0) } }));
+        await loadAndStart(harness, localRequest('local:a#1'), 1);
+        const mpv = harness.mpv();
+        const count = (name: string) => mpv.commands(name).length;
+        const before = {
+            exclusive: mpv.commands('set_property').filter(command => command[1] === 'audio-exclusive').length,
+            spdif: mpv.commands('set_property').filter(command => command[1] === 'audio-spdif').length,
+            reload: count('ao-reload'),
+        };
+
+        await harness.session.configure(eqConfig({ equalizer: { enabled: true, gains: EQ_GAINS } }));
+        expect(afCommands(harness)).toEqual([['set_property', 'af', EQ_AF]]);
+        expect(mpv.commands('set_property').filter(command => command[1] === 'audio-exclusive')).toHaveLength(before.exclusive);
+        expect(mpv.commands('set_property').filter(command => command[1] === 'audio-spdif')).toHaveLength(before.spdif);
+        expect(count('ao-reload')).toBe(before.reload);
+    });
+
+    it('applies af before the first loadfile', async () => {
+        const harness = createHarness({ platform: 'darwin' });
+        await harness.session.configure(eqConfig({ equalizer: { enabled: true, gains: EQ_GAINS } }));
+        const loading = harness.session.load(localRequest('local:a#1'), { ownerId: 7 });
+        await flush();
+        const commands = harness.mpv().requests.map(entry => entry.command);
+        const afIndex = commands.findIndex(command => command[0] === 'set_property' && command[1] === 'af');
+        const loadIndex = commands.findIndex(command => command[0] === 'loadfile');
+        expect(afIndex).toBeGreaterThanOrEqual(0);
+        expect(loadIndex).toBeGreaterThan(afIndex);
+        expect(commands[afIndex]).toEqual(['set_property', 'af', EQ_AF]);
+        await startEntry(harness, 1);
+        await loading;
+    });
+
+    it('keeps the equalizer on a PCM track under dsd mode, but clears af for a DoP DSD track before loadfile', async () => {
+        const harness = createHarness({ platform: 'darwin' });
+        await harness.session.configure(eqConfig({
+            dsdMode: 'dop',
+            equalizer: { enabled: true, gains: EQ_GAINS },
+        }));
+        await loadAndStart(harness, localRequest('local:a#1'), 1);
+        expect(afCommands(harness).at(-1)).toEqual(['set_property', 'af', EQ_AF]);
+
+        const before = afCommands(harness).length;
+        await loadAndStart(harness, dsdRequest('local:dsd#2', 'song.dsf'), 2);
+        expect(afCommands(harness).slice(before)).toEqual([['set_property', 'af', '']]);
+        const commands = harness.mpv().requests.map(entry => entry.command);
+        const afIndex = lastIndexWhere(commands, command => command[0] === 'set_property' && command[1] === 'af');
+        const loadIndex = lastIndexWhere(commands, command => command[0] === 'loadfile');
+        expect(afIndex).toBeLessThan(loadIndex);
+    });
+
+    it('detects a DSD source by mimeType too and clears af under DoP', async () => {
+        const harness = createHarness({ platform: 'darwin' });
+        await harness.session.configure(eqConfig({
+            dsdMode: 'dop',
+            equalizer: { enabled: true, gains: EQ_GAINS },
+        }));
+        await loadAndStart(harness, localRequest('local:a#1'), 1);
+        const before = afCommands(harness).length;
+        await loadAndStart(harness, dsdRequest('local:dsd#2', 'song.bin', 'audio/dsd'), 2);
+        expect(afCommands(harness).slice(before)).toEqual([['set_property', 'af', '']]);
+    });
+
+    it('keeps the equalizer on a DSD track when dsdMode is pcm (decoded to PCM)', async () => {
+        const harness = createHarness({ platform: 'darwin' });
+        await harness.session.configure(eqConfig({
+            dsdMode: 'pcm',
+            equalizer: { enabled: true, gains: EQ_GAINS },
+        }));
+        await loadAndStart(harness, dsdRequest('local:dsd#1', 'song.dsf', 'audio/dsd'), 1);
+        expect(afCommands(harness).at(-1)).toEqual(['set_property', 'af', EQ_AF]);
+    });
+
+    it('preloadNext refuses a DSD track while DoP is on so the renderer can clear af with a plain load', async () => {
+        const harness = createHarness({ platform: 'darwin' });
+        await harness.session.configure(eqConfig({
+            dsdMode: 'dop',
+            equalizer: { enabled: true, gains: EQ_GAINS },
+        }));
+        await loadAndStart(harness, localRequest('local:a#1'), 1);
+        expect(await harness.session.preloadNext(dsdRequest('local:dsd#2', 'song.dsf', 'audio/dsd'))).toBe(false);
+        expect(harness.mpv().commands('loadfile')).toHaveLength(1);
+    });
+
+    it('keeps DoP DSD gapless preload when the equalizer is off (af stays empty on both sides)', async () => {
+        const harness = createHarness({ platform: 'darwin' });
+        await harness.session.configure(eqConfig({
+            dsdMode: 'dop',
+            equalizer: { enabled: false, gains: new Array(10).fill(0) },
+        }));
+        await loadAndStart(harness, localRequest('local:a#1'), 1);
+        expect(afCommands(harness)).toEqual([]);
+        expect(await harness.session.preloadNext(dsdRequest('local:dsd#2', 'song.dsf', 'audio/dsd'))).toBe(true);
+        expect(afCommands(harness)).toEqual([]);
+    });
+
+    it('preloadNext refuses a DSD to PCM switch under DoP when an active equalizer needs af added', async () => {
+        const harness = createHarness({ platform: 'darwin' });
+        await harness.session.configure(eqConfig({
+            dsdMode: 'dop',
+            equalizer: { enabled: true, gains: EQ_GAINS },
+        }));
+        await loadAndStart(harness, dsdRequest('local:dsd#1', 'song.dsf', 'audio/dsd'), 1);
+        expect(afCommands(harness)).toEqual([]);
+        expect(await harness.session.preloadNext(localRequest('local:b#2'))).toBe(false);
+        expect(harness.mpv().commands('loadfile')).toHaveLength(1);
+    });
+
+    it('a PCM to PCM gapless switch with the same equalizer sends no af change', async () => {
+        const harness = createHarness({ platform: 'darwin' });
+        await harness.session.configure(eqConfig({
+            dsdMode: 'dop',
+            equalizer: { enabled: true, gains: EQ_GAINS },
+        }));
+        await loadAndStart(harness, localRequest('local:a#1'), 1);
+        const before = afCommands(harness).length;
+        expect(await harness.session.preloadNext(localRequest('local:b#2'))).toBe(true);
+        const mpv = harness.mpv();
+        mpv.event('end-file', { reason: 'eof', playlist_entry_id: 1 });
+        mpv.event('start-file', { playlist_entry_id: 2 });
+        await flush();
+        expect(harness.lastState()).toMatchObject({ trackKey: 'local:b#2' });
+        expect(afCommands(harness)).toHaveLength(before);
+    });
+});

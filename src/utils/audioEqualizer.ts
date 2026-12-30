@@ -40,7 +40,7 @@ export const AUDIO_EQUALIZER_BANDS = [
 ] as const;
 
 export type AudioEqualizerPresetId = AudioSoundPresetId;
-export const AUDIO_EQUALIZER_CUSTOM_SLOT_IDS = ['custom1', 'custom2'] as const;
+export const AUDIO_EQUALIZER_CUSTOM_SLOT_IDS = ['custom1', 'custom2', 'custom3', 'custom4', 'custom5'] as const;
 export type AudioEqualizerCustomSlotId = typeof AUDIO_EQUALIZER_CUSTOM_SLOT_IDS[number];
 export type AudioEqualizerModeId = AudioEqualizerPresetId | AudioEqualizerCustomSlotId;
 
@@ -139,7 +139,8 @@ const resolveModeId = (
         ?? 'custom1';
 };
 
-// Rebuilds both custom slots, folding the older single-slot and retired-preset layouts into them.
+// Rebuilds all five custom slots, folding the older single-slot and retired-preset layouts into them.
+// Slots added after a settings object was saved start empty.
 const resolveCustomSlots = (
     candidate: Partial<AudioEqualizerSettings> & LegacyCustomFields,
     gains: number[],
@@ -152,12 +153,10 @@ const resolveCustomSlots = (
 
     const slots = storedSlots
         ? AUDIO_EQUALIZER_CUSTOM_SLOT_IDS.map((_, index) => normalizeCustomSlot(storedSlots[index]))
-        : [
-            hasLegacyCustom
-                ? normalizeCustomSlot({ gains: candidate.customGains, effects: candidate.customEffects })
-                : createEmptyCustomSlot(),
-            createEmptyCustomSlot(),
-        ];
+        : createEmptyCustomSlots();
+    if (!storedSlots && hasLegacyCustom) {
+        slots[0] = normalizeCustomSlot({ gains: candidate.customGains, effects: candidate.customEffects });
+    }
 
     // A sound saved under a retired built-in keeps playing as the first custom slot, and whatever the
     // older single custom slot held moves into the second one so neither of them is lost.

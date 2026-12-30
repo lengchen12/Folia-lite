@@ -1,4 +1,4 @@
-import type { HifiAudioServiceResult, HifiClockUpdate, HifiDevice, HifiEngineConfig, HifiEngineState, HifiErrorCode, HifiErrorEvent, HifiLoadRequest, HifiLoadResult, HifiOutputProbe, HifiRuntimeStatus } from '../../types/hifi';
+import type { HifiAudioServiceResult, HifiClockUpdate, HifiDevice, HifiEngineConfig, HifiEngineState, HifiEqualizerConfig, HifiErrorCode, HifiErrorEvent, HifiLoadRequest, HifiLoadResult, HifiOutputProbe, HifiRuntimeStatus } from '../../types/hifi';
 import type { HifiEngineStore } from './hifiEngineStore';
 import type { HifiSourceResponder } from './hifiSourceResponder';
 
@@ -108,11 +108,26 @@ export const isHifiLoadCancelled = (result: HifiLoadResult): result is Cancelled
 /** 这几种失败说明 mpv 本身不能用了（没找到、拉不起来、版本太旧）：运行时状态要重新取，路由才会及时改走 Web。 */
 export const RUNTIME_FAILURE_CODES: ReadonlySet<HifiErrorCode> = new Set<HifiErrorCode>(['MPV_NOT_FOUND', 'MPV_SPAWN_FAILED', 'MPV_TOO_OLD']);
 
+/** 两份均衡器配置是否一样：undefined / null 都算没有；对象比开关和每段增益（-0 与 0 等价）。 */
+const isSameEngineEqualizer = (
+    a: HifiEqualizerConfig | null | undefined,
+    b: HifiEqualizerConfig | null | undefined,
+) => {
+    if (!a || !b) {
+        return !a && !b;
+    }
+    return a.enabled === b.enabled
+        && a.gains.length === b.gains.length
+        && a.gains.every((gain, index) => gain === b.gains[index]);
+};
+
 /** 两份配置对主进程是否一样；不开软件音量时 mpv 固定 100，音量不同也算一样。静音总要比：它不看软件音量开没开。 */
 export const isSameEngineConfig = (a: HifiEngineConfig, b: HifiEngineConfig) => {
     const keys = new Set([...Object.keys(a), ...Object.keys(b)] as Array<keyof HifiEngineConfig>);
     return [...keys].every(key => (
-        Object.is(a[key], b[key]) || (key === 'volume' && !a.softwareVolume && !b.softwareVolume)
+        key === 'equalizer'
+            ? isSameEngineEqualizer(a.equalizer, b.equalizer)
+            : Object.is(a[key], b[key]) || (key === 'volume' && !a.softwareVolume && !b.softwareVolume)
     ));
 };
 
