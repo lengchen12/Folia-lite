@@ -10,6 +10,7 @@ const { createLocalAppServer, isHashedAsset, resolveRequestPath } = require('../
         distDir: string;
         port?: number;
         host?: string;
+        fsLike?: typeof fs;
         logger?: { warn: (...args: unknown[]) => void };
     }) => {
         start: () => Promise<void>;
@@ -61,6 +62,22 @@ describe('localAppServer', () => {
             expect(res.status, pathname).toBe(200);
             expect(res.headers.get('cache-control'), pathname).toBe('no-store');
         }
+    });
+
+    it('reads files without createReadStream (asar paths fail streaming in packaged Electron)', async () => {
+        const dir = fixture();
+        const fsLike = {
+            ...fs,
+            createReadStream: () => {
+                throw new Error('createReadStream should not be used');
+            },
+        };
+        const server = createLocalAppServer({ distDir: dir, port: 0, fsLike, logger: { warn: () => undefined } });
+        await server.start();
+        servers.push(server);
+        const response = await fetch(`http://127.0.0.1:${String(server.port)}/index.html`);
+        expect(response.status).toBe(200);
+        expect(await response.text()).toContain('folia');
     });
 
     it('falls back to index.html for extensionless routes but 404s unknown files', async () => {

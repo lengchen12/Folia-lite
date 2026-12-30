@@ -184,13 +184,17 @@ function createLocalAppServer({
             res.end();
             return;
         }
-        const stream = fsLike.createReadStream(target);
-        stream.on('error', (error) => {
-            logger.warn('[local-app] read failed', target, error && error.message);
-            if (!res.headersSent) sendText(res, 500, 'Read failed');
-            else res.destroy();
+        // 打包版 dist 在 app.asar 里；Electron 的 fs.createReadStream 读 asar 路径会报
+        // ENOENT（stat/readFile 正常），所以直接在内存里读再发，绕开流式 asar 兼容问题。
+        fsLike.readFile(target, (error, body) => {
+            if (error) {
+                logger.warn('[local-app] read failed', target, error && error.message);
+                if (!res.headersSent) sendText(res, 500, 'Read failed');
+                else res.destroy();
+                return;
+            }
+            res.end(body);
         });
-        stream.pipe(res);
     }
 
     return {
