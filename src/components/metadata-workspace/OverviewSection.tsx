@@ -14,7 +14,11 @@ import {
     type MetadataRow,
     type MetadataSortId,
 } from '../../services/metadata/metadataWorkspace';
-import { analyzeMissingKeyBpm, readKeyBpmCache, type KeyBpmCache } from '../../services/analysis/keyBpmAnalysis';
+import {
+    analyzeMissingKeyBpm,
+    readKeyBpmCache,
+    type KeyBpmCache,
+} from '../../services/analysis/keyBpmAnalysis';
 import { Bar, Btn, Hint, SearchInput, Select } from './ui';
 import QualityBadge from '../shared/QualityBadge';
 import { LyricsStateIcons } from './LyricsStateIcons';
@@ -71,6 +75,14 @@ const OverviewSection: React.FC<OverviewSectionProps> = ({ rows, playlists, load
     // BPM/调性是「按需分析」的旁路数据：缓存里没有就显示空格，不自动跑（全库解码代价太大）。
     const [keyBpm, setKeyBpm] = useState<KeyBpmCache>({});
     const [keyBpmRunning, setKeyBpmRunning] = useState<{ done: number; total: number } | null>(null);
+    const [keyBpmSummary, setKeyBpmSummary] = useState<{
+        processed: number;
+        succeeded: number;
+        noResult: number;
+        failed: number;
+        failedTitles: string[];
+        allTitles: string[];
+    } | null>(null);
 
     useEffect(() => { setKeyBpm(readKeyBpmCache()); }, [rows]);
 
@@ -99,8 +111,26 @@ const OverviewSection: React.FC<OverviewSectionProps> = ({ rows, playlists, load
     const analyzeKeyBpmBatch = async (): Promise<void> => {
         if (keyBpmRunning) return;
         setKeyBpmRunning({ done: 0, total: 0 });
+        setKeyBpmSummary(null);
         try {
-            await analyzeMissingKeyBpm(20, (done, total) => setKeyBpmRunning({ done, total }));
+            const attempts = await analyzeMissingKeyBpm(20, (done, total) => {
+                setKeyBpmRunning({ done, total });
+                // Show each processed row as soon as its record is written; waiting until all 20
+                // finish made it look like nothing happened.
+                setKeyBpm(readKeyBpmCache());
+            });
+            const failedAttempts = attempts.filter(attempt => !attempt.record);
+            const noResult = attempts.filter(attempt => (
+                attempt.record !== null && attempt.record.bpm === null && attempt.record.key === null
+            )).length;
+            setKeyBpmSummary({
+                processed: attempts.length,
+                succeeded: attempts.length - failedAttempts.length - noResult,
+                noResult,
+                failed: failedAttempts.length,
+                failedTitles: failedAttempts.slice(0, 5).map(attempt => attempt.song.title || attempt.song.fileName),
+                allTitles: attempts.map(attempt => attempt.song.title || attempt.song.fileName),
+            });
         } finally {
             setKeyBpm(readKeyBpmCache());
             setKeyBpmRunning(null);
@@ -199,6 +229,27 @@ const OverviewSection: React.FC<OverviewSectionProps> = ({ rows, playlists, load
                     </span>
                 </div>
             </Bar>
+            {keyBpmSummary ? (
+                <div
+                    data-key-bpm-summary=""
+                    className="px-2 text-[11px] leading-4 text-[color:var(--st-t3)]"
+                    title={keyBpmSummary.allTitles.join(' · ')}
+                >
+                    {keyBpmSummary.processed === 0
+                        ? t('metadataWorkspace.keyBpmAllDone')
+                        : [
+                            t('metadataWorkspace.keyBpmSummary', {
+                                processed: keyBpmSummary.processed,
+                                succeeded: keyBpmSummary.succeeded,
+                                noResult: keyBpmSummary.noResult,
+                                failed: keyBpmSummary.failed,
+                            }),
+                            keyBpmSummary.failedTitles.length > 0
+                                ? t('metadataWorkspace.keyBpmFailed', { titles: keyBpmSummary.failedTitles.join(' · ') })
+                                : '',
+                        ].filter(Boolean).join(' · ')}
+                </div>
+            ) : null}
 
             {/* 表头：和数据行共用 ROW_GRID，所以列一定对齐。icon 列在这里用缩写写清含义。 */}
             <div

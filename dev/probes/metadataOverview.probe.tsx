@@ -27,6 +27,7 @@ const ROWS: MetadataRow[] = QUALITIES.map(([qualityTier, qualitySpec], index) =>
     comment: 'A long comment that should truncate without widening its column',
     durationMs: 210_000,
     addedAt: 0,
+    modifiedAt: 0,
     coverUrl: null,
     coverAssetId: null,
     lyrics: { library: false, embedded: false, sidecar: false },

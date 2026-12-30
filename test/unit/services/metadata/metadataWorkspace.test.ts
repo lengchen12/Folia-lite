@@ -74,6 +74,7 @@ const row = (overrides: Partial<MetadataRow> & { issues?: MetadataRow['issues'] 
     comment: null,
     durationMs: 180_000,
     addedAt: 1,
+    modifiedAt: 1,
     coverUrl: null,
     coverAssetId: 'cover-1',
     lyrics: { library: true, embedded: false, sidecar: false },
@@ -175,6 +176,12 @@ describe('rowOf audio quality', () => {
         const row = rowOf(song({ fileName: 'track01' }));
         expect(row.qualityTier).toBe('unknown');
         expect(row.qualitySpec).toBe('');
+    });
+
+    it('uses the newer of addedAt and fileLastModified as modifiedAt', () => {
+        expect(rowOf(song({ addedAt: 100, fileLastModified: 250 })).modifiedAt).toBe(250);
+        expect(rowOf(song({ addedAt: 300, fileLastModified: 250 })).modifiedAt).toBe(300);
+        expect(rowOf(song({ addedAt: 300, fileLastModified: undefined })).modifiedAt).toBe(300);
     });
 });
 
@@ -342,9 +349,9 @@ describe('matchesIssueFilter', () => {
 
 describe('selectMetadataRows', () => {
     const rows = [
-        row({ songId: 'a', title: 'A', artistDisplay: '甲', artists: ['甲'], year: 2001, addedAt: 10, issues: [] }),
-        row({ songId: 'b', title: 'B', artistDisplay: '乙', artists: ['乙'], year: 2003, addedAt: 30, issues: ['no-lyrics', 'no-year'] }),
-        row({ songId: 'c', title: 'C', artistDisplay: '甲', artists: ['甲'], year: 2003, addedAt: 20, issues: ['no-cover'] }),
+        row({ songId: 'a', title: 'A', artistDisplay: '甲', artists: ['甲'], year: 2001, addedAt: 10, modifiedAt: 10, issues: [] }),
+        row({ songId: 'b', title: 'B', artistDisplay: '乙', artists: ['乙'], year: 2003, addedAt: 30, modifiedAt: 30, issues: ['no-lyrics', 'no-year'] }),
+        row({ songId: 'c', title: 'C', artistDisplay: '甲', artists: ['甲'], year: 2003, addedAt: 20, modifiedAt: 20, issues: ['no-cover'] }),
     ];
     const playlists = [
         { id: 'p1', name: 'P', songIds: ['a', 'c'], kind: 'manual' },
@@ -371,6 +378,19 @@ describe('selectMetadataRows', () => {
         expect(selectMetadataRows(rows, {}, 'recent', playlists).map(r => r.songId)).toEqual(['b', 'c', 'a']);
         // 年份相同（b=乙、c=甲）时按歌手名升序，所以 c 在 b 前面。
         expect(selectMetadataRows(rows, {}, 'year', playlists).map(r => r.songId)).toEqual(['c', 'b', 'a']);
+    });
+
+    it('sorts recent by the newer of addedAt and file modified time', () => {
+        const mixed = [
+            row({ songId: 'old-add-new-file', title: 'A', addedAt: 10, modifiedAt: 500 }),
+            row({ songId: 'new-add-old-file', title: 'B', addedAt: 400, modifiedAt: 400 }),
+            row({ songId: 'middle', title: 'C', addedAt: 200, modifiedAt: 300 }),
+        ];
+        expect(selectMetadataRows(mixed, {}, 'recent', []).map(r => r.songId)).toEqual([
+            'old-add-new-file',
+            'new-add-old-file',
+            'middle',
+        ]);
     });
 });
 

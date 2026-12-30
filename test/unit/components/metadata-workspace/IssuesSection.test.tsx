@@ -40,6 +40,7 @@ const row = (overrides: Partial<MetadataRow> & { songId: string }): MetadataRow 
     comment: null,
     durationMs: 200000,
     addedAt: 0,
+    modifiedAt: 0,
     coverUrl: null,
     coverAssetId: null,
     lyrics: { library: false, embedded: false, sidecar: false },

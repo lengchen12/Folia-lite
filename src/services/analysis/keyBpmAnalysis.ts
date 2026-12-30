@@ -15,7 +15,7 @@ import type { LocalSong, SongResult } from '../../types';
 import { getStoredJson, setStoredJson } from '../../stores/storagePrimitives';
 import { getPlaybackAnalysisTarget } from '../playbackRecovery/representationRegistry';
 import { getLocalSongs } from '../db';
-import { getLocalSongArrayBuffer } from '../localMusicService';
+import { getLocalSongArrayBuffer, requestLocalLibraryReadAccess } from '../localMusicService';
 import { decodeAtRate, readLocalTrackBytes, toMidSide } from './trackAudio';
 import { detectTempo } from '../../utils/analysis/tempoDetect';
 import { detectKey } from '../../utils/analysis/keyDetect';
@@ -79,6 +79,12 @@ export const findSongsMissingKeyBpm = async (): Promise<LocalSong[]> => {
 
 export type KeyBpmProgress = (done: number, total: number) => void;
 
+export interface KeyBpmAttempt {
+    song: LocalSong;
+    /** null when the file could not be read/decoded; an all-null record is a completed "no result". */
+    record: KeyBpmRecord | null;
+}
+
 /**
  * 分析一首歌并写缓存。
  *
@@ -114,21 +120,24 @@ export const analyzeSongKeyBpm = async (
 export const analyzeMissingKeyBpm = async (
     limit = 20,
     onProgress?: KeyBpmProgress,
-): Promise<{ song: LocalSong; record: KeyBpmRecord }[]> => {
+): Promise<KeyBpmAttempt[]> => {
+    // Called from the toolbar button (a user gesture), so this is the one place allowed to ask for
+    // directory read permission after a restart.
+    await requestLocalLibraryReadAccess();
     const cache = readKeyBpmCache();
     const missing = (await getLocalSongs())
         .filter(song => !cache[keyBpmCacheKey(song)])
         .slice(0, Math.max(0, limit));
 
-    const analyzed: { song: LocalSong; record: KeyBpmRecord }[] = [];
+    const attempts: KeyBpmAttempt[] = [];
     for (let index = 0; index < missing.length; index += 1) {
         const song = missing[index];
         const record = await analyzeSongKeyBpm(song);
-        if (record) analyzed.push({ song, record });
+        attempts.push({ song, record });
         onProgress?.(index + 1, missing.length);
         await new Promise<void>((resolve) => { setTimeout(resolve, 0); });
     }
-    return analyzed;
+    return attempts;
 };
 
 /** 取一首歌的 16 kHz 单声道 PCM；两条来源都失败时返回 null。 */

@@ -177,6 +177,8 @@ export type MetadataRow = {
     rating: SongRating | null;
     durationMs: number;
     addedAt: number;
+    /** "最近入库或修改"的排序键：入库时间和文件修改时间取较新的一个。 */
+    modifiedAt: number;
     coverUrl: string | null;
     coverAssetId: string | null;
     lyrics: MetadataLyricsState;
@@ -387,6 +389,10 @@ export const rowOf = (
     rating: SongRating | null = null,
 ): MetadataRow => {
     const quality = audioQualityInfoOf(song);
+    const addedAt = Number.isFinite(song.addedAt) ? song.addedAt : 0;
+    const fileLastModified = typeof song.fileLastModified === 'number' && Number.isFinite(song.fileLastModified)
+        ? song.fileLastModified
+        : 0;
     return {
         songId: song.id,
         title: trimmed(song.title) || song.fileName,
@@ -413,7 +419,8 @@ export const rowOf = (
         qualitySpec: quality.spec,
         rating,
         durationMs: Number.isFinite(song.duration) ? song.duration : 0,
-        addedAt: Number.isFinite(song.addedAt) ? song.addedAt : 0,
+        addedAt,
+        modifiedAt: Math.max(addedAt, fileLastModified),
         coverUrl: getLocalCoverAssetUrl(song.localCoverAssetId, 96),
         coverAssetId: song.localCoverAssetId ?? null,
         lyrics: lyricsStateOf(song),
@@ -771,7 +778,7 @@ const compareText = (a: string, b: string): number => a.localeCompare(b, undefin
 const compareRows = (sort: MetadataSortId) => (a: MetadataRow, b: MetadataRow): number => {
     switch (sort) {
         case 'recent':
-            return b.addedAt - a.addedAt || compareText(a.title, b.title);
+            return b.modifiedAt - a.modifiedAt || compareText(a.title, b.title);
         case 'artist':
             return compareText(a.artistDisplay, b.artistDisplay)
                 || compareText(a.album ?? '', b.album ?? '')

@@ -2432,10 +2432,34 @@ async function getAccessibleFileHandle(song: LocalSong): Promise<FileSystemFileH
     }
 
     if (fileHandle) {
-        return fileHandle;
+        const permission = await queryFileHandleReadPermission(fileHandle);
+        if (permission === 'granted' || permission === 'unsupported') {
+            return fileHandle;
+        }
+        // A persisted FileSystemFileHandle can keep its serialized shape after a restart while its
+        // permission has fallen back to `prompt`. Do not return it here (getFile() would throw in a
+        // non-interactive job); fall through to the root directory handle, which the caller may have
+        // just re-granted after a user click.
+        fileHandleMap.delete(song.id);
     }
 
     return await recoverFileHandleFromPersistedDirectory(song);
+}
+
+type PermissionAwareFileHandle = FileSystemFileHandle & {
+    queryPermission?: (descriptor: { mode: 'read' }) => Promise<PermissionState>;
+};
+
+async function queryFileHandleReadPermission(
+    fileHandle: FileSystemFileHandle,
+): Promise<PermissionState | 'unsupported'> {
+    const permissionAware = fileHandle as PermissionAwareFileHandle;
+    if (typeof permissionAware.queryPermission !== 'function') return 'unsupported';
+    try {
+        return await permissionAware.queryPermission({ mode: 'read' });
+    } catch {
+        return 'prompt';
+    }
 }
 
 async function cleanupDirHandleIfUnused(rootFolderName: string): Promise<void> {
@@ -2569,6 +2593,32 @@ async function readFileFromPersistedDirectory(song: LocalSong): Promise<File | n
         console.warn(`[LocalMusic] Failed to open ${song.filePath} for audio params:`, error);
         return null;
     }
+}
+
+/**
+ * Ask for read permission on the persisted library roots.
+ *
+ * Must run from a user gesture (e.g. clicking "analyze BPM/key"). The normal read path
+ * (`getAccessibleFileHandle`) never prompts because it also runs during unattended jobs; after a
+ * restart the persisted handles can sit at `prompt`, which made every analysis read return null
+ * with no visible reason.
+ */
+export async function requestLocalLibraryReadAccess(): Promise<boolean> {
+    const dirHandles = await getDirHandles();
+    let allGranted = true;
+    for (const handle of Object.values(dirHandles)) {
+        const permissionAware = handle as PermissionAwareDirectoryHandle;
+        try {
+            let permission = (await permissionAware.queryPermission?.({ mode: 'read' })) ?? 'granted';
+            if (permission !== 'granted') {
+                permission = (await permissionAware.requestPermission?.({ mode: 'read' })) ?? permission;
+            }
+            if (permission !== 'granted') allGranted = false;
+        } catch {
+            allGranted = false;
+        }
+    }
+    return allGranted;
 }
 
 /**
