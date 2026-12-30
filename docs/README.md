@@ -35,6 +35,8 @@
 - [plans/word-onset-refinement.md](plans/word-onset-refinement.md) — 词起点起音细化（实验臂 F）：算法/阈值、只动起点的产品语义、配对读数（行内 −6 ms、行首 +32 ms）与「不默认开启」的结论（2026-12-03）
 - [plans/word-timing-boundaries.md](plans/word-timing-boundaries.md) — 逐字时间的正确顺序：先定行首/行尾、再行内均分、最后微调；把已有工作按三层归位，附边界实测（MAE 0.678 → 0.545，完美边界 0.222）与 P1–P3（2026-12-03）
 - [plans/word-timing-sidecar-benchmark.md](plans/word-timing-sidecar-benchmark.md) — 逐字时间真值基准：用曲库 7 首带逐字时间的外挂歌词评估 ASR 对齐链路，25 s / 5 s / 5 s+去重对比、修复与默认窗口变更（2026-12-28）
+- [plans/line-timeline-realign.md](plans/line-timeline-realign.md) — 整首重排时间轴（纯对齐模型，无 ASR 听写）：准确歌词文本下按对齐模型重排行首 → 补齐行尾 → 可靠逐字稿，文本对不上直接报错，工作台草稿确认后写库，含 P0 门槛与 FIA 精修桥（2026-12-29；**P0 未通过，用户决定暂缓**，不排下一版本）
+- [plans/line-timeline-realign-p0.md](plans/line-timeline-realign-p0.md) — 整首时间轴重排 P0 离线实验报告：7 首弱金标基线与无 ASR 定位搜索、文本不匹配检测、性能；结论为 P0 未通过；用户决定本项目暂缓，不进入 UI / 下一版本，见根因与 P0b 方向（2026-12-29）
 - [plans/key-bpm.md](plans/key-bpm.md) — 每首曲的 BPM 与 Camelot 调性（第一版）：自写 FFT/自相关、12 音级 chroma + Krumhansl、缓存接口、20 首真实歌曲读数与已知不准（2026-12-03）
 | [plans/optional-assets.md](plans/optional-assets.md) | 外部组件与权重盘点、全部改为用户自备、设置里的「组件」页、mpv 绿色版分析（M3-22） | 现行 |
 | `plans/audio-workspace.md` | 音频处理工作台：按意图分五区（听感/改造/衔接/看/输出）、入口三处、A/B 分工与 P0–P6 排期（M2-38） |
@@ -68,7 +70,8 @@
 | [plans/release-notes-0.8.4-261223.md](plans/release-notes-0.8.4-261223.md) | 0.8.4-261223 发布说明（重制）：局域网 K 歌遥控（默认关闭的 32110 入站 hub、二维码/PIN 多手机会话、点歌与舞台、三态人声与调音）、批量伴奏与分轨预设改进、元数据问题分页、HiFi 回切修复、Pixi 可视化 CSP 兼容与随机背景下手动切换修复、README 增补；门禁与注意事项 | 历史 |
 | [plans/release-notes-0.8.4-261224.md](plans/release-notes-0.8.4-261224.md) | 0.8.4-261224 发布说明：歌曲匹配优化（重复检测/合并/文件核对）、歌词原文译文与手动指定语言、HiFi 短暂提示音容错、数据缓存清理与界面紧凑整理；门禁与注意事项 | 历史 |
 | [plans/release-notes-0.8.6-261229.md](plans/release-notes-0.8.6-261229.md) | 0.8.6-261229 发布说明：歌词工作台与 AMLL 在线歌词源、批量导出侧车、FIA 歌词编辑器、上游 0.8.6 同步、歌词时间轴校正、重复歌曲整组合并与自动认领、元数据高评分低质量筛选；门禁与注意事项 | 历史 |
-| [plans/release-notes-0.8.6-261230.md](plans/release-notes-0.8.6-261230.md) | 0.8.6-261230 发布说明：年度回顾永久留档与任意年份回看、生涯汇总、AI 文案独立刷新与生涯作用域、跨年口径统一；修复与注意事项 | 当前 |
+| [plans/release-notes-0.8.6-261230.md](plans/release-notes-0.8.6-261230.md) | 0.8.6-261230 发布说明：年度回顾永久留档与任意年份回看、生涯汇总、AI 文案独立刷新与生涯作用域、跨年口径统一；修复与注意事项 | 历史 |
+| [plans/release-notes-0.8.6-261231.md](plans/release-notes-0.8.6-261231.md) | 0.8.6-261231 发布说明：HiFi 均衡器与原生效果链、歌词翻译链路修复、最近添加排序与 BPM 分析反馈；门禁与注意事项 | 当前 |
 | [plans/release-notes-0.8.2.md](plans/release-notes-0.8.2.md) | 0.8.2 发布说明：0.1.0 以来的歌词重构、曲目档案与「匹配旧歌曲」、探索墙与年度盘点、版本号与上游 0.8.2 的关系、已知限制 | 历史 |
 | [component-tests.md](component-tests.md) | Playwright 组件回归：组件 218/218；`test/ui` 93 过 + 5 隔离 | 现行 |
 | [client-logging.md](client-logging.md) | 日志规范（`[模块名]` 前缀、脱敏） | 现行 |
@@ -90,7 +93,8 @@
 | [plans/hifi-output-regression.md](plans/hifi-output-regression.md) | **下一阶段计划（专家评估后）**：指标口径重命名、阶段模型与 under-run 判定表、M3-16 回归矩阵 / M3-17 多格式 / M3-18 真实 DAC / M3-19 DSD / M3-20 bit-perfect / M3-21 Seek→Pause，顺序与预算 | 现行 |
 | [plans/hifi-equalizer.md](plans/hifi-equalizer.md) | 均衡器进 HiFi（mpv lavfi 原生滤镜）：上游无此特性对照、产品语义（直通/已处理、效果链边界、DoP）、契约与 `af` 更新策略、P0 频响/探针门禁、分期与待拍板清单（2026-12-30，P0 已通过） | 计划 |
 | [plans/hifi-equalizer-p0.md](plans/hifi-equalizer-p0.md) | 均衡器进 HiFi 的 Phase 0 实验报告：原生 lavfi 频响验收（44.1/48/96/192 kHz）、`af` 设置时机与热更新、6 声道保持、DoP 行为、削波/CPU 读数；真实 WASAPI 测试全程 `--mute=yes`，未静音验收仍待 Phase 3（2026-12-30） | 现行 |
-| [plans/hifi-effects.md](plans/hifi-effects.md) | HiFi 原生效果链（部分效果）策划：Phase 1 先做高/低通、宽度、压缩与逐项支持状态、信号链如实显示；Phase 2–3（比特降质、空间混响、场景声线统一；抖晃与黑胶噪声）只记方向（2026-12-30） | 计划 |
+| [plans/hifi-effects.md](plans/hifi-effects.md) | HiFi 原生效果链（部分效果）策划：Phase 1 高/低通、宽度、压缩与逐项支持状态、信号链如实显示已实装；Phase 2–3（比特降质、空间混响、场景声线统一；抖晃与黑胶噪声）只记方向（2026-12-30） | 计划 |
+| [plans/hifi-effects-p0.md](plans/hifi-effects-p0.md) | HiFi 原生效果链 Phase 0 实验报告：高/低通频响、宽度矩阵、压缩器静态/时间常数/响度拟合与最终映射，以及 6 声道/DoP 证据（2026-12-30） | 现行 |
 | [plans/hifi-scene-sound.md](plans/hifi-scene-sound.md) | 场景声线与 HiFi：影厅声线目前仅在 Web 生效的链路取证、短期如实显示与切 Web 引导、长期复用 Steam Audio IR 进 mpv 卷积的方案与 P0 门禁、与「空间混响」的互斥规则（2026-12-30） | 计划 |
 | [plans/hifi-stream-silence-report.md](plans/hifi-stream-silence-report.md) | **实验报告（程序侧）**：A/B/C/D 四臂对照与两条 soak 的原始读数——设备重开 / 掉共享 / under-run / `keptAlive` / 恢复耗时；结论「`--audio-stream-silence=yes` + 不重建输出必须成对」，残余「刚拖完立刻暂停偶发掉共享」，以及用户自行试播的方法 | 现行 |
 | [plans/hifi-night-verify-report.md](plans/hifi-night-verify-report.md) | **通宵验证报告（程序侧）**：M3-16 回归矩阵七场景 300 次、M3-21 阶段建模与 190 次前后对比、M3-17 六种格式素材、M3-19 DSD/DoP 五项判据、M3-20 bit-perfect 三层验证；含「证明了什么 / 没证明什么」与明天的人工验收清单 | 现行 |
