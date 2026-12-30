@@ -425,3 +425,24 @@ wallpaperTextInput: {
 - 3,500 字子集是对 APL 数据的修改，需附变更说明与许可声明；使用全量数据会明显增大安装体积与首屏/资源体积。
 - 缺字只回退普通文本，不从网络补字；原型不是 0.8.6 原样对齐。
 - 是否开工、用全量还是子集尚待用户确认；截至 2026-12-27 未产生代码改动。
+
+### 5.6 现成轮子调研（2026-12-30）：Tegaki / Hanzi Writer / AnimCJK
+
+用户追问「有没有更接近上游原生的轮子」后补充查证；本节只记录结论，**未改动代码**。结论：没有许可干净、又能与上游 FontStroke 等价的现成轮子；最接近的是 Tegaki。
+
+| 方案 | 能做什么 | 能否跟主题 / 任意字体 | 许可、依赖与限制 |
+|---|---|---|---|
+| 上游 FontStroke（Miro / Nebbia 直接手写） | 按用户当前主题字体生成手写笔画并播放书写动画 | 能，原生用法 | 权重受 CC BY-NC-ND 4.0 限制，只授权随 Folia 官方版本分发；#1359 已决定不取 |
+| **Tegaki**（<https://tegaki.ink/guides/rendering/>） | 任意字体文本生成手写动画：轮廓→骨架/中线→笔画配对→动画 bundle；自带渲染器、可外部控制 `time`，`HarfBuzz` shaping 与插件 | 能，但需要**按字体生成 bundle**；内置 `lxgw-wenkai` 简体中文只有最常用约 1000 字 + 拉丁，其他字体要用 studio/CLI 生成 | 代码 MIT（另需遵守所生成字体 bundle 的字体许可）；需新增 npm 依赖 `tegaki`（本地目前没有，按项目规则须用户批准）；只提供几何/栅格骨架与参考笔顺，笔顺质量与上游神经模型不是同一回事；Vite 开发时需 `optimizeDeps.exclude: ['tegaki']` |
+| Hanzi Writer（MIT）+ `hanzi-writer-data`（APL） | 成熟笔顺动画/测验，固定楷体 SVG 笔画；`charDataLoader` 可换数据源 | 不能跟主题字体 | 数据许可 APL（见 5.3/5.4）；库 MIT，直接 `npm` 或自写 Canvas 均可 |
+| AnimCJK（<https://github.com/parsimonhi/animCJK>） | 固定楷体逐笔动画；`svgsZhHans` 8,556 字、`svgsZhHant` 2,185 字、日文 7,368 字 + 假名 187、韩文 576 | 不能跟主题字体 | 图形/SVG 为 Arphic Public License，其余 LGPL；不是 npm 渲染库，要下载数据并自行做逐字动画同步，且要处理日/韩/假名分支 |
+| 5.5 的 Make Me a Hanzi + 自写 SVG 渲染 | 固定字形的轻量逐笔绘制 | 不能跟主题字体 | 无新增 npm 依赖；需要自己写 `miroStrokes` 与时间线，做不到上游「任意字体书写」卖点 |
+
+Tegaki 的工作管线（geometry）是：读取字体轮廓 → Delaunay → chordal axis → 中线 → 笔画配对 → RDP 简化；另一条 raster 管线用 Zhang-Suen 细化。笔画顺序参考 KanjiVG、Make Me a Hanzi、Hershey、Letterpaths 或自制数据，缺参考时按上到下、左到右估。它输出的是字形 bundle（`advance`、`duration`、每笔的 `[x, y, width]` 点、`delay`、`duration`、nib stamps 等），渲染时可按时间控制进度。这省掉了自己提取轮廓的活，但没有省掉「每个字体要先有 bundle」这一步。
+
+对本仓的含义：
+
+- 本地排版已支持任意系统字体与上传字体（`src/stores/useTypographySettingsStore.ts` / `src/utils/fontStacks.ts`），如果要求「像上游那样跟着当前字体写」，Tegaki 仍要为每个系统/上传字体生成 bundle，不能像 FontStroke 一样在运行时直接消费字体；固定字形方案（Hanzi Writer / AnimCJK / 自写 SVG）则必然不跟字体。
+- 如果用户接受「内置/选定字体」并批准新增 MIT 依赖 `tegaki`，可先做一个小原型验证 Miro 场景的字形、时序与主题色；若必须跟任意字体，现阶段没有免许可、免额外数据准备的原生替代。
+- 如果只要求笔顺正确、不跟字体，Hanzi Writer 或自写 Canvas + Make Me a Hanzi 更轻；如果坚持上游原样，只能走 FontStroke 权重授权，当前不可用。
+- 相关链接：Tegaki 渲染说明 <https://tegaki.ink/guides/rendering/>；Hanzi Writer npm <https://www.npmjs.com/package/hanzi-writer>；AnimCJK README <https://raw.githubusercontent.com/parsimonhi/animCJK/master/README.md>。

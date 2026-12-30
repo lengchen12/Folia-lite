@@ -99,8 +99,8 @@
 | [plans/history-board.md](plans/history-board.md) | 历史看板墙：Bravais 里的「海报 + 门卡墙」，TOP10/30/100 与最近收听都是虚拟专辑（M2-30） | 计划 |
 | [shadow-spectrum-brief.md](plans/shadow-spectrum-brief.md) | **对外专项**：影子频谱的已验证事实、走过的六条弯路、三条候选架构对照、十个待专家回答的问题与复现方法 | 现行 |
 | [karaoke.md](plans/karaoke.md) | K 歌 / 伴奏的交互与流程（未开工） | 计划 |
-| [upstream-watch.md](plans/upstream-watch.md) | 怎么判断上游提交值不值得摘 | 现行 |
-| [upstream-batch14-not-taken.md](plans/upstream-batch14-not-taken.md) | 上游第十四批「权衡后不取」记录：PR #1496 壁纸输入浮窗、PR #1359 字体笔画手写 CJK 的提交/文件/许可与重考前提，及无本地对应/在线/updater 未取 PR 简表；第五节记录 0.8.5–0.8.6 Miro/Nebbia 直接手写与 Make Me a Hanzi 等替代数据的许可、体积与原型范围 | 现行 |
+| [upstream-watch.md](plans/upstream-watch.md) | 怎么判断上游提交值不值得摘；含 2026-12-30 非 main 活跃分支盘点 | 现行 |
+| [upstream-batch14-not-taken.md](plans/upstream-batch14-not-taken.md) | 上游第十四批「权衡后不取」记录：PR #1496 壁纸输入浮窗、PR #1359 字体笔画手写 CJK 的提交/文件/许可与重考前提，及无本地对应/在线/updater 未取 PR 简表；第五节记录 0.8.5–0.8.6 Miro/Nebbia 直接手写与 Make Me a Hanzi 等替代数据的许可、体积与原型范围，5.6 节记录 Tegaki / Hanzi Writer / AnimCJK 轮子调研 | 现行 |
 | [upstream-086-sync-summary.md](plans/upstream-086-sync-summary.md) | 2026-12-27 对齐上游 0.8.6 的盘点文章：起点缺失项、今天移植的 4 笔提交、FIA 编辑器与歌词工作台逐字稿对比、当前差距复核与「能取却没取」清单 | 现行 |
 | [wallpaper-mode.md](wallpaper-mode.md) | 壁纸模式（仅 Windows）：helper、WorkerW 挂载、多屏目标与交互边界 | 现行 |
 | [technical.md](technical.md) | 技术栈、进程边界、播放数据流、构建命令 | 现行 |

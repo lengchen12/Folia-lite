@@ -2,6 +2,24 @@
 
 分叉点固定为 `a7e6208`（2026-11-11）。本文件只回答一个问题：上游之后的提交，哪些值得拿回来。对齐以本地镜像 `D:\Code Env\Dev\folia-major` 的 `main` 为准：用户从 GitHub 拉取后，本仓只 `git fetch upstream`，不直接连 GitHub。2026-12-20 的最新参考是 `908eaeec5`（本地镜像 `main`，`v0.8.4`）。执行细节（分支、worktree、回退、合并窗口）见 upstream-sync.md（已删除）。
 
+## 2026-12-30 非 main 活跃分支盘点（2026-10-30 以来）
+
+按「tip 日期 ≥ 2026-10-30 且相对 `origin/main` ahead > 0」扫描远程分支，共 30 个；其中大多是文档、截图资产、发布分支或已移植分支。本轮**未改代码**，候选按价值排序：
+
+| 分支 | tip 提交 | 唯一改动 | 判定与备注 |
+|---|---|---|---|
+| `origin/WIP-claude-fm-ascii` | `2edd47e32`（2026-12-12） | 26 文件，+1407/−12 | 新可视化样式 **Claude FM**：PixiJS 字符画场景 + 漂浮像素歌词，含 4 套 OFL 像素字体许可与 777 KB 的 `fusion-pixel-10px.fpx`。本地已有 `pixi.js ^8.21.0` 与 `src/components/visualizer/pixi/`，不用凭空加依赖；但上游分支是 WIP 未合入，属于可选新样式而非 0.8.6 对齐项，若用户要新样式可先做移植评估 |
+| `origin/perf/nebbia-cold-start-no-gpu-wait` | `15152f2cc` | 4 文件，+132/−12 | 「雾笺」冷启动：建 WebGL 上下文前按宿主尺寸定画布；无 `KHR_parallel_shader_compile` 时用 fence 等待，避免主线程读链接状态时等 GPU 进程。本地 `createNebbiaRuntime.ts`/`nebbiaGl.ts`/`nebbiaPrograms.ts` 文件都在且已演化（8 个程序、scene/glass 等），需要适配后取，建议附单测 |
+| `origin/perf/nebbia-skip-road-reflection`、`origin/feat/nebbia-on-stem-run` | `f5bd75e63`、`1a97b23d3` | 2 个 GLSL 小改 | 雨夜街景/雪夜街道里，楼群跳过碰不到当前像素的邻居楼；路面以上跳过倒影计算。本地 `src/components/visualizer/nebbia/nebbiaSceneGlsl.ts` 仍无条件算 `lampsSigns`/`neonLights` 倒影（约 231/234 行），本地「雾笺」又多了雪夜街道、梦海流萤（水族箱）等窗外场景；适配成本低，需确认画面一致 |
+| `origin/feat/nebbia-on-stem-run` | `569de0af9` | 1 个行为修复 | 关闭智能动感时「疏雨轻车」不颠。本地 `src/components/visualizer/nebbia/nebbiaDrizzleRide.ts:31` 仍是 `motion.beginFrame(now, frozen, bumps && !drums)`，智能动感关闭时仍会随机颠；本地多了一个 `bumps` 参数（水族箱不颠），修法要保留它（约 `bumps && on && !drums`） |
+| `origin/feat/bit-visualizer`、`origin/claude/tetris-lyrics-visualizer-4d829e` | `1d36c06a3` 等 / `e54490fd8` | 已移植 | 本地已有 `src/components/visualizer/bit/` 与 `tessera/`；分支本身仍未合入 main，不再重复取 |
+| `origin/feat/glow-word-avoid-overlap` | `1a53db1d2` | 单测超时 | 只把 machi 晾衫碰撞测试超时放宽到 30s，无功能改动；如需减 CI 抖动可单独取 |
+| `origin/feat/scratchpad-bravais`、`origin/fix/scratchpad-narrow-rail` | `4d4da35cb` / `ae1242142` | 40 / 3 个提交 | 速记簿相关；本地已按 M2-11 删除 `src/components/app/scratchpad/`（`c36f9d3b1`），无落点，不取 |
+| `origin/claude/intelligent-turing-g7jqge` | `bbcf78fa9`、`88e598117` | 同步工程 | D514–D516 设置入口登记表、`pr-setting-entries` 工作流与契约测试；本地没有 `dev/dedicatus/settingEntries.mjs`，属开发门禁工具而非产品功能，可另行评估是否引入 |
+| 其余 | — | — | `claude/friendly-cray-p7bq5h`、`docs/race-hardening-plan`、`docs/deploy-0.8.3`、`claude/mod-size-24mb-*` 等仅文档；`assets/*` 为截图/原型，`assets/bravais-seam-two-column` 无 merge base；`release/realeco-v085` 为发布分支；`all-contributors/*` 为贡献者配置；`claude/pr-979-merge-main` 是 Apple Music 在线 Companion。本地无对应基础或不适用。 |
+
+另外 `origin/main` 在 `v0.8.6`（`770fe5c92`）之后只有 `dee99ca42`（Contributors 名单更新）这一笔非源码提交，没有新的源码提交。
+
 ## 2026-12-20 复核（第十四批）：`a6f58ae29..908eaeec5`（main，102 个提交，`v0.8.4`）
 
 本批 15 个 PR merge、6 个直接提交。用户拍板**取**：`39d6be35e`（#1511 筛选后点歌播整个集合）、`6a603a49a`+`0477c2c6f`（#1445 LRC 行首时间标签）、`5fd155a6d`+`3dbcd2408`+`02b30669a`（#1473 雾笺白天/雪天场景）、`aa100ba44`（#1517 本地专辑封面借用）、`4538dace4`（#1518 Windows 原生 SMTC）、`86c2dd795`（#1522 music-metadata 13.3.0 与 SYLT 合并）。**不取**：`a3011ce93`（#1496 壁纸输入浮窗）、`9e05acfed`（#1359 字体笔画手写 CJK）——详细提交/文件/代码块/许可与理由见 `docs/plans/upstream-batch14-not-taken.md`；其余无本地对应/在线/updater PR 也在该文末简表。
