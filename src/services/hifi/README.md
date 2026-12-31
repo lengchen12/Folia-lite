@@ -79,7 +79,7 @@ mpv ──HTTP（Range）──> electron/hifi/sourceBridge.cjs（127.0.0.1，�
 
 没有单独的 HiFi 分区：桌面版「播放引擎」页（`pages/PlaybackEnginePage.tsx`）最上面画 `pages/hifi/HifiSettings.tsx`，两组：
 
-- `HifiEngineGroup.tsx`「播放引擎」：本地文件用 Web Audio 还是 mpv（二选一，存的仍是 `folia_hifi_enabled`）；第一次选 mpv 先问满音量。选了 mpv 才出现：mpv 会停用哪些 Web Audio 功能（音效、ReplayGain、淡入淡出、智能过渡、频谱、歌词视频导出；均衡器改为 mpv 原生处理）、mpv 状态和重新检测、Linux 的包管理器命令、手动指定 mpv。
+- `HifiEngineGroup.tsx`「播放引擎」：本地文件用 Web Audio 还是 mpv（二选一，存的仍是 `folia_hifi_enabled`）；第一次选 mpv 先问满音量。选了 mpv 才出现：mpv 会停用哪些 Web Audio 功能（Web-only 音效、淡入淡出、智能过渡、频谱、歌词视频导出；均衡器、高通/低通、声道宽度、Punch 与 ReplayGain 固定增益改为 mpv 原生处理）、mpv 状态和重新检测、Linux 的包管理器命令、手动指定 mpv。
 - `HifiOutputGroup.tsx`「mpv 输出」，只在选了 mpv 时画：输出设备（Linux 标「直连」）、独占模式（Windows / macOS，提示独占时系统媒体控制不可用；Linux 不画）、软件音量、`HifiDsdRows.tsx`（转 PCM 或 DoP，只在 Windows 画，别处存着 DoP 时也画出来好改回）。
 
 已知限制那一组和几段长说明（Linux 没有独占、PipeWire 的 allowed-rates、ASIO、mpv 路径的解释）去掉了：被绕过的功能并进了选 mpv 后的那句提示，PipeWire 没切采样率时信号链路面板自己给原因和配置。`options.ts` 声明组和选项，组 id 就是锚点（`hifiEngine`、`hifiOutput`，都在 `playback` 分区）；mpv 的行和输出组的 `available` 跟着当前选的引擎走，选 Web Audio 时设置搜索也搜不到它们。`runtimeState.ts` 是设置和命令面板共用的运行时判断。
@@ -144,7 +144,8 @@ mpv ──HTTP（Range）──> electron/hifi/sourceBridge.cjs（127.0.0.1，�
 | --- | --- | --- |
 | 智能过渡（automix / 交叉淡入淡出） | 要两个 `<audio>` deck 同时出声，mpv 不在这两个 deck 里 | 当前或下一首走 HiFi 时关掉（`useHifiAutomixGate.ts`） |
 | 均衡器 | Web 引擎用 Web Audio 节点；HiFi 用 `--af=lavfi=[...]` 的 10 段均衡器，DoP/DSD 直通时清空 | 设置保留并下发，信号链路显示均衡器处理级，判决变为原生处理 |
-| 音效、ReplayGain、淡入淡出 | 都是 deck 上的 Web Audio 节点；mpv 用 `--replaygain=no`，样本不经这些处理 | 设置保留给 Web 引擎；效果器窗口显示绕过说明，ReplayGain 显示“HiFi 下已绕过” |
+| 音效（部分）、淡入淡出 | Web 引擎的 deck 节点；mpv 用 `--audio-pitch-correction=no`，`drive/crush/wow/noise/space` 与淡入淡出不经这些处理 | 设置保留给 Web 引擎；`highpass/lowpass/width/punch` 在 HiFi 原生处理，其余项在效果器窗口与信号链标「仅 Web / 被绕过」 |
+| ReplayGain | mpv 固定 `--replaygain=no`；播放页的固定增益作为独立 `volume=<线性>` 滤镜随曲目/模式下发，不改 mpv 的 `volume`，DoP 曲目清空 | `track`/`album`/`auto` 在 HiFi 生效并写入信号链音频增益级；`off` 不处理。读数为固定增益（同样按峰值做防削波钳位），不做 Web 动态平衡的实时 meter 微调，也不写整曲播放记录 |
 | 频谱 | mpv 的输出上没有分析器 | 频谱停在待机动画 |
 | 歌词视频导出 | 录制从 deck 的 `captureStream()` 取声音 | HiFi 路线上拒绝导出（`hifi.videoExportUnavailable`） |
 | 应用音量 | mpv 固定 100%，响度由 DAC / 功放调 | 第一次开 HiFi 时确认；音量行停用。开「软件音量」后 mpv 跟随应用音量（下发立方根 × 100，和 mpv 的三次方曲线抵消），这一路不再原生直通。静音总是下发给 mpv 的 `mute`，不静音时不碰样本 |

@@ -1,7 +1,7 @@
 # HiFi 原生效果链（部分效果）策划书
 
 日期：2026-12-30
-状态：Phase 1 已实装（2026-12-30）；Phase 2–3 只记方向，尚未实装
+状态：Phase 1 与音频增益（ReplayGain）固定增益已实装（2026-12-30 / 2026-12-31）；Phase 2–3 只记方向，尚未实装
 前置阅读：[hifi-equalizer.md](hifi-equalizer.md)、[hifi-equalizer-p0.md](hifi-equalizer-p0.md)、[hifi-scene-sound.md](hifi-scene-sound.md)、`docs/plans/hifi-baseline.md`、`src/services/hifi/README.md`、AGENTS.md 的音质冻结区。
 
 本计划只写方案，不改代码。真开工前先冻结包含均衡器的基线、切 `feat/hifi-*` 分支，并按 AGENTS 跑探针；当前工作树里已有的 HiFi 均衡器未提交改动不要混进来。
@@ -13,7 +13,7 @@
    - **Phase 1（本策划的需求）**：高/低通截止（`highpass` / `lowpass`）、宽度（`width`）、压缩（`punch`）进入 HiFi；每个效果有独立的支持状态；信号链、说明与提示如实显示。顺带把「处理」改名为「软件音量」。
    - **Phase 2（另立计划）**：比特降质类效果；重新讨论「空间混响」；场景声线与 HiFi 的统一方案（场景本身的现状与方案见 [hifi-scene-sound.md](hifi-scene-sound.md)）。
    - **Phase 3（另立计划）**：抖晃（`wow`）、黑胶噪声（`noise`）若仍想进 HiFi，再单独立项；第一批不承诺完整对齐。
-3. **第一批不做**：`drive`、`crush`、`wow`、`noise`、`space` 不搬进 HiFi；不改 ReplayGain、淡入淡出、智能过渡、分轨/伴奏、频谱、歌词视频导出；不新增第三方依赖、不新增存储键；不改音量模型与 `--volume` 语义。
+3. **第一批不做**：`drive`、`crush`、`wow`、`noise`、`space` 不搬进 HiFi；不改淡入淡出、智能过渡、分轨/伴奏、频谱、歌词视频导出；ReplayGain 仅作为独立伴随项接入固定增益（见 §7.1），不改 `--replaygain=no` / `--volume` 语义；不新增第三方依赖、不新增存储键；不改音量模型。
 4. **场景短期**：影厅等带扬声器的场景在 HiFi 下目前听不到房间声，必须先在界面与信号链里如实说明并给一键切 Web 的入口；这部分是低风险优先项，详见 [hifi-scene-sound.md](hifi-scene-sound.md)。
 
 ## 1. 现状与 Web 语义基线
@@ -172,9 +172,30 @@
   5. **两套听感差异沟通**：外部名称与界面都要写「部分效果」「个别效果听感可能略有差异」；如果用户要求完全一致，只保留 `width`（线性矩阵）等可证明一致的项或全部留 Web。
 - **回退**：每一项通过主进程支持表独立关闭；回退某项时主进程不再构造该段滤镜、UI 标「仅 Web」，不改设置存储、不破坏已有 EQ；发生音质回归立即按冻结区规矩回退整个分支改动，保留原基线。
 
+### 7.1 音频增益（ReplayGain）Phase 1 伴随项（2026-12-31 补录）
+
+- 播放页的 ReplayGain 模式在 HiFi 下也必须生效：`track` / `album` 取当前曲目标签（缺失时按 Web 既有规则回退），`auto` 取响度分析记录（`getBalanceRecord`），`off` 不处理。旧曲库缺少 `audioFormat` 时仍应能从本地歌曲记录取到标签/记录。
+- 主进程只接收结构化结果 `{ enabled, gainDb }`，不读取标签或曲库；`gainDb` 限幅 −60…+24 dB，线性值 `10^(gainDb/20)`，与 Web 的峰值防削波钳位规则一致。非法 IPC 配置省略字段并由会话沿用上一个有效增益，非法新曲列表加载请求直接拒绝（不能保留上一首增益）。
+- 用现有 mpv `volume` 滤镜接到 `af` **最前**（先固定增益，再 EQ，再效果），不改 mpv 属性 `volume`、不改硬件/独占音量域、不读写 `--replaygain`；浮点精度策略与其余滤镜相同，非 DoP 生效。
+- DoP/DSD 曲目继续清空整个 `af`（包括音频增益）；关闭 EQ/效果但增益非零时 `af` 仍只有增益滤镜；`af` 仅在字符串变化时热更新，不重开 AO、不 reload。
+- 信号链增加「音频增益」处理级（均衡器之前）并显示固定 dB 值；HiFi 视为原生处理，verdict 仍按最高层级规则（DoP、系统混音器、格式转换优先）。
+- 本批次只做固定增益：不做 Web 的实时 meter / 动态平衡微调，不写入整曲播放记录，不改变现有 ReplayGain 设置模型与 UI 控件。
+
 ## 8. 明确不在本批次（记入待办）
 
 - Phase 2：`crush`（比特降质类；`drive` 是否同批到时评估）、`space` 与场景声线的统一方案（先读 [hifi-scene-sound.md](hifi-scene-sound.md) 的长期章节）；`space` 与场景声线不能叠加，见场景文档的拟定规则。
 - Phase 3：`wow`、`noise` 的 HiFi 版本（若仍需要）。
-- 不把 `automix`、`ReplayGain`、淡入淡出、分轨/伴奏、频谱、歌词视频导出搬进 HiFi。
+- 不把 `automix`、动态 ReplayGain（实时 meter / 整曲播放记录）、淡入淡出、分轨/伴奏、频谱、歌词视频导出搬进 HiFi；固定增益版 ReplayGain 见 §7.1。
 - 不提供多段参数式 EQ、动态 EQ、实时频谱显示等新功能。
+
+## 9. 交付记录（2026-12-31）
+
+- Phase 1 四项效果（`highpass` / `lowpass` / `width` / `punch`）与 §7.1 的固定音频增益已进入 HiFi 原生 `af` 链；P0 结论与门禁数据见 [hifi-effects-p0.md](hifi-effects-p0.md)。
+- 复核修复：
+  1. `mpvSession.cjs` 的 `applied.af` 只在 `set_property af` 成功后提交；失败保留旧值并上报，不再出现“设置已记成功、声音没处理”。`applyConfig` 的其余属性与独占 `spdif` 也按命令成功与否提交。
+  2. 信号链页脚、Effects 提示与手机遥控提示改为依据主进程上报的 `nativeProcessing` 与当前曲目声道判断，不再由渲染端猜“应该生效”；区分均衡器、音频增益、效果链、部分效果、Web-only 绕过、DoP 清空与多声道跳过。
+  3. 旧曲目缺少 `audioFormat.channels` 时，HiFi load 会按需回填后再判断宽度是否适用；回填期间若已被新播放顶替则返回 `superseded`，不污染当前曲。
+  4. 听感探针的 `configure` 记录 `effects` / `channels`，`load` 记录 `channels`。
+  5. 更新两处旧断言（HiFi 下支持项可编辑的滑块数从 10 变为 13）。
+- 本地门禁（2026-12-31）：`tsc --noEmit` 通过；相关单测 8 个文件 287 通过 / 14 跳过；`npm run dedicatus` 新问题 0 条；`check-offline.mjs` 命中 0；`check-core-boundary.mjs` 通过。
+- 尚未执行：§6.1 要求的未静音实机 ≥50 次真实动作探针与人工听感验收，需在有音频输出的机器上单独完成；`--mute=yes` 的 P0 数据不替代该项。

@@ -94,8 +94,10 @@
 | [plans/hifi-equalizer.md](plans/hifi-equalizer.md) | 均衡器进 HiFi（mpv lavfi 原生滤镜）：上游无此特性对照、产品语义（直通/已处理、效果链边界、DoP）、契约与 `af` 更新策略、P0 频响/探针门禁、分期与待拍板清单（2026-12-30，P0 已通过） | 计划 |
 | [plans/hifi-equalizer-p0.md](plans/hifi-equalizer-p0.md) | 均衡器进 HiFi 的 Phase 0 实验报告：原生 lavfi 频响验收（44.1/48/96/192 kHz）、`af` 设置时机与热更新、6 声道保持、DoP 行为、削波/CPU 读数；真实 WASAPI 测试全程 `--mute=yes`，未静音验收仍待 Phase 3（2026-12-30） | 现行 |
 | [plans/hifi-effects.md](plans/hifi-effects.md) | HiFi 原生效果链（部分效果）策划：Phase 1 高/低通、宽度、压缩与逐项支持状态、信号链如实显示已实装；Phase 2–3（比特降质、空间混响、场景声线统一；抖晃与黑胶噪声）只记方向（2026-12-30） | 计划 |
-| [plans/hifi-effects-p0.md](plans/hifi-effects-p0.md) | HiFi 原生效果链 Phase 0 实验报告：高/低通频响、宽度矩阵、压缩器静态/时间常数/响度拟合与最终映射，以及 6 声道/DoP 证据（2026-12-30） | 现行 |
+| [plans/hifi-effects-p0.md](plans/hifi-effects-p0.md) | HiFi 原生效果链 Phase 0 实验报告：高/低通频响、宽度矩阵、压缩器静态/时间常数/响度拟合与最终映射、6 声道/DoP 证据，以及音频增益（ReplayGain 固定增益）数值与真机 `af` 热更新补测（2026-12-31） | 现行 |
+| [plans/hifi-effects-next.md](plans/hifi-effects-next.md) | HiFi 效果链下一步任务书：Phase 1 收尾（P0 剩余测量与真机探针、真实 af 状态、部分效果与绕过提示、场景声线短期修复、正确性 bug）与独立伴随项「音频增益（ReplayGain）」（2026-12-31） | 计划 |
 | [plans/hifi-scene-sound.md](plans/hifi-scene-sound.md) | 场景声线与 HiFi：影厅声线目前仅在 Web 生效的链路取证、短期如实显示与切 Web 引导、长期复用 Steam Audio IR 进 mpv 卷积的方案与 P0 门禁、与「空间混响」的互斥规则（2026-12-30） | 计划 |
+| [plans/equalizer-preamp-presets.md](plans/equalizer-preamp-presets.md) | 均衡器静态 preamp 与权威数据场景预设策划：自动 preamp 公式与手动微调、Web/HiFi 两端实现、6 个数据溯源十段曲线与 preamp 数值、迁移/验收/P0（2026-12-31） | 计划 |
 | [plans/hifi-stream-silence-report.md](plans/hifi-stream-silence-report.md) | **实验报告（程序侧）**：A/B/C/D 四臂对照与两条 soak 的原始读数——设备重开 / 掉共享 / under-run / `keptAlive` / 恢复耗时；结论「`--audio-stream-silence=yes` + 不重建输出必须成对」，残余「刚拖完立刻暂停偶发掉共享」，以及用户自行试播的方法 | 现行 |
 | [plans/hifi-night-verify-report.md](plans/hifi-night-verify-report.md) | **通宵验证报告（程序侧）**：M3-16 回归矩阵七场景 300 次、M3-21 阶段建模与 190 次前后对比、M3-17 六种格式素材、M3-19 DSD/DoP 五项判据、M3-20 bit-perfect 三层验证；含「证明了什么 / 没证明什么」与明天的人工验收清单 | 现行 |
 | [plans/hifi-stream-silence.md](plans/hifi-stream-silence.md) | **实验分支（feat/hifi-stream-silence）**：用 `--audio-stream-silence=yes` 让独占流在 seek / 暂停期间保持运行、seek 后不再 `ao-reload` 拆设备；四组对照数据、四处接线、回退开关 `streamSilence` | 现行 |

@@ -103,3 +103,25 @@ RMS 差全部 ≤1.0 dB。峰值只记录：punch=1.0 时峰值高出 2.54 dB（
 2. `af` 串固定顺序：均衡器 → `highpass` → `lowpass` → `width` → `punch`（`acompressor`）；中性段不生成。
 3. 滤镜串白名单校验：`enabled` 布尔 + 四个数值字段有限且在范围内，缺字段/越界整包拒绝。
 4. 非双声道 `width` 不生成且 UI 标明原因；仅 Web 的效果（`drive/crush/wow/space/noise`）在 HiFi 下只读并提示。
+
+## 7. 音频增益（ReplayGain 固定增益）Phase 0 补测（2026-12-31）
+
+本节为独立伴随项「音频增益」在进入产品代码前的验证证据；实现后复核了同一口径。复现脚本在 `.tmp/hifi-effects-p0/audio-gain-p0.mjs` 与 `audio-gain-hot.mjs`，原始结果 `audio-gain.json`、`audio-gain-hot-{exclusive,shared}.json`。
+
+### 7.1 数值、采样率、声道与满刻度
+
+- 输入为 997 Hz 浮点正弦；mpv 0.41/0.42 以 `--ao=pcm --audio-format=float --replaygain=no --volume=100 --volume-max=100 --audio-normalize-downmix=no` 导出后比较 RMS。`audioGain` 用独立 `lavfi=[volume=10^(dB/20)]`，不改 mpv `volume` 属性。
+- 44.1 / 48 / 96 / 192 kHz × `-12 / -6 / 0 / +6 dB` 共 16 组，实测 dB 与目标 dB 误差全部为 `0.0000 dB`（12 位小数线性值）。
+- 2 声道与 6 声道（48 kHz）均保持原声道数；6 声道每声道乘同一增益，输出仍为 6 声道，无降混。
+- 满刻度 × `+6 dB` 在 float PCM 导出峰值为 `1.99526`（= `1 × 10^(6/20)`），lavfi `volume` 在滤镜内不削波；需要由最终 PCM/输出端削波。正常曲目路径与 Web 相同：`calculateReplayGain` / 智能平衡在标签或分析已知峰值时会先按峰值钳制正增益；`audioGain` 自身允许 −60…+24 dB 的固定读数（其他 Normalize 场景不走此路径）。
+
+### 7.2 运行期 `af` 热更新（真机 WASAPI，`--mute=yes`）
+
+- 脚本沿用仓库 `buildMpvArgs` 与真实 WASAPI；分别在 `exclusive` 与 `shared` 模式播放 48 kHz WAV，期间执行 13 个动作：`-12 / -6 / 0 / +6 dB` 热切换、重复下发同一增益、清空 `af`、再次恢复增益、暂停中修改 `+3 dB` 并恢复、切歌前设 `-6 dB`、载入 96 kHz 下一首、下一首改为 `0 dB` 并继续播放。
+- 两种模式全部动作：`current-ao` 始终为 `wasapi`（0 次 AO 重开）；mpv 日志 under-run 提及 0 次、`ao-reload` 提及 0 次；动作后 `af` 属性与请求的 `volume=...` 逐项一致，播放位置连续前进（暂停中修改后恢复位置继续）。与 EQ 共用 `af` 热更新路径，不触发 `audio-exclusive` / `audio-spdif` / `ao-reload`。
+- 证据等级：以上为**程序侧**静音探针，证明数值与输出链路稳定性；**未静音的真实听感（无点击/无断音）仍待人工听感验收**，不得把静音结果当作听感结论。
+
+### 7.3 无缝预载与 DoP
+
+- `preloadNext` 在最终 `af`（含当前/下一首音频增益）不同或下一首为 DoP 时仍按既有规则拒绝预载并走普通 `loadfile`；相同增益且非 DoP 时可预载。单测覆盖不同增益拒绝 / 相同增益接受 / DoP 强制清空 `af`。
+- `audioGain` 排在 `af` 最前（音频增益 → 均衡器 → 效果链），增益为 0/关闭或 DoP 曲目不生成增益段；不改变 `--replaygain=no`、`--volume=100`、软件音量域与 `streamSilence`。
