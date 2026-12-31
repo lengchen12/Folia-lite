@@ -84,6 +84,7 @@ export function usePlaybackAudioBridge({
     const balancePlayRef = useRef<ReturnType<typeof createBalancePlay> | null>(null);
     balancePlayRef.current ??= createBalancePlay();
     const equalizerNodesRef = useRef<BiquadFilterNode[]>([]);
+    const equalizerPreampRef = useRef<GainNode | null>(null);
     const effectChainRef = useRef<AudioEffectChain | null>(null);
     const audioEqualizerSettings = useAudioSettingsStore(state => state.audioEqualizerSettings);
     // What is heard: the listener's own settings with a mod's curve over the gains (Folium 1.7). Worked out
@@ -191,6 +192,7 @@ export function usePlaybackAudioBridge({
                 analyser,
                 connectDecks,
                 equalizerNodesRef,
+                equalizerPreampRef,
                 settings: heardEqualizerSettings,
             });
             gainNodeRef.current = gainNode;
@@ -282,7 +284,7 @@ export function usePlaybackAudioBridge({
             transitionAudible: isTransitionAudibleRef.current?.() ?? false,
         });
         const apply = (settings: typeof heardEqualizerSettings) => {
-            applyAudioEqualizerSettings(context, equalizerNodesRef.current, settings, plan.timeConstant);
+            applyAudioEqualizerSettings(context, equalizerNodesRef.current, settings, plan.timeConstant, equalizerPreampRef.current);
             effectChainRef.current?.apply(settings.effects, settings.enabled);
         };
         if (!plan.defer) {

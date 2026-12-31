@@ -12,6 +12,8 @@ export type AudioSoundPresetId = 'flat' | 'lofi' | 'radio' | 'hall' | 'vocal' | 
 export type AudioSoundPreset = {
     gains: readonly number[];
     effects: AudioEffectSettings;
+    /** Auto preamp for this curve, precomputed by the 0.5 dB headroom rule. */
+    preampDb: number;
 };
 
 const withEffects = (overrides: Partial<AudioEffectSettings>): AudioEffectSettings => ({
@@ -23,9 +25,11 @@ export const AUDIO_SOUND_PRESETS: Record<AudioSoundPresetId, AudioSoundPreset> =
     flat: {
         gains: [0, 0, 0, 0, 0, 0, 0, 0, 0, 0],
         effects: withEffects({}),
+        preampDb: 0,
     },
     lofi: {
         gains: [-4, -2, 0, 2, 3, 2, 0, -3, -7, -10],
+        preampDb: -4.2,
         effects: withEffects({
             highpass: 90,
             lowpass: 6000,
@@ -40,6 +44,7 @@ export const AUDIO_SOUND_PRESETS: Record<AudioSoundPresetId, AudioSoundPreset> =
     },
     radio: {
         gains: [-12, -8, -3, 2, 4, 4, 2, -3, -8, -12],
+        preampDb: -5.6,
         effects: withEffects({
             highpass: 420,
             lowpass: 3800,
@@ -53,6 +58,7 @@ export const AUDIO_SOUND_PRESETS: Record<AudioSoundPresetId, AudioSoundPreset> =
     },
     hall: {
         gains: [1, 1, 0, 0, 0, 0, 1, 1, 1, 0],
+        preampDb: -1.9,
         effects: withEffects({
             lowpass: 16000,
             width: 1.3,
@@ -62,6 +68,7 @@ export const AUDIO_SOUND_PRESETS: Record<AudioSoundPresetId, AudioSoundPreset> =
     },
     vocal: {
         gains: [-2, -1, 0, 2, 4, 4, 3, 1, 0, -1],
+        preampDb: -6,
         effects: withEffects({
             highpass: 110,
             width: 0.9,
@@ -71,6 +78,7 @@ export const AUDIO_SOUND_PRESETS: Record<AudioSoundPresetId, AudioSoundPreset> =
     },
     bass: {
         gains: [6, 5, 3, 1, 0, -1, -1, 0, 1, 2],
+        preampDb: -6.6,
         effects: withEffects({
             drive: 0.1,
             width: 1.15,
@@ -78,37 +86,44 @@ export const AUDIO_SOUND_PRESETS: Record<AudioSoundPresetId, AudioSoundPreset> =
         }),
     },
     // Pure EQ curves (neutral effect chain): they mean the same on Web and HiFi.
-    // Equal-loudness compensation: lift the extremes where hearing is least sensitive at low levels.
+    // ISO 226:2003 60−80 phon difference; the 16 kHz band is extrapolated beyond the standard's 12.5 kHz limit.
     loudness: {
-        gains: [5, 4.5, 3, 1, 0, 0, 0.5, 1.5, 2.5, 3],
+        gains: [12, 7.6, 3.9, 2.4, 0.7, -0.2, -0.5, -0.9, 0.5, 12],
         effects: withEffects({}),
+        preampDb: -12.6,
     },
     // Harman-style headphone target: bass shelf and a gentle ear-gain presence lift.
     harman: {
-        gains: [4, 3.5, 2, 0.5, 0, 0, 0.5, 1.5, 1, 0],
+        gains: [8.3, 5.6, 1.1, -0.3, 0, 0, 0, 0, 0, 0],
         effects: withEffects({}),
+        preampDb: -8.9,
     },
     // Soften sibilance and harshness around the 4–8 kHz band.
     deharsh: {
         gains: [0, 0, 0, 0, 0, -0.5, -1.5, -3, -2.5, -1],
         effects: withEffects({}),
+        preampDb: 0,
     },
     // Scene presets: pure EQ curves so they sound the same on Web and HiFi.
     gentle: {
-        gains: [-1, 0, 0, 1, 1, 0, 0, -1, -2, -2],
+        gains: [-7.5, -4.8, -0.6, 0.7, 0, 0, 0.1, -0.1, -1.2, 0.9],
         effects: withEffects({}),
+        preampDb: -1.4,
     },
     live: {
-        gains: [2, 2, 1, 0, 0, 0, 1, 2, 2, 1],
+        gains: [0.2, 0.4, -0.2, -0.6, 0.1, -0.3, 1.9, -1.2, 0.9, 12],
         effects: withEffects({}),
+        preampDb: -12.6,
     },
     classical: {
-        gains: [0, 0, 0, 0, 0, 0, 1, 1, 1, 0],
+        gains: [-8.3, -5.6, -1.1, 0.3, 0, 0, 0, 0, 0, 0],
         effects: withEffects({}),
+        preampDb: 0,
     },
     electronic: {
-        gains: [3, 4, 2, 0, -1, 0, 1, 2, 2, 1],
+        gains: [12, 8.4, 1.7, -0.5, 0, 0, 0, 0, 0, 0],
         effects: withEffects({}),
+        preampDb: -12.6,
     },
 };
 

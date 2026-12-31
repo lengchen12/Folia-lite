@@ -628,7 +628,10 @@ describe('isSameEngineConfig with the equalizer', () => {
         volume: 100,
         muted: false,
     };
-    const withEq = (equalizer: { enabled: boolean; gains: number[] } | null | undefined) => ({ ...baseConfig, equalizer });
+    const withEq = (equalizer: { enabled: boolean; gains: number[]; preampDb?: number } | null | undefined) => ({
+        ...baseConfig,
+        equalizer: equalizer && 'enabled' in equalizer ? { preampDb: 0, ...equalizer } : equalizer,
+    });
     const withGain = (audioGain: { enabled: boolean; gainDb: number } | null | undefined) => ({ ...baseConfig, audioGain });
 
     it('treats missing and null equalizer as the same', () => {
@@ -653,6 +656,12 @@ describe('isSameEngineConfig with the equalizer', () => {
         expect(isSameEngineConfig(withEq(null), { ...withEq(null), volume: 42 })).toBe(true);
         expect(isSameEngineConfig(withEq(null), { ...withEq(null), muted: true })).toBe(false);
         expect(isSameEngineConfig(withEq(null), { ...withEq(null), exclusive: false })).toBe(false);
+    });
+
+    it('compares the preamp by value too', () => {
+        const eq = (preampDb: number) => withEq({ enabled: true, gains: [3, 0, -2.5, 0, 0, 0, 0, 0, 0, 0], preampDb });
+        expect(isSameEngineConfig(eq(-3), eq(-3))).toBe(true);
+        expect(isSameEngineConfig(eq(-3), eq(-3.1))).toBe(false);
     });
 
     it('treats missing and null audio gain as the same and compares it by value', () => {

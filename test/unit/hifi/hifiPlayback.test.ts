@@ -4,6 +4,7 @@ import type { HifiClockUpdate, HifiEngineState, HifiErrorEvent, HifiLoadRequest,
 import type { NavidromeSong } from '@/types/navidrome';
 import type { HifiApi } from '@/services/hifi/hifiEngine';
 import type * as LocalMusicService from '@/services/localMusicService';
+import type * as SourceSpecService from '@/services/hifi/sourceSpec';
 
 // test/unit/hifi/hifiPlayback.test.ts
 // HiFi 路线的数据流：路由判定、起播的请求形状（本地 / Navidrome）、被顶替的起播不写 store、失败和取消、接管窗口重建前
@@ -19,7 +20,7 @@ vi.mock('@/services/localMusicService', async (importOriginal) => ({
     ensureLocalSongAudioFormat: localMusic.ensureLocalSongAudioFormat,
 }));
 vi.mock('@/services/hifi/sourceSpec', async (importOriginal) => ({
-    ...(await importOriginal<typeof import('@/services/hifi/sourceSpec')>()),
+    ...(await importOriginal<typeof SourceSpecService>()),
     readLocalSourceSpec: vi.fn(),
 }));
 

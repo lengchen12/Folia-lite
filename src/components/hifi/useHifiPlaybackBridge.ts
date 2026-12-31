@@ -243,6 +243,7 @@ export function useHifiPlaybackBridge({
         const config = selectHifiEngineConfig(settings, volume, isMuted, {
             enabled: heardEqualizer.enabled,
             gains: [...heardEqualizer.gains],
+            preampDb: heardEqualizer.preampDb,
         }, toHifiEffectsConfig(heardEqualizer.enabled, heardEqualizer.effects), audioGain);
         // 开发期把真正下发的开关打出来：这个字段在链路里被漏过三次（normalizeConfig、spawn 常量、本文件的
         // 手写子集），没有这行日志就只能靠猜主进程有没有收到。

@@ -9,6 +9,7 @@ import {
     type AudioEqualizerSettings,
 } from './audioEqualizer';
 import { isAudioSoundPresetId } from './audioPresets';
+import { autoAudioPreampDb, normalizeAudioPreampDb } from './audioPreamp';
 
 // src/utils/audioEqualizerModCurve.ts
 // A curve a mod put in place over the listener's own sound (Folium 1.7 `folium.equalizer.applyCurve`), as
@@ -20,7 +21,14 @@ export type AudioEqualizerChangeOrigin =
     | { kind: 'user' } | { kind: 'command' } | { kind: 'host' } | { kind: 'mod'; modId: string };
 
 /** The listener's own sound when a curve went on: what the start-up check compares. */
-export type AudioEqualizerOwnSound = { preset: AudioEqualizerModeId; gains: number[]; effects: AudioEffectSettings };
+export type AudioEqualizerOwnSound = {
+    preset: AudioEqualizerModeId;
+    gains: number[];
+    effects: AudioEffectSettings;
+    /** Added with static preamp; older stored base values are read as auto. */
+    preampDb?: number;
+    preampAuto?: boolean;
+};
 
 export type AudioEqualizerModCurve = {
     modId: string;
@@ -65,10 +73,20 @@ export const areAudioEqualizerModCurvesEqual = (
  * The switch is not part of it: turning processing off and on under a curve is allowed.
  */
 export const isSameOwnSound = (base: AudioEqualizerOwnSound, settings: AudioEqualizerSettings): boolean => {
-    const then = resolveAudioEqualizerSettings({ ...settings, preset: base.preset, gains: base.gains, effects: base.effects });
+    const basePreampAuto = base.preampAuto !== false;
+    const then = resolveAudioEqualizerSettings({
+        ...settings,
+        preset: base.preset,
+        gains: base.gains,
+        effects: base.effects,
+        preampAuto: basePreampAuto,
+        preampDb: basePreampAuto ? autoAudioPreampDb(base.gains) : base.preampDb,
+    });
     return then.preset === settings.preset
         && then.gains.length === settings.gains.length
         && then.gains.every((gain, index) => gain === settings.gains[index])
+        && then.preampDb === settings.preampDb
+        && then.preampAuto === settings.preampAuto
         && areAudioEffectsEqual(then.effects, settings.effects);
 };
 
@@ -85,7 +103,11 @@ export const resolveHeardAudioEqualizerSettings = (
     if (!curve || suspended) {
         return settings;
     }
-    return { ...settings, gains: [...curve.gains] };
+    return {
+        ...settings,
+        gains: [...curve.gains],
+        preampDb: settings.preampAuto ? autoAudioPreampDb(curve.gains) : settings.preampDb,
+    };
 };
 
 /**
@@ -98,13 +120,18 @@ export const saveAudioEqualizerModCurveToSlot = (
     slotId: AudioEqualizerCustomSlotId,
 ): AudioEqualizerSettings => {
     const slotIndex = getAudioEqualizerCustomSlotIndex(slotId);
+    const preampDb = settings.preampAuto ? autoAudioPreampDb(curve.gains) : settings.preampDb;
     return resolveAudioEqualizerSettings({
         ...settings,
         preset: slotId,
         gains: [...curve.gains],
         effects: { ...settings.effects },
+        preampDb,
+        preampAuto: settings.preampAuto,
         customSlots: settings.customSlots.map((slot, index) => (
-            index === slotIndex ? { gains: [...curve.gains], effects: { ...settings.effects } } : slot
+            index === slotIndex
+                ? { gains: [...curve.gains], effects: { ...settings.effects }, preampDb, preampAuto: settings.preampAuto }
+                : slot
         )),
     });
 };
@@ -115,7 +142,13 @@ export const serializeAudioEqualizerModCurve = (curve: AudioEqualizerModCurve): 
     modId: curve.modId,
     modName: curve.modName,
     gains: curve.gains,
-    base: { preset: curve.base.preset, gains: curve.base.gains, effects: curve.base.effects },
+    base: {
+        preset: curve.base.preset,
+        gains: curve.base.gains,
+        effects: curve.base.effects,
+        preampDb: curve.base.preampDb ?? autoAudioPreampDb(curve.base.gains),
+        preampAuto: curve.base.preampAuto ?? true,
+    },
 });
 
 /**
@@ -150,7 +183,7 @@ export const parseStoredAudioEqualizerModCurve = (raw: string): StoredAudioEqual
     if (typeof modId !== 'string' || modId === '' || !Array.isArray(gains) || !isPlainObject(base)) {
         return { drop: true };
     }
-    const { preset, gains: baseGains, effects } = base;
+    const { preset, gains: baseGains, effects, preampDb: basePreampDb, preampAuto: basePreampAuto } = base;
     if (
         !(isAudioSoundPresetId(preset) || isAudioEqualizerCustomSlotId(preset))
         || !Array.isArray(baseGains)
@@ -158,12 +191,22 @@ export const parseStoredAudioEqualizerModCurve = (raw: string): StoredAudioEqual
     ) {
         return { drop: true };
     }
+    const normalizedBaseGains = normalizeAudioEqualizerGains(baseGains);
+    const manualBasePreamp = basePreampAuto === false && typeof basePreampDb === 'number' && Number.isFinite(basePreampDb);
     return {
         curve: {
             modId,
             modName: typeof modName === 'string' && modName !== '' ? modName : modId,
             gains: normalizeAudioEqualizerModCurveGains(gains),
-            base: { preset, gains: normalizeAudioEqualizerGains(baseGains), effects: normalizeAudioEffects(effects) },
+            base: {
+                preset,
+                gains: normalizedBaseGains,
+                effects: normalizeAudioEffects(effects),
+                preampDb: manualBasePreamp
+                    ? normalizeAudioPreampDb(basePreampDb, autoAudioPreampDb(normalizedBaseGains))
+                    : autoAudioPreampDb(normalizedBaseGains),
+                preampAuto: !manualBasePreamp,
+            },
         },
     };
 };

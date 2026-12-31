@@ -419,6 +419,7 @@ describe('hifi ipc: payload validation', () => {
         const eq = (overrides: Record<string, unknown> = {}) => ({
             enabled: true,
             gains: [1, -2, 0, 3.5, -4, 5, -6, 7, -8, 9],
+            preampDb: 0,
             ...overrides,
         });
         expect(validateEngineConfig(validConfig({ equalizer: eq() })))
@@ -438,6 +439,17 @@ describe('hifi ipc: payload validation', () => {
         // enabled 必须是 boolean。
         expect(validateEngineConfig(validConfig({ equalizer: eq({ enabled: 'yes' }) }))).toBeNull();
         expect(validateEngineConfig(validConfig({ equalizer: eq({ enabled: 1 }) }))).toBeNull();
+        // preamp：缺省按 0，合法范围 [-24, 0]，归一为 0.1 dB。
+        expect(validateEngineConfig(validConfig({ equalizer: { enabled: true, gains: eq().gains } })))
+            .toEqual(validConfig({ equalizer: eq({ preampDb: 0 }) }));
+        expect(validateEngineConfig(validConfig({ equalizer: eq({ preampDb: -3.24 }) })))
+            .toEqual(validConfig({ equalizer: eq({ preampDb: -3.2 }) }));
+        expect(validateEngineConfig(validConfig({ equalizer: eq({ preampDb: -99 }) })))
+            .toEqual(validConfig({ equalizer: eq({ preampDb: -24 }) }));
+        expect(validateEngineConfig(validConfig({ equalizer: eq({ preampDb: 2 }) })))
+            .toEqual(validConfig({ equalizer: eq({ preampDb: 0 }) }));
+        expect(validateEngineConfig(validConfig({ equalizer: eq({ preampDb: 'loud' }) }))).toBeNull();
+        expect(validateEngineConfig(validConfig({ equalizer: eq({ preampDb: Number.NaN }) }))).toBeNull();
         // null 显式清空，undefined 缺省不返回该字段。
         expect(validateEngineConfig(validConfig({ equalizer: null })))
             .toEqual(validConfig({ equalizer: null }));

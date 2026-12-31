@@ -32,6 +32,7 @@ import AudioEqualizerDialog from '@/components/panelTab/AudioEqualizerDialog';
 import { AUDIO_EQUALIZER_MOD_CURVE_KEY, useAudioSettingsStore } from '@/stores/useAudioSettingsStore';
 import { AUDIO_EQUALIZER_BANDS, AUDIO_EQUALIZER_STORAGE_KEY, resolveAudioEqualizerSettings, type AudioEqualizerSettings } from '@/utils/audioEqualizer';
 import { normalizeAudioEffects } from '@/utils/audioEffects';
+import { autoAudioPreampDb } from '@/utils/audioPreamp';
 
 // test/unit/player-panel/audioEqualizerDialog.test.ts
 // The audio effects window under a mod's equalizer curve (Folium 1.7): the bands and effects are
@@ -164,7 +165,12 @@ describe('the audio effects window', () => {
             press(buttonNamed(i18n.t('ui.equalizerModCurveSave', { slot: i18n.t('ui.equalizerPreset.custom2') })));
             const settings = store().audioEqualizerSettings;
             expect(settings.customSlots[0]).toEqual(ownSound().customSlots[0]);
-            expect(settings.customSlots[1]).toEqual({ gains: SMILE, effects: ownSound().effects });
+            expect(settings.customSlots[1]).toMatchObject({
+                gains: SMILE,
+                effects: ownSound().effects,
+                preampAuto: true,
+            });
+            expect(settings.customSlots[1].preampDb).toBe(settings.preampDb);
             expect(settings.preset).toBe('custom2');
             expect(store().audioEqualizerModCurve).toBeNull();
             expect(storage.has(AUDIO_EQUALIZER_MOD_CURVE_KEY)).toBe(false);
@@ -229,9 +235,54 @@ describe('the audio effects window', () => {
         });
 
         expect(store().audioEqualizerSettings.gains[0]).toBe(ownSound().gains[0] + 1);
+        expect(store().audioEqualizerSettings.preampAuto).toBe(true);
+        expect(store().audioEqualizerSettings.preampDb).toBe(autoAudioPreampDb(store().audioEqualizerSettings.gains));
         expect(store().audioEqualizerSettings.preset).toBe('custom1');
         expect(store().audioEqualizerModCurve).toBeNull();
         expect(storage.has(AUDIO_EQUALIZER_MOD_CURVE_KEY)).toBe(false);
+    });
+
+    it('steps the preamp down into manual, warns when raised above auto, and restores auto', () => {
+        draw();
+        const preamp = () => place.querySelector<HTMLElement>('[data-eq-preamp]')!;
+        const preampButton = (key: 'Decrease' | 'Increase') => place.querySelector<HTMLButtonElement>(
+            `button[aria-label="${i18n.t(`ui.equalizerPreamp${key}`)}"]`,
+        )!;
+        const initialAuto = autoAudioPreampDb(ownSound().gains);
+        expect(preamp().dataset.eqPreampAuto).toBe('true');
+        expect(preamp().dataset.eqPreampValue).toBe(initialAuto.toFixed(1));
+
+        press(preampButton('Decrease'));
+        expect(preamp().dataset.eqPreampAuto).toBe('false');
+        expect(preamp().dataset.eqPreampValue).toBe((initialAuto - 0.1).toFixed(1));
+        expect(store().audioEqualizerSettings).toMatchObject({ preampAuto: false, preampDb: initialAuto - 0.1 });
+        expect(place.querySelector('[data-eq-preamp-warning]')).toBeNull();
+
+        press(preampButton('Increase'));
+        expect(preamp().dataset.eqPreampValue).toBe(initialAuto.toFixed(1));
+        expect(place.querySelector('[data-eq-preamp-warning]')).toBeNull();
+        press(preampButton('Increase'));
+        expect(preamp().dataset.eqPreampValue).toBe((initialAuto + 0.1).toFixed(1));
+        expect(place.querySelector('[data-eq-preamp-warning]')).not.toBeNull();
+
+        press(place.querySelector<HTMLButtonElement>('[data-eq-preamp-reset]')!);
+        expect(preamp().dataset.eqPreampAuto).toBe('true');
+        expect(preamp().dataset.eqPreampValue).toBe(initialAuto.toFixed(1));
+        expect(place.querySelector('[data-eq-preamp-warning]')).toBeNull();
+        expect(store().audioEqualizerSettings).toMatchObject({ preampAuto: true, preampDb: initialAuto });
+    });
+
+    it('disables the preamp while a mod curve is heard', () => {
+        store().handleApplyModEqualizerCurve({ modId: 'eq-mod', modName: 'EQ mod', gains: SMILE });
+        draw();
+        const preamp = place.querySelector<HTMLElement>('[data-eq-preamp]')!;
+        const decrease = place.querySelector<HTMLButtonElement>(`button[aria-label="${i18n.t('ui.equalizerPreampDecrease')}"]`)!;
+        expect(preamp.className).toContain('opacity-40');
+        expect(decrease.disabled).toBe(true);
+        const before = store().audioEqualizerSettings;
+        press(decrease);
+        expect(store().audioEqualizerSettings).toEqual(before);
+        expect(store().audioEqualizerModCurve).toMatchObject({ modId: 'eq-mod', gains: SMILE });
     });
 
     it('shows no notice without a curve', () => {

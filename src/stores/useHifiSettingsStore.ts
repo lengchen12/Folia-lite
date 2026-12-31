@@ -170,7 +170,11 @@ export const selectHifiEngineConfig = (
         muted: muted === true,
     };
     if (equalizer !== undefined) {
-        config.equalizer = equalizer === null ? null : { enabled: equalizer.enabled, gains: [...equalizer.gains] };
+        config.equalizer = equalizer === null ? null : {
+            enabled: equalizer.enabled,
+            gains: [...equalizer.gains],
+            preampDb: equalizer.preampDb,
+        };
     }
     if (effects !== undefined) {
         config.effects = effects === null ? null : {

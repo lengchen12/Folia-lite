@@ -18,6 +18,7 @@ type BuildPlaybackGraphParams = {
     /** Wires both automix decks into the shared mix point. Returns false if a deck is missing. */
     connectDecks: (context: AudioContext, output: AudioNode) => boolean;
     equalizerNodesRef: { current: BiquadFilterNode[] };
+    equalizerPreampRef: { current: GainNode | null };
     settings: AudioEqualizerSettings;
 };
 
@@ -55,6 +56,7 @@ export const buildPlaybackGraph = ({
     analyser,
     connectDecks,
     equalizerNodesRef,
+    equalizerPreampRef,
     settings,
 }: BuildPlaybackGraphParams): PlaybackGraph => {
     // The shared mix point. Both decks land here, so the equaliser and the analyser each exist
@@ -70,6 +72,7 @@ export const buildPlaybackGraph = ({
         input: mixNode,
         output: equalizerOutput,
         nodesRef: equalizerNodesRef,
+        preampRef: equalizerPreampRef,
         settings,
     });
 

@@ -1,4 +1,4 @@
-import type { MutableRefObject } from 'react';
+import type { RefObject } from 'react';
 import { AUDIO_EQUALIZER_BANDS, audioEqualizerBandShape, type AudioEqualizerSettings } from '../utils/audioEqualizer';
 import type { AudioEqualizerChangeOrigin } from '../utils/audioEqualizerModCurve';
 
@@ -9,7 +9,8 @@ type ConnectAudioEqualizerGraphParams = {
     context: AudioContext;
     input: AudioNode;
     output: AudioNode;
-    nodesRef: MutableRefObject<BiquadFilterNode[]>;
+    nodesRef: RefObject<BiquadFilterNode[]>;
+    preampRef: RefObject<GainNode | null>;
     settings: AudioEqualizerSettings;
 };
 
@@ -17,12 +18,15 @@ const resolveFilterFrequency = (context: AudioContext, frequency: number) => (
     Math.min(frequency, context.sampleRate * 0.475)
 );
 
+export const preampDbToLinear = (preampDb: number) => Math.pow(10, preampDb / 20);
+
 // Creates one stable ten-filter chain for the lifetime of the MediaElementAudioSourceNode.
 export const connectAudioEqualizerGraph = ({
     context,
     input,
     output,
     nodesRef,
+    preampRef,
     settings,
 }: ConnectAudioEqualizerGraphParams) => {
     const nodes = AUDIO_EQUALIZER_BANDS.map((band, index) => {
@@ -34,10 +38,15 @@ export const connectAudioEqualizerGraph = ({
         return filter;
     });
 
+    // Static preamp sits before the ten bands; it is not folded into playback volume.
+    const preamp = context.createGain();
+    preamp.gain.value = settings.enabled ? preampDbToLinear(settings.preampDb) : 1;
+    input.connect(preamp);
     nodes.reduce<AudioNode>((previousNode, filter) => {
         previousNode.connect(filter);
         return filter;
-    }, input).connect(output);
+    }, preamp).connect(output);
+    preampRef.current = preamp;
     nodesRef.current = nodes;
 };
 
@@ -56,7 +65,13 @@ export const applyAudioEqualizerSettings = (
     nodes: BiquadFilterNode[],
     settings: AudioEqualizerSettings,
     timeConstant = EQUALIZER_TIME_CONSTANT_SECONDS,
+    preampNode?: GainNode | null,
 ) => {
+    if (preampNode) {
+        const nextPreamp = settings.enabled ? preampDbToLinear(settings.preampDb) : 1;
+        preampNode.gain.cancelScheduledValues(context.currentTime);
+        preampNode.gain.setTargetAtTime(nextPreamp, context.currentTime, timeConstant);
+    }
     nodes.forEach((filter, index) => {
         const nextGain = settings.enabled ? (settings.gains[index] ?? 0) : 0;
         filter.gain.cancelScheduledValues(context.currentTime);

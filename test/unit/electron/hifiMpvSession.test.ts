@@ -2694,6 +2694,26 @@ describe('mpv session: output lifecycle phases', () => {
         expect(harness.lastState()).toMatchObject({ trackGeneration: 2, phase: 'VERIFYING_NEW_OUTPUT' });
     });
 
+    it('re-arms verification when the quiet-window timer fires slightly early', async () => {
+        let clockSkew = 5;
+        const harness = createHarness({ platform: 'darwin', monotonicNow: () => Date.now() + clockSkew });
+        await harness.session.configure(exclusiveConfig);
+        await loadAndStart(harness, localRequest('local:a#1'), 1);
+        await flush();
+        expect(harness.lastState()).toMatchObject({ phase: 'VERIFYING_NEW_OUTPUT' });
+
+        // 定时器与性能时钟不是同一个源：模拟 3s 定时器先到，安静窗还差 2ms。
+        clockSkew = 3;
+        await vi.advanceTimersByTimeAsync(3000);
+        await flush();
+        expect(harness.lastState()).toMatchObject({ phase: 'VERIFYING_NEW_OUTPUT' });
+
+        // 补上的定时器到点后必须自己走出验证期，不能等下一次换歌/跳转。
+        await vi.advanceTimersByTimeAsync(2);
+        await flush();
+        expect(harness.lastState()).toMatchObject({ phase: 'NORMAL_PLAYBACK' });
+    });
+
     it('keeps the switch window out of the storm decision even after the quiet window has passed', async () => {
         const harness = createHarness({ platform: 'darwin' });
         await harness.session.configure(exclusiveConfig);
@@ -3304,6 +3324,30 @@ describe('mpv session: equalizer', () => {
         await harness.session.configure(config);
         await harness.session.configure(eqConfig({ equalizer: { enabled: true, gains: EQ_GAINS } }));
         expect(afCommands(harness)).toEqual([['set_property', 'af', EQ_AF]]);
+    });
+
+    it('applies preamp-only as an active af stage and live-updates it without reopening the output', async () => {
+        const harness = createHarness({ platform: 'darwin' });
+        await harness.session.configure(eqConfig({
+            equalizer: { enabled: true, gains: new Array(10).fill(0), preampDb: -3 },
+        }));
+        await loadAndStart(harness, localRequest('local:a#1'), 1);
+        expect(afCommands(harness)).toEqual([['set_property', 'af', 'lavfi=[volume=-3dB:precision=double]']]);
+        expect(harness.session.getSnapshot()).toMatchObject({
+            appliedAf: 'lavfi=[volume=-3dB:precision=double]',
+            nativeProcessing: { audioGain: false, equalizer: true, effects: false },
+        });
+
+        const before = harness.mpv().commands('set_property').length;
+        const exclusiveBefore = harness.mpv().commands('set_property').filter(command => command[1] === 'audio-exclusive').length;
+        await harness.session.configure(eqConfig({
+            equalizer: { enabled: true, gains: new Array(10).fill(0), preampDb: -6 },
+        }));
+        const added = harness.mpv().commands('set_property').slice(before);
+        expect(added).toEqual([['set_property', 'af', 'lavfi=[volume=-6dB:precision=double]']]);
+        expect(harness.mpv().commands('ao-reload')).toEqual([]);
+        expect(harness.mpv().commands('set_property').filter(command => command[1] === 'audio-exclusive'))
+            .toHaveLength(exclusiveBefore);
     });
 
     it('reports applied processing from the af mpv accepted, and keeps the old af when a live update fails', async () => {

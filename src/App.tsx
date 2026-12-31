@@ -573,6 +573,7 @@ export default function App() {
                     void hifiEngine.configure(selectHifiEngineConfig(hifiSettings, nextVolume, isMuted, {
                         enabled: heardAudioEqualizer.enabled,
                         gains: [...heardAudioEqualizer.gains],
+                        preampDb: heardAudioEqualizer.preampDb,
                     }, toHifiEffectsConfig(heardAudioEqualizer.enabled, heardAudioEqualizer.effects), audioGain));
                 }
             }

@@ -2,6 +2,7 @@ import React from 'react';
 import { useTranslation } from 'react-i18next';
 import AudioEffectGrid from '../../panelTab/equalizer/AudioEffectGrid';
 import EqualizerBandGrid from '../../panelTab/equalizer/EqualizerBandGrid';
+import EqualizerPreampControl from '../../panelTab/equalizer/EqualizerPreampControl';
 import PresetChips from '../../panelTab/equalizer/PresetChips';
 import ModCurveNotice from '../../panelTab/equalizer/ModCurveNotice';
 import HifiBypassNotice from '../../hifi/HifiBypassNotice';
@@ -123,6 +124,15 @@ const ListeningSection: React.FC<{ active: boolean }> = ({ active }) => {
                         <span className="text-[12px] leading-4 text-[color:var(--st-t1)]">{t('ui.equalizerGain')}</span>
                     </div>
                     <div className={`transition-opacity${controlsDimmed ? ' opacity-50' : ''}`}>
+                        <EqualizerPreampControl
+                            preampDb={eq.draft.preampDb}
+                            preampAuto={eq.draft.preampAuto}
+                            autoPreampDb={eq.autoPreampDb}
+                            onChange={eq.updatePreampDraft}
+                            onCommit={eq.commitDraft}
+                            onResetAuto={eq.resetPreampAuto}
+                            readOnly={eq.readOnly}
+                        />
                         <EqualizerBandGrid
                             gains={eq.draft.gains}
                             onBandChange={eq.updateBandDraft}

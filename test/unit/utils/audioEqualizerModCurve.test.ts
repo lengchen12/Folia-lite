@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { resolveAudioEqualizerSettings, type AudioEqualizerSettings } from '@/utils/audioEqualizer';
+import { autoAudioPreampDb } from '@/utils/audioPreamp';
 import { AUDIO_EFFECT_CONTROLS, createNeutralAudioEffects, normalizeAudioEffects } from '@/utils/audioEffects';
 import { AUDIO_SOUND_PRESETS } from '@/utils/audioPresets';
 import {
@@ -130,7 +131,12 @@ describe('saving a curve to a custom slot', () => {
         expect(saved.gains).toEqual(SMILE);
         expect(saved.effects).toEqual(settings.effects);
         expect(saved.enabled).toBe(false);
-        expect(saved.customSlots[1]).toEqual({ gains: SMILE, effects: settings.effects });
+        expect(saved.customSlots[1]).toEqual({
+            gains: SMILE,
+            effects: settings.effects,
+            preampDb: autoAudioPreampDb(SMILE),
+            preampAuto: true,
+        });
         expect(saved.customSlots[0]).toEqual(settings.customSlots[0]);
     });
 });
@@ -141,7 +147,16 @@ describe('the stored value', () => {
     it('reads back what was saved', () => {
         const curve = curveOver(settings);
         const stored = parseStoredAudioEqualizerModCurve(serializeAudioEqualizerModCurve(curve));
-        expect(stored).toEqual({ curve });
+        expect(stored).toEqual({
+            curve: {
+                ...curve,
+                base: {
+                    ...curve.base,
+                    preampDb: autoAudioPreampDb(settings.gains),
+                    preampAuto: true,
+                },
+            },
+        });
         expect(JSON.parse(serializeAudioEqualizerModCurve(curve))).toMatchObject({ v: 1, modId: 'eq-mod', modName: 'EQ mod' });
     });
 
@@ -180,8 +195,32 @@ describe('the stored value', () => {
                 modId: 'eq-mod',
                 modName: 'eq-mod',
                 gains: [12, 1.3, 0, 0, 0, 0, 0, 0, 0, 0],
-                base: { preset: 'hall', gains: [...AUDIO_SOUND_PRESETS.hall.gains], effects: createNeutralAudioEffects() },
+                base: {
+                    preset: 'hall',
+                    gains: [...AUDIO_SOUND_PRESETS.hall.gains],
+                    effects: createNeutralAudioEffects(),
+                    preampDb: autoAudioPreampDb(AUDIO_SOUND_PRESETS.hall.gains),
+                    preampAuto: true,
+                },
             },
         });
+    });
+
+    it('falls back to the automatic preamp when a stored manual preamp is not a number', () => {
+        const valid = JSON.parse(serializeAudioEqualizerModCurve(curveOver(settings)));
+        for (const preampDb of [null, '', false]) {
+            const stored = parseStoredAudioEqualizerModCurve(JSON.stringify({
+                ...valid,
+                base: { ...valid.base, preampDb, preampAuto: false },
+            }));
+            expect(stored).toMatchObject({
+                curve: {
+                    base: {
+                        preampDb: autoAudioPreampDb(AUDIO_SOUND_PRESETS.hall.gains),
+                        preampAuto: true,
+                    },
+                },
+            });
+        }
     });
 });

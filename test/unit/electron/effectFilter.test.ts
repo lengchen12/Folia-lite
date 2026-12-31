@@ -19,7 +19,15 @@ const {
     buildEffectsAf: (effects: unknown, channels?: number) => string;
     buildNativeAf: (equalizer: unknown, effects: unknown, channels?: number, audioGain?: unknown) => string;
 };
-const { buildEqualizerAf } = require('../../../electron/hifi/equalizerFilter.cjs') as {
+const {
+    validateEqualizerConfig,
+    normalizeEqualizerConfig,
+    isEqualizerActive,
+    buildEqualizerAf,
+} = require('../../../electron/hifi/equalizerFilter.cjs') as {
+    validateEqualizerConfig: (value: unknown) => Record<string, unknown> | null;
+    normalizeEqualizerConfig: (value: unknown, previous?: unknown) => Record<string, unknown>;
+    isEqualizerActive: (value: unknown) => boolean;
     buildEqualizerAf: (equalizer: unknown) => string;
 };
 const {
@@ -184,6 +192,40 @@ describe('buildNativeAf', () => {
             .toBe(`lavfi=[volume=0.501187233627,${buildEqualizerAf(eq).slice(7)}`);
         expect(buildNativeAf(null, neutral, 2, { enabled: true, gainDb: 0 })).toBe('');
         expect(buildNativeAf(null, neutral, 2, { enabled: false, gainDb: -6 })).toBe('');
+    });
+
+    it('puts the equalizer preamp before the bands and after audio gain', () => {
+        const eqWithPreamp = { ...eq, preampDb: -6 };
+        expect(buildEqualizerAf(eqWithPreamp))
+            .toBe(`lavfi=[volume=-6dB:precision=double,${buildEqualizerAf(eq).slice(7)}`);
+        expect(buildEqualizerAf({ ...eq, preampDb: 0 })).toBe(buildEqualizerAf(eq));
+        expect(buildEqualizerAf({ enabled: true, gains: new Array(10).fill(0), preampDb: -3 }))
+            .toBe('lavfi=[volume=-3dB:precision=double]');
+        expect(buildNativeAf(eqWithPreamp, { ...neutral, highpass: 80 }, 2))
+            .toBe(`lavfi=[volume=-6dB:precision=double,${buildEqualizerAf(eq).slice(7, -1)},${buildEffectsAf({ ...neutral, highpass: 80 }, 2).slice(7, -1)}]`);
+        expect(buildNativeAf(eqWithPreamp, neutral, 2, { enabled: true, gainDb: -6 }))
+            .toBe(`lavfi=[volume=0.501187233627,volume=-6dB:precision=double,${buildEqualizerAf(eq).slice(7)}`);
+    });
+
+    it('validates, normalizes and detects a preamp-only equalizer', () => {
+        const flat = new Array(10).fill(0);
+        expect(validateEqualizerConfig({ enabled: true, gains: flat, preampDb: -3.24 }))
+            .toEqual({ enabled: true, gains: flat, preampDb: -3.2 });
+        expect(validateEqualizerConfig({ enabled: true, gains: flat, preampDb: -99 }))
+            .toEqual({ enabled: true, gains: flat, preampDb: -24 });
+        expect(validateEqualizerConfig({ enabled: true, gains: flat }))
+            .toEqual({ enabled: true, gains: flat, preampDb: 0 });
+        expect(validateEqualizerConfig({ enabled: true, gains: flat, preampDb: Number.NaN })).toBeNull();
+        expect(validateEqualizerConfig({ enabled: true, gains: flat, preampDb: Infinity })).toBeNull();
+        expect(validateEqualizerConfig({ enabled: true, gains: flat, preampDb: 'loud' })).toBeNull();
+        expect(normalizeEqualizerConfig({ enabled: true, gains: flat, preampDb: -3 }))
+            .toEqual({ enabled: true, gains: flat, preampDb: -3 });
+        expect(normalizeEqualizerConfig({ enabled: true, gains: flat, preampDb: Number.NaN },
+            { enabled: true, gains: flat, preampDb: -6 }))
+            .toEqual({ enabled: true, gains: flat, preampDb: -6 });
+        expect(isEqualizerActive({ enabled: true, gains: flat, preampDb: -3 })).toBe(true);
+        expect(isEqualizerActive({ enabled: true, gains: flat, preampDb: -0.05 })).toBe(false);
+        expect(isEqualizerActive({ enabled: false, gains: flat, preampDb: -3 })).toBe(false);
     });
 });
 

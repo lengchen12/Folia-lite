@@ -260,7 +260,7 @@ describe('selectHifiEngineConfig', () => {
 
     it('carries the equalizer (a copied curve) when given, and null as null', async () => {
         const { selectHifiEngineConfig } = await loadStore();
-        const equalizer = { enabled: true, gains: [3, 0, -2.5, 0, 0, 0, 0, 0, 0, 1] };
+        const equalizer = { enabled: true, gains: [3, 0, -2.5, 0, 0, 0, 0, 0, 0, 1], preampDb: -3.2 };
         const config = selectHifiEngineConfig(base, 1, false, equalizer);
 
         expect(config.equalizer).toEqual(equalizer);

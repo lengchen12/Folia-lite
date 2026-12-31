@@ -164,7 +164,12 @@ describe('the window\'s actions', () => {
         expect(store().handleSaveModEqualizerCurveToSlot('custom2')).toBe(true);
         const settings = store().audioEqualizerSettings;
         expect(settings).toMatchObject({ enabled: false, preset: 'custom2', gains: SMILE, effects: ownSound().effects });
-        expect(settings.customSlots[1]).toEqual({ gains: SMILE, effects: ownSound().effects });
+        expect(settings.customSlots[1]).toMatchObject({
+            gains: SMILE,
+            effects: ownSound().effects,
+            preampAuto: true,
+        });
+        expect(settings.customSlots[1].preampDb).toBe(settings.preampDb);
         expect(settings.customSlots[0]).toEqual(ownSound().customSlots[0]);
         expect(store().audioEqualizerModCurve).toBeNull();
         expect(store().audioEqualizerChangeOrigin).toEqual({ kind: 'user' });
@@ -309,6 +314,23 @@ describe('the curve kept from the last run', () => {
         expect(state.audioEqualizerModCurve).toMatchObject({ modId: 'eq-mod', modName: 'EQ mod', gains: SMILE });
         expect(state.audioEqualizerModCurveSuspended).toBe(false);
         expect(state.audioEqualizerSettings).toEqual(settings);
+    });
+
+    it('comes back after being applied over a manually tuned preamp', async () => {
+        const info = vi.spyOn(console, 'info').mockImplementation(() => {});
+        const settings = ownSound({ preampAuto: false, preampDb: -3.2 });
+        startWith(settings);
+        expect(applySmile()).toBe(true);
+        expect(JSON.parse(storage.get(AUDIO_EQUALIZER_MOD_CURVE_KEY)!).base).toMatchObject({
+            preampDb: -3.2,
+            preampAuto: false,
+        });
+
+        const state = await reopen();
+        expect(state.audioEqualizerSettings).toMatchObject({ preampDb: -3.2, preampAuto: false });
+        expect(state.audioEqualizerModCurve).toMatchObject({ modId: 'eq-mod', modName: 'EQ mod', gains: SMILE });
+        expect(storage.has(AUDIO_EQUALIZER_MOD_CURVE_KEY)).toBe(true);
+        expect(info).not.toHaveBeenCalled();
     });
 
     it('also with the switch flipped since', async () => {

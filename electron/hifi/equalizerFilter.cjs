@@ -6,11 +6,13 @@ const EQ_FREQUENCIES = Object.freeze([31, 62, 125, 250, 500, 1000, 2000, 4000, 8
 const EQ_BAND_COUNT = EQ_FREQUENCIES.length;
 const EQ_GAIN_MIN = -12;
 const EQ_GAIN_MAX = 12;
+const PREAMP_MIN_DB = -24;
+const PREAMP_MAX_DB = 0;
 // 低于半个最小步进的变化听不出来，不值得重开滤镜链。
 const EQ_ACTIVE_THRESHOLD = 0.05;
 
-const defaultEqualizer = () => ({ enabled: false, gains: new Array(EQ_BAND_COUNT).fill(0) });
-const copyEqualizer = value => ({ enabled: value.enabled, gains: [...value.gains] });
+const defaultEqualizer = () => ({ enabled: false, gains: new Array(EQ_BAND_COUNT).fill(0), preampDb: 0 });
+const copyEqualizer = value => ({ enabled: value.enabled, gains: [...value.gains], preampDb: value.preampDb });
 
 /** HifiEqualizerConfig 的校验；不合格时为 null。返回的是只含已知字段的副本。 */
 const validateEqualizerConfig = value => {
@@ -23,7 +25,12 @@ const validateEqualizerConfig = value => {
         if (gain < EQ_GAIN_MIN || gain > EQ_GAIN_MAX) return null;
         gains.push(gain);
     }
-    return { enabled: value.enabled, gains };
+    let preampDb = 0;
+    if (value.preampDb !== undefined) {
+        if (typeof value.preampDb !== 'number' || !Number.isFinite(value.preampDb)) return null;
+        preampDb = Math.round(Math.max(PREAMP_MIN_DB, Math.min(PREAMP_MAX_DB, value.preampDb)) * 10) / 10;
+    }
+    return { enabled: value.enabled, gains, preampDb };
 };
 
 /**
@@ -39,11 +46,11 @@ const normalizeEqualizerConfig = (value, previous) => {
     return copyEqualizer(previousValid ?? defaultEqualizer());
 };
 
-/** 均衡器是否真的会改变声音：开着且至少一段明显偏离平直。 */
+/** 均衡器是否真的会改变声音：开着且至少一段或预增益明显偏离平直。 */
 const isEqualizerActive = eq => {
     const valid = eq === null || eq === undefined ? null : validateEqualizerConfig(eq);
     if (!valid || valid.enabled !== true) return false;
-    return valid.gains.some(gain => Math.abs(gain) > EQ_ACTIVE_THRESHOLD);
+    return valid.preampDb < -EQ_ACTIVE_THRESHOLD || valid.gains.some(gain => Math.abs(gain) > EQ_ACTIVE_THRESHOLD);
 };
 
 const shortGain = gain => String(Number(gain.toFixed(2)));
@@ -55,8 +62,9 @@ const shortGain = gain => String(Number(gain.toFixed(2)));
  */
 const buildEqualizerAf = eq => {
     if (!isEqualizerActive(eq)) return '';
-    const { gains } = validateEqualizerConfig(eq);
+    const { gains, preampDb } = validateEqualizerConfig(eq);
     const segments = [];
+    if (preampDb < -EQ_ACTIVE_THRESHOLD) segments.push(`volume=${shortGain(preampDb)}dB:precision=double`);
     for (let index = 0; index < EQ_BAND_COUNT; index += 1) {
         const gain = Number(gains[index].toFixed(2));
         if (gain === 0) continue;
@@ -72,6 +80,8 @@ const buildEqualizerAf = eq => {
 
 module.exports = {
     EQ_FREQUENCIES,
+    PREAMP_MIN_DB,
+    PREAMP_MAX_DB,
     validateEqualizerConfig,
     normalizeEqualizerConfig,
     isEqualizerActive,

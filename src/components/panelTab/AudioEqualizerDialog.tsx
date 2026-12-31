@@ -5,6 +5,7 @@ import Sheet from '../shared/Sheet';
 import { Button, Toggle } from '../modal/settings/kit';
 import AudioEffectGrid from '../panelTab/equalizer/AudioEffectGrid';
 import EqualizerBandGrid from '../panelTab/equalizer/EqualizerBandGrid';
+import EqualizerPreampControl from '../panelTab/equalizer/EqualizerPreampControl';
 import PresetChips from '../panelTab/equalizer/PresetChips';
 import ModCurveNotice from '../panelTab/equalizer/ModCurveNotice';
 import StemMixerSection from '../panelTab/equalizer/StemMixerSection';
@@ -115,6 +116,15 @@ const AudioEqualizerDialog: React.FC<AudioEqualizerDialogProps> = ({ isDaylight 
                 <div
                     className={`st-t-move flex flex-1 flex-col transition-opacity${eq.draft.enabled && !eq.readOnly ? '' : ' opacity-40'}`}
                 >
+                    <EqualizerPreampControl
+                        preampDb={eq.draft.preampDb}
+                        preampAuto={eq.draft.preampAuto}
+                        autoPreampDb={eq.autoPreampDb}
+                        onChange={eq.updatePreampDraft}
+                        onCommit={eq.commitDraft}
+                        onResetAuto={eq.resetPreampAuto}
+                        readOnly={eq.readOnly}
+                    />
                     <EqualizerBandGrid gains={eq.draft.gains} onBandChange={eq.updateBandDraft} onCommit={eq.commitDraft} readOnly={eq.readOnly} />
                     <AudioEffectGrid
                         effects={eq.draft.effects}

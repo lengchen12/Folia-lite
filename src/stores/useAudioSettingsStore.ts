@@ -515,7 +515,13 @@ export const useAudioSettingsStore = create<AudioSettingsState>((set, get) => ({
             modId,
             modName,
             gains: normalizeAudioEqualizerModCurveGains(gains),
-            base: { preset: settings.preset, gains: [...settings.gains], effects: { ...settings.effects } },
+            base: {
+                preset: settings.preset,
+                gains: [...settings.gains],
+                effects: { ...settings.effects },
+                preampDb: settings.preampDb,
+                preampAuto: settings.preampAuto,
+            },
         };
         return commitAudioEqualizerChange(get, set, settings, curve, { kind: 'mod', modId });
     },

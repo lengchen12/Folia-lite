@@ -117,6 +117,7 @@ const isSameEngineEqualizer = (
         return !a && !b;
     }
     return a.enabled === b.enabled
+        && a.preampDb === b.preampDb
         && a.gains.length === b.gains.length
         && a.gains.every((gain, index) => gain === b.gains[index]);
 };

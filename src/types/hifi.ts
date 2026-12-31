@@ -89,6 +89,8 @@ export type HifiDsdMode = 'pcm' | 'dop';
 export type HifiEqualizerConfig = {
     enabled: boolean;
     gains: number[];
+    /** 静态预增益，dB（[-24, 0]）；缺省 0。 */
+    preampDb: number;
 };
 
 /** 下发给 mpv 的 Phase 1 效果链参数；与均衡器共用总开关，但各自带 enabled 表示当前听到的总开关。 */

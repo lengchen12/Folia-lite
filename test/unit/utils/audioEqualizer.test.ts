@@ -130,6 +130,48 @@ describe('audio effect model', () => {
         expect(mismatched.preset).toBe('custom1');
     });
 
+    it('derives the preamp for settings saved before preamp existed, and keeps a manual one', () => {
+        const legacy = resolveAudioEqualizerSettings({
+            enabled: true,
+            gains: AUDIO_SOUND_PRESETS.hall.gains,
+            effects: AUDIO_SOUND_PRESETS.hall.effects,
+        });
+        expect(legacy.preampAuto).toBe(true);
+        expect(legacy.preampDb).toBe(AUDIO_SOUND_PRESETS.hall.preampDb);
+        expect(legacy.preset).toBe('hall');
+
+        const manual = resolveAudioEqualizerSettings({
+            enabled: true,
+            preset: 'custom1',
+            gains: AUDIO_SOUND_PRESETS.hall.gains,
+            effects: AUDIO_SOUND_PRESETS.hall.effects,
+            preampDb: -3,
+            preampAuto: false,
+        });
+        expect(manual.preset).toBe('custom1');
+        expect(manual.preampDb).toBe(-3);
+        expect(manual.preampAuto).toBe(false);
+
+        // Backup export/import passes settings through JSON as stored values.
+        const restored = resolveAudioEqualizerSettings(JSON.parse(JSON.stringify(manual)));
+        expect(areAudioEqualizerSettingsEqual(restored, manual)).toBe(true);
+        expect(restored.preampDb).toBe(-3);
+        expect(restored.preampAuto).toBe(false);
+
+        for (const preampDb of [null, '', false]) {
+            const invalid = resolveAudioEqualizerSettings({
+                enabled: true,
+                preset: 'custom1',
+                gains: AUDIO_SOUND_PRESETS.hall.gains,
+                effects: AUDIO_SOUND_PRESETS.hall.effects,
+                preampDb,
+                preampAuto: false,
+            });
+            expect(invalid.preampAuto).toBe(true);
+            expect(invalid.preampDb).toBe(AUDIO_SOUND_PRESETS.hall.preampDb);
+        }
+    });
+
     it('moves a retired preset into the first custom slot without losing the older custom sound', () => {
         const retiredSound = {
             gains: [3, 2, 1, 0, -1, -1, -2, -3, -5, -7],
@@ -146,7 +188,8 @@ describe('audio effect model', () => {
         expect(settings.preset).toBe('custom1');
         expect(settings.gains).toEqual(retiredSound.gains);
         expect(settings.effects).toEqual(retiredSound.effects);
-        expect(settings.customSlots[0]).toEqual(retiredSound);
+        expect(settings.customSlots[0]).toMatchObject(retiredSound);
+        expect(settings.customSlots[0].preampAuto).toBe(true);
         expect(settings.customSlots[1].gains).toEqual([6, 6, 6, 0, 0, 0, 0, 0, 0, 0]);
     });
 
@@ -188,22 +231,28 @@ describe('audio effect model', () => {
 describe('audio equalizer graph', () => {
     it('connects ten filters between the existing gain and analyser nodes', () => {
         const filters = AUDIO_EQUALIZER_BANDS.map(() => createFilter());
+        const preampNode = { gain: { value: 1 }, connect: vi.fn() };
         const context = {
             sampleRate: 48_000,
             createBiquadFilter: vi.fn(() => filters.shift()),
+            createGain: vi.fn(() => preampNode),
         } as unknown as AudioContext;
         const input = { connect: vi.fn() } as unknown as AudioNode;
         const output = {} as AudioNode;
         const nodesRef = { current: [] as BiquadFilterNode[] };
+        const preampRef = { current: null as GainNode | null };
 
         connectAudioEqualizerGraph({
             context,
             input,
             output,
             nodesRef,
+            preampRef,
             settings: {
                 enabled: true,
                 gains: Array.from({ length: 10 }, (_, index) => index - 5),
+                preampDb: 0,
+                preampAuto: true,
                 preset: 'custom1',
                 effects: createNeutralAudioEffects(),
                 customSlots: [],
@@ -211,7 +260,8 @@ describe('audio equalizer graph', () => {
         });
 
         expect(nodesRef.current).toHaveLength(10);
-        expect(input.connect).toHaveBeenCalledWith(nodesRef.current[0]);
+        expect(input.connect).toHaveBeenCalledWith(preampNode);
+        expect(preampNode.connect).toHaveBeenCalledWith(nodesRef.current[0]);
         expect(nodesRef.current[0].type).toBe('lowshelf');
         expect(nodesRef.current[9].type).toBe('highshelf');
         expect(nodesRef.current[9].connect).toHaveBeenCalledWith(output);
@@ -226,6 +276,8 @@ describe('audio equalizer graph', () => {
         applyAudioEqualizerSettings(context, nodes, {
             enabled: false,
             gains: Array(10).fill(6),
+            preampDb: -3,
+            preampAuto: false,
             preset: 'custom1',
             effects: createNeutralAudioEffects(),
             customSlots: [],
@@ -299,6 +351,8 @@ describe('the equalizer helpers Folium 1.7 shares', () => {
             ['enabled', { ...base, enabled: false }],
             ['preset', { ...base, preset: 'custom2' }],
             ['gains', { ...base, gains: base.gains.map((gain, index) => (index === 9 ? gain - 1 : gain)) }],
+            ['preamp', { ...base, preampDb: base.preampDb - 0.1 }],
+            ['preamp mode', { ...base, preampAuto: !base.preampAuto }],
             ['effects', { ...base, effects: { ...base.effects, width: 1.5 } }],
             ['a custom slot gain', slotGain],
             ['a custom slot effect', slotEffect],

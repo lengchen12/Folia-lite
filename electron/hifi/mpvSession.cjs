@@ -275,18 +275,23 @@ const normalizeConfig = (config, previous) => {
     };
 };
 
+// 音频增益是线性 volume=<数字>；均衡器 preamp 是 volume=<dB>dB:precision=double。
+// 两者都叫 volume，却属于不同阶段，摘要必须按后缀区分，不能把 preamp 误报成音频增益。
+const AUDIO_GAIN_VOLUME_RE = /(?:^|[[,])volume=([0-9.eE+-]+)(?=,|\]|$)/;
+const EQUALIZER_PREAMP_RE = /(?:^|[[,])volume=[+-]?[0-9.]+dB:precision=double(?=,|\]|$)/;
+
 /** 从主进程真正下发成功的 af 串推出原生处理摘要：不猜设置意图，只报 mpv 滤镜链里实际有什么。 */
 const processingFromAf = af => ({
-    audioGain: typeof af === 'string' && /(?:^|\[|,)volume=/.test(af),
+    audioGain: typeof af === 'string' && AUDIO_GAIN_VOLUME_RE.test(af),
     equalizer: typeof af === 'string'
-        && (af.includes('lowshelf=') || af.includes('equalizer=') || af.includes('highshelf=')),
+        && (af.includes('lowshelf=') || af.includes('equalizer=') || af.includes('highshelf=') || EQUALIZER_PREAMP_RE.test(af)),
     effects: typeof af === 'string'
         && (af.includes('highpass=') || af.includes('lowpass=') || af.includes('pan=') || af.includes('stereotools=') || af.includes('acompressor=')),
 });
 
 const audioGainDbFromAf = af => {
     if (typeof af !== 'string') return null;
-    const match = /(?:^|\[|,)volume=([0-9.eE+-]+)/.exec(af);
+    const match = AUDIO_GAIN_VOLUME_RE.exec(af);
     if (!match) return null;
     const linear = Number(match[1]);
     if (!Number.isFinite(linear) || linear <= 0) return null;
@@ -1074,6 +1079,12 @@ let endpointVolumePercent = null;
             phaseAdvanceTimer = null;
             if (generation !== trackGeneration) return;
             maybeAdvanceVerification();
+            // 定时器和性能时钟不是同一个源：偶尔早零点几毫秒触发，安静窗还没真正走完。
+            // 此时不能干等下一次换歌，否则验证阶段会一直挂着，必须按剩余时间补一次定时。
+            if (outputPhase === OUTPUT_PHASE.VERIFYING_NEW_OUTPUT && phaseGeneration === trackGeneration) {
+                const remaining = underrunQuietUntil - monotonicNow();
+                if (remaining > 0) schedulePhaseAdvance(remaining);
+            }
         }, ms);
     };
 

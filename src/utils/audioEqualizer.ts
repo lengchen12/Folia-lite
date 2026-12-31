@@ -5,10 +5,13 @@ import {
     type AudioEffectSettings,
 } from './audioEffects';
 import { AUDIO_SOUND_PRESETS, isAudioSoundPresetId, type AudioSoundPresetId } from './audioPresets';
+import { autoAudioPreampDb, normalizeAudioPreampDb } from './audioPreamp';
 
 export type AudioEqualizerCustomSlot = {
     gains: number[];
     effects: AudioEffectSettings;
+    preampDb: number;
+    preampAuto: boolean;
 };
 
 export type AudioEqualizerSettings = {
@@ -16,6 +19,8 @@ export type AudioEqualizerSettings = {
     gains: number[];
     preset: AudioEqualizerModeId;
     effects: AudioEffectSettings;
+    preampDb: number;
+    preampAuto: boolean;
     customSlots: AudioEqualizerCustomSlot[];
 };
 
@@ -59,6 +64,8 @@ export const getAudioEqualizerCustomSlotIndex = (slotId: AudioEqualizerCustomSlo
 const createEmptyCustomSlot = (): AudioEqualizerCustomSlot => ({
     gains: [...AUDIO_SOUND_PRESETS.flat.gains],
     effects: createNeutralAudioEffects(),
+    preampDb: 0,
+    preampAuto: true,
 });
 
 const createEmptyCustomSlots = (): AudioEqualizerCustomSlot[] => (
@@ -70,7 +77,23 @@ export const DEFAULT_AUDIO_EQUALIZER_SETTINGS: AudioEqualizerSettings = {
     gains: [...AUDIO_EQUALIZER_PRESETS.flat],
     preset: 'flat',
     effects: createNeutralAudioEffects(),
+    preampDb: 0,
+    preampAuto: true,
     customSlots: createEmptyCustomSlots(),
+};
+
+const resolvePreamp = (
+    candidate: { preampDb?: unknown; preampAuto?: unknown },
+    gains: readonly number[],
+): { preampDb: number; preampAuto: boolean } => {
+    const autoDb = autoAudioPreampDb(gains);
+    if (candidate.preampAuto === false && typeof candidate.preampDb === 'number' && Number.isFinite(candidate.preampDb)) {
+        return {
+            preampDb: normalizeAudioPreampDb(candidate.preampDb, autoDb),
+            preampAuto: false,
+        };
+    }
+    return { preampDb: autoDb, preampAuto: true };
 };
 
 const clampGain = (value: unknown): number => {
@@ -111,9 +134,11 @@ type LegacyCustomFields = {
 
 const normalizeCustomSlot = (value: unknown): AudioEqualizerCustomSlot => {
     const candidate = (value && typeof value === 'object' ? value : {}) as Partial<AudioEqualizerCustomSlot>;
+    const gains = normalizeAudioEqualizerGains(candidate.gains);
     return {
-        gains: normalizeAudioEqualizerGains(candidate.gains),
+        gains,
         effects: normalizeAudioEffects(candidate.effects),
+        ...resolvePreamp(candidate, gains),
     };
 };
 
@@ -121,6 +146,8 @@ const resolveModeId = (
     value: unknown,
     gains: number[],
     effects: AudioEffectSettings,
+    preampDb: number,
+    preampAuto: boolean,
 ): AudioEqualizerModeId => {
     if (isAudioSoundPresetId(value) || isAudioEqualizerCustomSlotId(value)) {
         return value;
@@ -135,6 +162,8 @@ const resolveModeId = (
         .find(([, preset]) => (
             preset.gains.every((gain, index) => gain === gains[index])
             && areAudioEffectsEqual(preset.effects, effects)
+            && preampAuto
+            && preset.preampDb === preampDb
         ))?.[0]
         ?? 'custom1';
 };
@@ -145,6 +174,8 @@ const resolveCustomSlots = (
     candidate: Partial<AudioEqualizerSettings> & LegacyCustomFields,
     gains: number[],
     effects: AudioEffectSettings,
+    preampDb: number,
+    preampAuto: boolean,
     mode: AudioEqualizerModeId,
 ): AudioEqualizerCustomSlot[] => {
     const storedSlots = Array.isArray(candidate.customSlots) ? candidate.customSlots : null;
@@ -162,12 +193,12 @@ const resolveCustomSlots = (
     // older single custom slot held moves into the second one so neither of them is lost.
     if (isRetiredPresetId(candidate.preset)) {
         slots[1] = slots[0];
-        slots[0] = { gains: [...gains], effects: { ...effects } };
+        slots[0] = { gains: [...gains], effects: { ...effects }, preampDb, preampAuto };
         return slots;
     }
 
     if (isAudioEqualizerCustomSlotId(mode) && !storedSlots && !hasLegacyCustom) {
-        slots[getAudioEqualizerCustomSlotIndex(mode)] = { gains: [...gains], effects: { ...effects } };
+        slots[getAudioEqualizerCustomSlotIndex(mode)] = { gains: [...gains], effects: { ...effects }, preampDb, preampAuto };
     }
 
     return slots;
@@ -181,6 +212,8 @@ export const resolveAudioEqualizerSettings = (value: unknown): AudioEqualizerSet
             gains: [...DEFAULT_AUDIO_EQUALIZER_SETTINGS.gains],
             preset: DEFAULT_AUDIO_EQUALIZER_SETTINGS.preset,
             effects: createNeutralAudioEffects(),
+            preampDb: DEFAULT_AUDIO_EQUALIZER_SETTINGS.preampDb,
+            preampAuto: DEFAULT_AUDIO_EQUALIZER_SETTINGS.preampAuto,
             customSlots: createEmptyCustomSlots(),
         };
     }
@@ -189,7 +222,8 @@ export const resolveAudioEqualizerSettings = (value: unknown): AudioEqualizerSet
     const gains = normalizeAudioEqualizerGains(candidate.gains);
     const hasStoredEffects = Boolean(candidate.effects) && typeof candidate.effects === 'object';
     const storedEffects = hasStoredEffects ? normalizeAudioEffects(candidate.effects) : createNeutralAudioEffects();
-    const preset = resolveModeId(candidate.preset, gains, storedEffects);
+    const { preampDb, preampAuto } = resolvePreamp(candidate, gains);
+    const preset = resolveModeId(candidate.preset, gains, storedEffects, preampDb, preampAuto);
     // Settings written before the effect chain existed keep a NEUTRAL chain, even when the preset
     // id they carry is one that now has effects attached to it.
     //
@@ -211,7 +245,9 @@ export const resolveAudioEqualizerSettings = (value: unknown): AudioEqualizerSet
         gains,
         preset,
         effects,
-        customSlots: resolveCustomSlots(candidate, gains, effects, preset),
+        preampDb,
+        preampAuto,
+        customSlots: resolveCustomSlots(candidate, gains, effects, preampDb, preampAuto, preset),
     };
 };
 
@@ -234,6 +270,7 @@ export const planAudioSoundPreset = (
     if (!source) {
         return null;
     }
+    const sourcePreamp = source as { preampDb: number; preampAuto?: boolean };
 
     return resolveAudioEqualizerSettings({
         ...settings,
@@ -241,6 +278,10 @@ export const planAudioSoundPreset = (
         preset: modeId,
         gains: [...source.gains],
         effects: { ...source.effects },
+        preampDb: sourcePreamp.preampDb,
+        preampAuto: isAudioEqualizerCustomSlotId(modeId)
+            ? sourcePreamp.preampAuto === true
+            : true,
     });
 };
 
@@ -248,16 +289,20 @@ const areGainsEqual = (left: readonly number[], right: readonly number[]) => (
     left.length === right.length && left.every((gain, index) => gain === right[index])
 );
 
-/** Whether two settings are the same in every field: the switch, the mode, the gains, the effects and both custom slots. */
+/** Whether two settings are the same in every field: the switch, the mode, the gains, the preamp, the effects and all custom slots. */
 export const areAudioEqualizerSettingsEqual = (left: AudioEqualizerSettings, right: AudioEqualizerSettings): boolean => (
     left.enabled === right.enabled
     && left.preset === right.preset
     && areGainsEqual(left.gains, right.gains)
+    && left.preampDb === right.preampDb
+    && left.preampAuto === right.preampAuto
     && areAudioEffectsEqual(left.effects, right.effects)
     && left.customSlots.length === right.customSlots.length
     && left.customSlots.every((slot, index) => (
         areGainsEqual(slot.gains, right.customSlots[index].gains)
         && areAudioEffectsEqual(slot.effects, right.customSlots[index].effects)
+        && slot.preampDb === right.customSlots[index].preampDb
+        && slot.preampAuto === right.customSlots[index].preampAuto
     ))
 );
 

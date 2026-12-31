@@ -17,6 +17,7 @@ import {
     type AudioEffectSettings,
 } from '../../utils/audioEffects';
 import { resolveHeardAudioEqualizerSettings } from '../../utils/audioEqualizerModCurve';
+import { autoAudioPreampDb, normalizeAudioPreampDb } from '../../utils/audioPreamp';
 import { useIsExternalPlayerRoute } from '../panelTab/ExternalPlayerNotice';
 import { useHifiSignalPath, useIsHifiRoute } from '../hifi/useHifiSignalPath';
 import { useAudioSettingsStore } from '../../stores/useAudioSettingsStore';
@@ -68,6 +69,8 @@ export type AudioEqualizerDraft = {
     effectHint: (id: AudioEffectId) => 'webOnly' | 'stereoOnly' | null;
     /** 当前听到的均衡器实质生效（开着且至少一段偏高/偏低超过 0.05 dB）。 */
     equalizerActive: boolean;
+    /** 当前草稿曲线按自动规则算出的预增益（dB）。 */
+    autoPreampDb: number;
     presetIds: readonly AudioEqualizerModeId[];
     /** 亮起的预设；曲线在响时没有亮起的。 */
     chosenPreset: AudioEqualizerModeId | null;
@@ -81,6 +84,10 @@ export type AudioEqualizerDraft = {
     resetActiveCustomSlot: () => void;
     updateBandDraft: (index: number, value: number) => void;
     updateEffectDraft: (id: AudioEffectId, value: number) => void;
+    /** 手动改预增益：离开自动并写入当前自定义槽。松手时调用方再 commitDraft。 */
+    updatePreampDraft: (value: number) => void;
+    /** 回到自动：按当前增益重算并写入当前自定义槽。调用方随后 commitDraft。 */
+    resetPreampAuto: () => void;
     /** 松手：把草稿写进 store（相等或只读时不写）。 */
     commitDraft: () => void;
 };
@@ -90,7 +97,14 @@ const cloneSettings = (settings: AudioEqualizerSettings): AudioEqualizerSettings
     gains: [...settings.gains],
     preset: settings.preset,
     effects: { ...settings.effects },
-    customSlots: settings.customSlots.map(slot => ({ gains: [...slot.gains], effects: { ...slot.effects } })),
+    preampDb: settings.preampDb,
+    preampAuto: settings.preampAuto,
+    customSlots: settings.customSlots.map(slot => ({
+        gains: [...slot.gains],
+        effects: { ...slot.effects },
+        preampDb: slot.preampDb,
+        preampAuto: slot.preampAuto,
+    })),
 });
 
 export const useAudioEqualizerDraft = (active: boolean): AudioEqualizerDraft => {
@@ -114,7 +128,7 @@ export const useAudioEqualizerDraft = (active: boolean): AudioEqualizerDraft => 
     // HiFi 下只看主进程真实生效的 af 状态（DoP 清空 af、set_property 失败时不会误报已处理）；Web 下按设置计算。
     const nativeProcessing = signalPath?.nativeProcessing;
     const equalizerConfigured = heard.enabled
-        && heard.gains.some(gain => Math.abs(gain) > 0.05);
+        && (heard.preampDb < -0.05 || heard.gains.some(gain => Math.abs(gain) > 0.05));
     const effectsConfigured = heard.enabled
         && (
             heard.effects.highpass > 20.0005
@@ -140,6 +154,7 @@ export const useAudioEqualizerDraft = (active: boolean): AudioEqualizerDraft => 
     const [draft, setDraft] = useState<AudioEqualizerSettings>(heard);
     const draftRef = useRef(draft);
     const resolvedDraft = useMemo(() => resolveAudioEqualizerSettings(draft), [draft]);
+    const autoPreampDb = useMemo(() => autoAudioPreampDb(draft.gains), [draft.gains]);
     const isDraftDirty = !areAudioEqualizerSettingsEqual(resolvedDraft, ownSettings);
 
     const updateDraft = useCallback((next: AudioEqualizerSettings) => {
@@ -154,7 +169,12 @@ export const useAudioEqualizerDraft = (active: boolean): AudioEqualizerDraft => 
     }, [active, heard, updateDraft]);
 
     // 编辑一律写进自定义槽：正在用的那个，或内建预设正在响时的第一个槽。
-    const writeCustomDraft = useCallback((gains: number[], effects: AudioEffectSettings) => {
+    const writeCustomDraft = useCallback((
+        gains: number[],
+        effects: AudioEffectSettings,
+        preampDb: number,
+        preampAuto: boolean,
+    ) => {
         const slotId: AudioEqualizerCustomSlotId = isAudioEqualizerCustomSlotId(draftRef.current.preset)
             ? draftRef.current.preset
             : AUDIO_EQUALIZER_CUSTOM_SLOT_IDS[0];
@@ -164,9 +184,13 @@ export const useAudioEqualizerDraft = (active: boolean): AudioEqualizerDraft => 
             enabled: true,
             gains,
             effects,
+            preampDb,
+            preampAuto,
             preset: slotId,
             customSlots: draftRef.current.customSlots.map((slot, index) => (
-                index === slotIndex ? { gains: [...gains], effects: { ...effects } } : slot
+                index === slotIndex
+                    ? { gains: [...gains], effects: { ...effects }, preampDb, preampAuto }
+                    : slot
             )),
         });
     }, [updateDraft]);
@@ -175,28 +199,65 @@ export const useAudioEqualizerDraft = (active: boolean): AudioEqualizerDraft => 
         if (readOnly) return;
         const gains = [...draftRef.current.gains];
         gains[index] = value;
-        writeCustomDraft(gains, { ...draftRef.current.effects });
+        const preampAuto = draftRef.current.preampAuto;
+        const preampDb = preampAuto ? autoAudioPreampDb(gains) : draftRef.current.preampDb;
+        writeCustomDraft(gains, { ...draftRef.current.effects }, preampDb, preampAuto);
     }, [readOnly, writeCustomDraft]);
 
     const updateEffectDraft = useCallback((id: AudioEffectId, value: number) => {
         if (readOnly || effectsReadOnly) return;
         if (isHifiRoute && !isHifiSupportedAudioEffect(id)) return;
         if (isHifiRoute && id === 'width' && sourceChannels !== 2) return;
-        writeCustomDraft([...draftRef.current.gains], { ...draftRef.current.effects, [id]: value });
+        writeCustomDraft(
+            draftRef.current.gains,
+            { ...draftRef.current.effects, [id]: value },
+            draftRef.current.preampDb,
+            draftRef.current.preampAuto,
+        );
     }, [effectsReadOnly, isHifiRoute, readOnly, sourceChannels, writeCustomDraft]);
+
+    const updatePreampDraft = useCallback((value: number) => {
+        if (readOnly) return;
+        writeCustomDraft(
+            draftRef.current.gains,
+            { ...draftRef.current.effects },
+            normalizeAudioPreampDb(value, draftRef.current.preampDb),
+            false,
+        );
+    }, [readOnly, writeCustomDraft]);
+
+    const resetPreampAuto = useCallback(() => {
+        if (readOnly) return;
+        const gains = draftRef.current.gains;
+        writeCustomDraft(gains, { ...draftRef.current.effects }, autoAudioPreampDb(gains), true);
+    }, [readOnly, writeCustomDraft]);
 
     const choosePreset = useCallback((presetId: AudioEqualizerModeId) => {
         if (readOnly) return;
-        const source = isAudioEqualizerCustomSlotId(presetId)
-            ? draftRef.current.customSlots[getAudioEqualizerCustomSlotIndex(presetId)]
-            : AUDIO_SOUND_PRESETS[presetId];
-        const next: AudioEqualizerSettings = {
-            ...draftRef.current,
-            enabled: true,
-            preset: presetId,
-            gains: [...source.gains],
-            effects: { ...source.effects },
-        };
+        let next: AudioEqualizerSettings;
+        if (isAudioEqualizerCustomSlotId(presetId)) {
+            const source = draftRef.current.customSlots[getAudioEqualizerCustomSlotIndex(presetId)];
+            next = {
+                ...draftRef.current,
+                enabled: true,
+                preset: presetId,
+                gains: [...source.gains],
+                effects: { ...source.effects },
+                preampDb: source.preampDb,
+                preampAuto: source.preampAuto,
+            };
+        } else {
+            const source = AUDIO_SOUND_PRESETS[presetId];
+            next = {
+                ...draftRef.current,
+                enabled: true,
+                preset: presetId,
+                gains: [...source.gains],
+                effects: { ...source.effects },
+                preampDb: source.preampDb,
+                preampAuto: true,
+            };
+        }
         updateDraft(next);
         commitSettings(next);
     }, [commitSettings, readOnly, updateDraft]);
@@ -214,8 +275,10 @@ export const useAudioEqualizerDraft = (active: boolean): AudioEqualizerDraft => 
             ...draftRef.current,
             gains,
             effects,
+            preampDb: 0,
+            preampAuto: true,
             customSlots: draftRef.current.customSlots.map((slot, index) => (
-                index === slotIndex ? { gains: [...gains], effects: { ...effects } } : slot
+                index === slotIndex ? { gains: [...gains], effects: { ...effects }, preampDb: 0, preampAuto: true } : slot
             )),
         };
         updateDraft(next);
@@ -251,6 +314,7 @@ export const useAudioEqualizerDraft = (active: boolean): AudioEqualizerDraft => 
         effectReadOnly,
         effectHint,
         equalizerActive,
+        autoPreampDb,
         presetIds: AUDIO_EQUALIZER_PRESET_IDS,
         chosenPreset: curveHeard ? null : draft.preset,
         canResetPreset: !curveHeard && isAudioEqualizerCustomSlotId(draft.preset),
@@ -261,6 +325,8 @@ export const useAudioEqualizerDraft = (active: boolean): AudioEqualizerDraft => 
         resetActiveCustomSlot,
         updateBandDraft,
         updateEffectDraft,
+        updatePreampDraft,
+        resetPreampAuto,
         commitDraft,
     };
 };
