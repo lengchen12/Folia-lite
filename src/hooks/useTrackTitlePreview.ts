@@ -21,6 +21,8 @@ type UseTrackTitlePreviewParams = {
      */
     prevEdgeNotice?: string | null;
     nextEdgeNotice?: string | null;
+    /** 随机播放时的预览文案（如「随机」）：有值时悬停任意方向都显示它，而不是相邻曲名。 */
+    shufflePreview?: string | null;
     disabled?: boolean;
 };
 
@@ -33,6 +35,8 @@ export type TrackTitlePreview = {
     previewSide: TrackNavSide | null;
     /** 这条预览是「已经在队首/队尾」的告示，而不是另一首歌的曲名；副标题此时不画 */
     previewIsEdge: boolean;
+    /** 预览期间是否要隐去副标题（队首/队尾告示，或随机播放的「随机」文案） */
+    previewHidesSubtitle: boolean;
     /** 淡出过程中保留的上一次预览文本，避免文字先跳成空再消失 */
     shownPreview: string;
     /** 入场动画的 key；只在「新标题不是刚才预览过的那个」时才递增 */
@@ -71,6 +75,7 @@ export const useTrackTitlePreview = ({
     nextTitle,
     prevEdgeNotice = null,
     nextEdgeNotice = null,
+    shufflePreview = null,
     disabled = false,
 }: UseTrackTitlePreviewParams): TrackTitlePreview => {
     const [hoverSide, setHoverSide] = useState<TrackNavSide | null>(null);
@@ -86,14 +91,22 @@ export const useTrackTitlePreview = ({
         side === 'prev' ? prevEdgeNotice : nextEdgeNotice
     ), [nextEdgeNotice, prevEdgeNotice]);
 
+    const shuffleActive = shufflePreview !== null && shufflePreview.length > 0;
+
     const beginSwitch = useCallback((side: TrackNavSide) => {
         lastSideRef.current = side;
         // 相邻曲名未知时（FM 走到队列末尾会现拉）留 null，退回等真实 props 到达再滑入；
         // 站在队列两端时同样留 null——那时按下去本来就不换歌，不能先念出另一端的曲名。
-        setPendingTitle(edgeNoticeOf(side) !== null ? null : (side === 'prev' ? prevTitle : nextTitle));
+        // 随机播放时不知道下一首是什么：不要用「随机」占住主标题，否则点完箭头会闪/卡成
+        // 「随机」；保留旧标题直到真实 props 到达再滑入。
+        setPendingTitle(
+            shuffleActive || edgeNoticeOf(side) !== null
+                ? null
+                : (side === 'prev' ? prevTitle : nextTitle),
+        );
         setIsConfirming(true);
         setConfirmSeq(seq => seq + 1);
-    }, [edgeNoticeOf, nextTitle, prevTitle]);
+    }, [edgeNoticeOf, nextTitle, prevTitle, shuffleActive]);
 
     // 必须比对上一次的 trackKey 值，不能用「我挂载过没」这类布尔守卫：StrictMode 下 effect 会跑
     // 两次而 ref 不会重置，布尔守卫在第二次就失效，于是每次挂载都被误判成换歌。
@@ -122,13 +135,18 @@ export const useTrackTitlePreview = ({
         return () => window.clearTimeout(timer);
     }, [confirmSeq, isConfirming]);
 
-    // 站在队列两端时不说另一端是谁：告示优先于曲名，且此后不画副标题。
-    const edgeNotice = hoverSide === null ? null : edgeNoticeOf(hoverSide);
+    // 随机播放时悬停只显示「随机」，不预告某一侧的相邻曲目。
+    const edgeNotice = hoverSide === null || shuffleActive ? null : edgeNoticeOf(hoverSide);
     const neighborTitle = edgeNotice !== null
         ? null
         : hoverSide === 'prev' ? prevTitle : hoverSide === 'next' ? nextTitle : null;
-    const previewTitle = disabled || isConfirming ? null : (edgeNotice ?? neighborTitle);
+    const previewTitle = disabled || isConfirming
+        ? null
+        : shuffleActive && hoverSide !== null
+            ? shufflePreview
+            : (edgeNotice ?? neighborTitle);
     const previewIsEdge = edgeNotice !== null && previewTitle === edgeNotice;
+    const previewHidesSubtitle = previewIsEdge || (shuffleActive && previewTitle === shufflePreview);
 
     useEffect(() => {
         if (previewTitle) {
@@ -142,8 +160,9 @@ export const useTrackTitlePreview = ({
     return {
         displayTitle: pendingTitle ?? title,
         previewTitle,
-        previewSide: previewTitle === null || previewIsEdge ? null : hoverSide,
+        previewSide: previewTitle === null || previewHidesSubtitle ? null : hoverSide,
         previewIsEdge,
+        previewHidesSubtitle,
         shownPreview,
         enterSeq,
         slide: lastSideRef.current === 'next' ? SLIDE_PX : -SLIDE_PX,

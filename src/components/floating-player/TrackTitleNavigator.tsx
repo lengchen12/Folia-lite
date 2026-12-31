@@ -35,11 +35,13 @@ export interface TrackTitleNavigatorProps {
     disabled?: boolean;
     /** 主标题右侧的音质徽标；只放当前层，预览另一首时不显示。 */
     titleBadge?: ReactNode;
+    /** 随机播放：悬停切歌箭头时预览「随机」，不预告相邻曲名。 */
+    shuffle?: boolean;
 }
 
 /**
  * 浮动播放条的标题区：上一首/下一首箭头紧贴标题两侧（不再被推到两端），
- * 标题与备注排在同一行，备注字号更小、更淡，没备注时就不占位。
+ * 标题按内容宽度伸展（尽量不截断），备注另占一行、独立于标题宽度。
  * 指针靠近某一侧时标题淡出、半透明预览该方向的曲目标题，移开即还原。
  * 切歌后的确认窗口行为见 useTrackTitlePreview。
  *
@@ -66,15 +68,18 @@ const TrackTitleNavigator: React.FC<TrackTitleNavigatorProps> = ({
     isDaylight = false,
     disabled = false,
     titleBadge,
+    shuffle = false,
 }) => {
     const { t } = useTranslation();
     const prevEdgeNotice = atQueueStart ? t('player.queueEdgeFirst') : null;
     const nextEdgeNotice = atQueueEnd ? t('player.queueEdgeLast') : null;
+    const shufflePreview = shuffle ? t('player.randomPreview') : null;
     const {
         displayTitle,
         previewTitle,
         previewSide,
         previewIsEdge,
+        previewHidesSubtitle,
         shownPreview,
         enterSeq,
         slide,
@@ -88,6 +93,7 @@ const TrackTitleNavigator: React.FC<TrackTitleNavigatorProps> = ({
         nextTitle,
         prevEdgeNotice,
         nextEdgeNotice,
+        shufflePreview,
         disabled,
     });
     // 主指针是触屏时没有悬停可言，箭头常显，等同开了“始终显示切歌按钮”（progress-bar v3）。
@@ -100,9 +106,9 @@ const TrackTitleNavigator: React.FC<TrackTitleNavigatorProps> = ({
     const prevSubtitleText = (prevSubtitle ?? '').trim();
     const nextSubtitleText = (nextSubtitle ?? '').trim();
     const previewSubtitleText = (previewSide === 'prev' ? prevSubtitleText : previewSide === 'next' ? nextSubtitleText : '').trim();
-    const shownSubtitle = previewSide === null ? currentSubtitle : previewSubtitleText;
-    // 两行结构：曲名一行、备注一行，整块固定宽度并垂直居中，所以箭头永远贴在同一个位置。
-    // 宽度定死是这里唯一的稳定性来源——预告只换字，不换布局；备注那行永远占位（空时放不换行空格），高度也不变。
+    const shownSubtitle = previewHidesSubtitle ? '' : previewSide === null ? currentSubtitle : previewSubtitleText;
+    // 标题行与备注行分开：箭头只贴着主标题的宽度，主标题由不可见的内容撑开，
+    // 尽量不截断；备注可占满可用宽度，与标题宽度无关。
     const arrowClass = [
         'pointer-events-auto flex h-6 w-6 shrink-0 items-center justify-center rounded-full',
         'transition-opacity duration-200 hover:opacity-100!',
@@ -118,7 +124,7 @@ const TrackTitleNavigator: React.FC<TrackTitleNavigatorProps> = ({
         }
 
         const label = side === 'prev' ? prevLabel : nextLabel;
-        const target = side === 'prev' ? (prevTitle ?? prevEdgeNotice) : (nextTitle ?? nextEdgeNotice);
+        const target = shufflePreview ?? (side === 'prev' ? (prevTitle ?? prevEdgeNotice) : (nextTitle ?? nextEdgeNotice));
         const Icon = side === 'prev' ? ChevronLeft : ChevronRight;
 
         return (
@@ -156,25 +162,44 @@ const TrackTitleNavigator: React.FC<TrackTitleNavigatorProps> = ({
     };
 
     return (
-        <div className="group/title flex min-w-0 max-w-full select-none items-center justify-center gap-1">
-            {/* 箭头贴着标题：感应区就是箭头本身的盒子，指针靠近即刻预告。
-                只认鼠标和笔：手指点完后浏览器补发的 mouseenter 会让预告一直挂着，手指的预告走箭头上的按住。 */}
-            <div
-                className="flex shrink-0 items-center"
-                onPointerEnter={(e) => { if (e.pointerType !== 'touch') enterZone('prev'); }}
-                onPointerLeave={(e) => { if (e.pointerType !== 'touch') leaveZone(); }}
-            >
-                {renderArrow('prev')}
-            </div>
+        <div className="group/title flex w-full min-w-0 max-w-full select-none flex-col items-center">
+            {/* 上一首 / 下一首箭头贴在主标题两侧：主标题按内容宽度伸展，箭头跟着它走。 */}
+            <div className="flex min-w-0 max-w-full items-center justify-center gap-1">
+                {/* 箭头贴着标题：感应区就是箭头本身的盒子，指针靠近即刻预告。
+                    只认鼠标和笔：手指点完后浏览器补发的 mouseenter 会让预告一直挂着，手指的预告走箭头上的按住。 */}
+                <div
+                    className="flex shrink-0 items-center"
+                    data-nav-zone="prev"
+                    onPointerEnter={(e) => { if (e.pointerType !== 'touch') enterZone('prev'); }}
+                    onPointerLeave={(e) => { if (e.pointerType !== 'touch') leaveZone(); }}
+                >
+                    {renderArrow('prev')}
+                </div>
 
-            {/* 两行文字块：曲名在上、备注在下，垂直居中；宽度定值，长标题与长备注各自截断，
-                但不改变块宽，所以两个箭头不会被推来推去。 */}
-            <div
-                className="pointer-events-none flex min-w-0 flex-col items-center justify-center overflow-hidden"
-                style={{ width: 'min(340px, max(150px, 40%))' }}
-            >
-                {/* 曲名：当前层与预告层同位叠放，箭头悬停时前者淡出、后者以半透明顶上来 */}
-                <div className="relative h-5 w-full overflow-hidden">
+                {/* 曲名：不可见的 sizer 只用来撑出当前标题（含徽标）与边缘/随机告示的宽度，
+                    当前层与预览层绝对定位同位叠放；宽度随可用空间收缩，超长时才会截断。 */}
+                <div
+                    className="relative grid h-5 min-w-0 max-w-full items-center justify-center overflow-hidden"
+                    style={{ gridTemplateColumns: 'minmax(0, max-content)' }}
+                >
+                    <span
+                        aria-hidden
+                        className="invisible col-start-1 row-start-1 inline-flex min-w-0 items-center justify-center gap-1 whitespace-nowrap"
+                    >
+                        <span>{displayTitle}</span>
+                        {titleBadge}
+                    </span>
+                    {prevEdgeNotice ? (
+                        <span aria-hidden className="invisible col-start-1 row-start-1 whitespace-nowrap">{prevEdgeNotice}</span>
+                    ) : null}
+                    {nextEdgeNotice ? (
+                        <span aria-hidden className="invisible col-start-1 row-start-1 whitespace-nowrap">{nextEdgeNotice}</span>
+                    ) : null}
+                    {shufflePreview ? (
+                        <span aria-hidden className="invisible col-start-1 row-start-1 whitespace-nowrap">{shufflePreview}</span>
+                    ) : null}
+
+                    {/* 当前层与预告层同位叠放，箭头悬停时前者淡出、后者以半透明顶上来 */}
                     <AnimatePresence initial={false} mode="sync">
                         <motion.div
                             key={enterSeq}
@@ -206,25 +231,27 @@ const TrackTitleNavigator: React.FC<TrackTitleNavigatorProps> = ({
                     </div>
                 </div>
 
-                {/* 备注：小一号、更淡。队首/队尾告示占的是曲名那一行，这里压到 0 但保留行高。 */}
-                <span
-                    className="w-full truncate text-center text-[11px] leading-[15px]"
-                    style={{ color, opacity: previewIsEdge ? 0 : 0.55 }}
-                    // title 留着给组件测定位（`span[title]`），文字层不发指针事件所以不会冒系统气泡。
-                    title={shownSubtitle || currentSubtitle || undefined}
-                    aria-hidden={previewIsEdge || undefined}
+                <div
+                    className="flex shrink-0 items-center"
+                    data-nav-zone="next"
+                    onPointerEnter={(e) => { if (e.pointerType !== 'touch') enterZone('next'); }}
+                    onPointerLeave={(e) => { if (e.pointerType !== 'touch') leaveZone(); }}
                 >
-                    {shownSubtitle || '\u00A0'}
-                </span>
+                    {renderArrow('next')}
+                </div>
             </div>
 
-            <div
-                className="flex shrink-0 items-center"
-                onPointerEnter={(e) => { if (e.pointerType !== 'touch') enterZone('next'); }}
-                onPointerLeave={(e) => { if (e.pointerType !== 'touch') leaveZone(); }}
+            {/* 备注独占一行，宽度跟随可用空间：小一号、更淡。队首/队尾或随机告示占的是曲名那一行，
+                这里压到 0 但保留行高，避免布局抖动。 */}
+            <span
+                className="w-full max-w-full truncate text-center text-[11px] leading-[15px]"
+                style={{ color, opacity: previewHidesSubtitle ? 0 : 0.55 }}
+                // title 留着给组件测定位（`span[title]`），文字层不发指针事件所以不会冒系统气泡。
+                title={shownSubtitle || currentSubtitle || undefined}
+                aria-hidden={previewHidesSubtitle || undefined}
             >
-                {renderArrow('next')}
-            </div>
+                {shownSubtitle || '\u00A0'}
+            </span>
         </div>
     );
 };

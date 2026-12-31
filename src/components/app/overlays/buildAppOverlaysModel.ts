@@ -9,6 +9,7 @@ import type { PlayerState } from '../../../types';
 import type { LocalSong, SongResult, LyricData } from '../../../types';
 import type { AudioQualityInfo } from '../../../utils/audioQuality';
 import { resolvePlaybackNeighbors } from '../../../utils/playbackNeighbors';
+import { joinPlaybackSongTitle } from '../../../utils/playbackSongMeta';
 import { getPlaybackSongKey } from '../../../utils/appPlaybackGuards';
 import { getSongAlbumLabel, getSongArtistLabel } from '../../../services/songFacts';
 import { setIsDevDebugOverlayVisible, setIsMemoryMonitorVisible } from '../../../stores/useAppChromeStore';
@@ -234,7 +235,11 @@ export const buildAppOverlaysModel = ({
                         playQueue,
                         currentSong,
                         loopMode: effectiveLoopMode,
+                        withMetadata: true,
                     });
+                    const formatNeighborTitle = (neighbor: typeof neighbors.prev) => (
+                        neighbor.title ? joinPlaybackSongTitle(neighbor.title, neighbor.artist) || null : null
+                    );
 
                     return {
                         currentTrackKey: getPlaybackSongKey(currentSong),
@@ -242,8 +247,8 @@ export const buildAppOverlaysModel = ({
                         onNext: handleNextTrack,
                         canPrev: neighbors.prev.canGo && !isNowPlayingControlDisabled,
                         canNext: neighbors.next.canGo && !isNowPlayingControlDisabled,
-                        prevTitle: neighbors.prev.title,
-                        nextTitle: neighbors.next.title,
+                        prevTitle: formatNeighborTitle(neighbors.prev),
+                        nextTitle: formatNeighborTitle(neighbors.next),
                         prevSubtitle: neighbors.prev.comment,
                         nextSubtitle: neighbors.next.comment,
                         atQueueStart: neighbors.atStart,

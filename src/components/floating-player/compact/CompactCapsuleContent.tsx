@@ -4,6 +4,8 @@ import type { MotionValue } from 'framer-motion';
 import { Pause, Play } from 'lucide-react';
 import ProgressBar from '../../ProgressBar';
 import { PlayerState } from '../../../types';
+import { isShuffleMode } from '../../../player/sequencing';
+import { formatPlaybackSongTitle } from '../../../utils/playbackSongMeta';
 import TrackTitleNavigator from '../TrackTitleNavigator';
 import CapsuleSlotBar from '../CapsuleSlotBar';
 import { SignalProgressRow } from '../../hifi/HifiBadge';
@@ -35,7 +37,7 @@ type CompactCapsuleContentProps = {
     cardSong: NowPlayingToastSong | null;
     locate: WallLocateAction | null;
     hasCompanion: boolean;
-    currentSong: { name: string; artists?: ReadonlyArray<{ name: string }>; album?: { name: string } | null } | null;
+    currentSong: { name: string; comment?: string | null; artists?: ReadonlyArray<{ name: string }>; album?: { name: string } | null } | null;
     playerState: PlayerState;
     currentTime: MotionValue<number>;
     duration: number;
@@ -155,12 +157,18 @@ const CompactCapsuleContent: React.FC<CompactCapsuleContentProps> = ({
     const qualityBadge = currentQuality && currentQuality.tier !== 'unknown' && !isNextUp
         ? <QualityBadge tier={currentQuality.tier} spec={currentQuality.spec} size="xs" isDaylight={isDaylight} hideUnknown />
         : null;
+    const displayTitle = formatPlaybackSongTitle(currentSong, noTrackText);
+    const subtitle = (currentSong?.comment ?? '').trim();
+    const shuffle = isShuffleMode(slotContext.playMode);
     const titleRow = trackNavigation ? (
         <TrackTitleNavigator
-            title={currentSong?.name || noTrackText}
+            title={displayTitle}
+            subtitle={subtitle || undefined}
             trackKey={trackNavigation.currentTrackKey}
             prevTitle={trackNavigation.prevTitle}
             nextTitle={trackNavigation.nextTitle}
+            prevSubtitle={trackNavigation.prevSubtitle}
+            nextSubtitle={trackNavigation.nextSubtitle}
             atQueueStart={trackNavigation.atQueueStart}
             atQueueEnd={trackNavigation.atQueueEnd}
             canPrev={trackNavigation.canPrev}
@@ -173,17 +181,25 @@ const CompactCapsuleContent: React.FC<CompactCapsuleContentProps> = ({
             isDaylight={isDaylight}
             disabled={controlsDisabled}
             titleBadge={qualityBadge}
+            shuffle={shuffle}
         />
-    ) : qualityBadge ? (
-        <div className="flex min-w-0 items-center justify-center gap-1" style={{ color: primaryColor }}>
-            <span className="min-w-0 truncate text-center text-sm font-bold select-none">
-                {currentSong?.name || noTrackText}
-            </span>
-            {qualityBadge}
-        </div>
     ) : (
-        <div className="truncate text-center text-sm font-bold select-none" style={{ color: primaryColor }}>
-            {currentSong?.name || noTrackText}
+        <div className="flex min-w-0 flex-col items-center" style={{ color: primaryColor }}>
+            <div className="flex min-w-0 max-w-full items-center justify-center gap-1">
+                {qualityBadge ? (
+                    <>
+                        <span className="min-w-0 truncate text-center text-sm font-bold select-none">{displayTitle}</span>
+                        {qualityBadge}
+                    </>
+                ) : (
+                    <span className="min-w-0 truncate text-center text-sm font-bold select-none">{displayTitle}</span>
+                )}
+            </div>
+            {subtitle ? (
+                <span className="max-w-full truncate text-center text-[11px] leading-[15px] opacity-55 select-none" title={subtitle}>
+                    {subtitle}
+                </span>
+            ) : null}
         </div>
     );
     const meta: CompactCapsuleMeta | null = card !== null && card.mode !== 'never' && cardSong !== null

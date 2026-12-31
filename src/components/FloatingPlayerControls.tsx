@@ -44,10 +44,11 @@ import { useCapsulePaletteStore } from '../stores/useCapsulePaletteStore';
 import { openCommandPalette, setPanelTab, setIsPanelOpen, useAppViewStore } from '../stores/useAppViewStore';
 import { usePlaybackEntryViewStore } from '../stores/usePlaybackEntryViewStore';
 import { usePlaybackStore } from '../stores/usePlaybackStore';
-import type { PlayMode } from '../player/sequencing';
+import { isShuffleMode, type PlayMode } from '../player/sequencing';
 import { SignalBadge, SignalProgressRow } from './hifi/HifiBadge';
 import type { AudioQualityInfo } from '../utils/audioQuality';
 import QualityBadge from './shared/QualityBadge';
+import { formatPlaybackSongTitle, joinPlaybackSongTitle } from '../utils/playbackSongMeta';
 
 // 牌子在四种形态里的缩放：展开/快捷 1，紧凑胶囊 0.85，收起细条 0.72（细条只有 32px 高）。
 const COMPACT_BADGE_SCALE = 0.85;
@@ -534,8 +535,8 @@ const FloatingPlayerControls: React.FC<FloatingPlayerControlsProps> = ({
     const cardSong = compactCard ? (compactCard.isNextUp && compactCard.nextUp ? compactCard.nextUp : compactCard.song) : null;
     const compactInfo: CompactCapsuleInfo | null = compactCard && cardSong
         ? {
-            title: cardSong.title,
-            artist: cardSong.artist,
+            title: joinPlaybackSongTitle(cardSong.title, cardSong.artist),
+            subtitle: previewing ? null : ((currentSong?.comment ?? '').trim() || null),
             coverUrl: cardSong.coverUrl,
             label: previewing ? t('ui.stageTrackPillNext') : null,
         }
@@ -1359,7 +1360,8 @@ const ExpandedView: React.FC<ExpandedViewProps> = ({
                             </>
                         ) : trackNavigation ? (
                             <TrackTitleNavigator
-                                title={currentSong?.name || noTrackText}
+                                title={formatPlaybackSongTitle(currentSong, noTrackText)}
+                                shuffle={isShuffleMode(slotContext.playMode)}
                                 subtitle={songSubtitle || undefined}
                                 trackKey={trackNavigation.currentTrackKey}
                                 prevTitle={trackNavigation.prevTitle}
@@ -1384,13 +1386,13 @@ const ExpandedView: React.FC<ExpandedViewProps> = ({
                                 {qualityBadge ? (
                                     <div className="flex min-w-0 items-center justify-center gap-1">
                                         <div className="capsule__title" style={{ color: primaryColor }}>
-                                            {currentSong?.name || noTrackText}
+                                            {formatPlaybackSongTitle(currentSong, noTrackText)}
                                         </div>
                                         {qualityBadge}
                                     </div>
                                 ) : (
                                     <div className="capsule__title" style={{ color: primaryColor }}>
-                                        {currentSong?.name || noTrackText}
+                                        {formatPlaybackSongTitle(currentSong, noTrackText)}
                                     </div>
                                 )}
                                 {songSubtitle ? (

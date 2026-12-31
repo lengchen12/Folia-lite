@@ -27,7 +27,7 @@ async function hoverNextZone(titleArea: Locator): Promise<void> {
     // 还在感应区里，动画落定后感应区从指针下移走，浏览器补发 mouseleave，预览随之熄灭。
     // 直接 hover 箭头包装 div（标题区的最后一个儿子）：locator.hover 会先等盒子连续两帧不变
     // 再落指针，落点天然是感应区中心，不受标题区宽度与缩放影响。
-    await titleArea.locator(':scope > div').last().hover();
+    await titleArea.locator('[data-nav-zone="next"]').hover();
 }
 
 /** 采样当前标题层在一段时间内出现过的横向位移，用来判断有没有播方向性入场动画 */
@@ -77,7 +77,7 @@ test('悬浮感应区预览相邻曲名，移开还原', async ({ page }) => {
     await hoverNextZone(titleArea);
 
     const preview = page.locator(PREVIEW_LAYER);
-    await expect(preview).toHaveText('Charlie Song');
+    await expect(preview).toHaveText('Charlie Song - Probe Artist');
     await expect
         .poll(() => preview.evaluate(el => Number(getComputedStyle(el).opacity)))
         .toBeGreaterThan(0.3);
@@ -97,7 +97,7 @@ test('当前曲主标题右侧显示音质徽标，预览另一首时隐藏，�
     await expect(badge).toHaveAttribute('title', /CD\+ · FLAC · 24bit · 96kHz · 4\.6Mbps/);
 
     await hoverNextZone(titleArea);
-    await expect(page.locator(PREVIEW_LAYER)).toHaveText('Charlie Song');
+    await expect(page.locator(PREVIEW_LAYER)).toHaveText('Charlie Song - Probe Artist');
     await expect(page.locator(CURRENT_LAYER).locator('[data-quality-tier]')).toHaveCount(0);
 
     const box = (await titleArea.boundingBox())!;
@@ -141,7 +141,7 @@ test('仅展开播放条不播入场动画（StrictMode 下 effect 会跑两次�
 test('点箭头切歌时不闪回旧曲名', async ({ page }) => {
     const titleArea = await expandBar(page);
     await hoverNextZone(titleArea);
-    await expect(page.locator(PREVIEW_LAYER)).toHaveText('Charlie Song');
+    await expect(page.locator(PREVIEW_LAYER)).toHaveText('Charlie Song - Probe Artist');
     // 必须等交叉淡入走完再点，否则采样到的是 hover 淡出途中的旧标题，与点击行为无关
     await expect
         .poll(() => page.locator(CURRENT_LAYER).evaluate(el => Number(getComputedStyle(el).opacity)))
@@ -169,7 +169,7 @@ test('点箭头切歌时不闪回旧曲名', async ({ page }) => {
         return [...new Set(seen)];
     }, [CURRENT_LAYER, PREVIEW_LAYER]);
 
-    expect(visibleTexts).toEqual(['Charlie Song']);
+    expect(visibleTexts).toEqual(['Charlie Song - Probe Artist']);
 });
 
 test('切歌确认窗口：先亮新曲名，指针未动则窗口结束后恢复预览', async ({ page }) => {
@@ -189,8 +189,13 @@ test('切歌确认窗口：先亮新曲名，指针未动则窗口结束后恢�
     await expect(page.locator('[data-probe-track]')).toHaveAttribute('data-probe-track', 'Charlie Song');
     expect(await preview.evaluate(el => Number(getComputedStyle(el).opacity))).toBeLessThan(0.05);
 
+    // 箭头随新标题宽度移动了，把指针跟到新的下一首感应区上（窗口内进入仍然保持预览压住）
+    const nextZone = page.locator('.group\\/title [data-nav-zone="next"]');
+    const zoneBox = (await nextZone.boundingBox())!;
+    await page.mouse.move(zoneBox.x + zoneBox.width / 2, zoneBox.y + zoneBox.height / 2);
+
     // 窗口结束后指针仍在感应区，预览恢复并指向新的下一首
-    await expect(preview).toHaveText('Delta Song', { timeout: 3000 });
+    await expect(preview).toHaveText('Delta Song - Probe Artist', { timeout: 3000 });
     await expect
         .poll(() => preview.evaluate(el => Number(getComputedStyle(el).opacity)), { timeout: 3000 })
         .toBeGreaterThan(0.3);
@@ -225,7 +230,7 @@ async function settleAfterSwitch(page: Page): Promise<Locator> {
 
 test('站在队列最后一首时，下一首的预告说「到头了」而不是另一端的曲名', async ({ page }) => {
     const titleArea = await expandBar(page);
-    await titleArea.locator(':scope > div').last().hover();
+    await titleArea.locator('[data-nav-zone="next"]').hover();
     await page.getByRole('button', { name: 'Next track' }).click();
     await expect(page.locator('[data-probe-index]')).toHaveAttribute('data-probe-index', '2');
     await page.getByRole('button', { name: 'Next track' }).click();
@@ -248,7 +253,7 @@ test('站在队列最后一首时，下一首的预告说「到头了」而不�
 
 test('站在队列第一首时，上一首的预告说「到头了」', async ({ page }) => {
     const titleArea = await expandBar(page);
-    await titleArea.locator(':scope > div').first().hover();
+    await titleArea.locator('[data-nav-zone="prev"]').hover();
     await page.getByRole('button', { name: 'Previous track' }).click();
     await expect(page.locator('[data-probe-index]')).toHaveAttribute('data-probe-index', '0');
 
@@ -256,7 +261,7 @@ test('站在队列第一首时，上一首的预告说「到头了」', async ({
     await expect(area.locator('span[title]:not([data-quality-tier])')).toHaveCount(1);
 
     // 队首的上一首箭头此时是占位（canPrev 为假），感应区仍在包装 div 上
-    await area.locator(':scope > div').first().hover();
+    await area.locator('[data-nav-zone="prev"]').hover();
     await expect(page.locator(PREVIEW_LAYER)).toHaveText('Already the first song in the queue');
     await expect
         .poll(() => area.locator('span[title]:not([data-quality-tier])').evaluate(el => Number(getComputedStyle(el).opacity)))
@@ -267,7 +272,7 @@ test('悬停在队尾那颗箭头上不会抖：标题行不重排，预览不�
     // 曾经的 bug：告示一出现就把副标题从 DOM 里摘掉，居中的整行重新居中，箭头从指针底下跑开 →
     // 感应区 leave → 副标题回来 → 箭头又跑回来，于是上一曲/歌名/副标题/下一曲一起疯狂闪烁。
     const titleArea = await expandBar(page);
-    await titleArea.locator(':scope > div').last().hover();
+    await titleArea.locator('[data-nav-zone="next"]').hover();
     await page.getByRole('button', { name: 'Next track' }).click();
     await expect(page.locator('[data-probe-index]')).toHaveAttribute('data-probe-index', '2');
     await page.getByRole('button', { name: 'Next track' }).click();
@@ -361,6 +366,66 @@ test('紧凑档没有切歌箭头时，展开态标题行也显示音质徽标',
     const badge = page.locator('[data-quality-tier="cd-plus"]');
     await expect(badge).toBeVisible({ timeout: 3000 });
     await expect(page.locator('[data-probe-index]')).toHaveAttribute('data-probe-index', '1');
+});
+
+test('紧凑档展开态显示「歌曲名 - 艺术家」与备注副标题', async ({ page, mount }) => {
+    await mount('trackTitleNavigator', { compact: true, initialIndex: 2 });
+    const capsule = page.locator('.rounded-full.cursor-pointer').first();
+    await capsule.hover();
+    const titleArea = page.locator('.group\\/title');
+    await expect(titleArea).toBeVisible();
+    await expect(titleArea.locator('[data-nav-zone="prev"]')).toBeVisible();
+    await expect(titleArea.locator('[data-nav-zone="next"]')).toBeVisible();
+    await expect(titleArea.locator('span[title]:not([data-quality-tier])')).toHaveText('六哲、陈娟儿 · 被伤过的心还可以爱谁');
+    await expect(page.locator(CURRENT_LAYER)).toHaveText('Charlie Song - Probe Artist');
+});
+
+test('紧凑档折叠胶囊显示「歌曲名 - 艺术家」与备注副标题', async ({ page, mount }) => {
+    await mount('trackTitleNavigator', { compact: true, initialIndex: 2 });
+    const info = page.locator('[data-compact-left="info"]');
+    await expect(info).toBeVisible({ timeout: 3000 });
+    await expect(info.locator('[data-compact-title]')).toHaveText('Charlie Song - Probe Artist');
+    await expect(info.locator('[data-compact-subtitle]')).toHaveText('六哲、陈娟儿 · 被伤过的心还可以爱谁');
+});
+
+test('随机播放时悬停箭头预览「随机」，不预告相邻曲名', async ({ page, mount }) => {
+    await mount('trackTitleNavigator', { shuffle: true, initialIndex: 2 });
+    const titleArea = await expandBar(page);
+    await hoverNextZone(titleArea);
+    const preview = page.locator(PREVIEW_LAYER);
+    await expect(preview).toHaveText('Random');
+    await expect
+        .poll(() => titleArea.locator('span[title]:not([data-quality-tier])').evaluate(el => Number(getComputedStyle(el).opacity)))
+        .toBeLessThan(0.05);
+
+    await titleArea.locator('[data-nav-zone="prev"]').hover();
+    await expect(preview).toHaveText('Random');
+});
+
+test('随机播放时点击箭头不把主标题卡成「随机」', async ({ page, mount }) => {
+    await mount('trackTitleNavigator', { shuffle: true, initialIndex: 2 });
+    const titleArea = await expandBar(page);
+    await hoverNextZone(titleArea);
+
+    const seen = await page.evaluate(async (selector) => {
+        const seen: string[] = [];
+        const start = performance.now();
+        (document.querySelector('button[aria-label="Next track"]') as HTMLButtonElement).click();
+        while (performance.now() - start < 900) {
+            for (const el of document.querySelectorAll(selector)) {
+                const clone = el.cloneNode(true) as HTMLElement;
+                clone.querySelectorAll('[data-quality-tier]').forEach(node => node.remove());
+                const text = clone.textContent!.trim();
+                if (text && Number(getComputedStyle(el).opacity) >= 0.15 && seen[seen.length - 1] !== text) {
+                    seen.push(text);
+                }
+            }
+            await new Promise(resolve => requestAnimationFrame(resolve));
+        }
+        return [...new Set(seen)];
+    }, CURRENT_LAYER);
+    expect(seen).not.toContain('Random');
+    expect(seen).toContain('Delta Song - Probe Artist');
 });
 
 test('没有切歌箭头时，接下来播放预告隐藏音质徽标', async ({ page, mount }) => {

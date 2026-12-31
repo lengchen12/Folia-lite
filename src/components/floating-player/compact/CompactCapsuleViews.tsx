@@ -30,8 +30,10 @@ export type CompactCapsuleCard = {
 
 /** 收起时左半边显示的那首歌；null 是进度态。 */
 export type CompactCapsuleInfo = {
+    /** 主标题：「歌曲名 - 艺术家」，与展开态标题一致。 */
     title: string;
-    artist: string | null;
+    /** 副标题：歌曲备注（comment），没有就不显示。 */
+    subtitle: string | null;
     coverUrl: string | null;
     /** 小标（“接下来播放”）；平时不挂。 */
     label: string | null;
@@ -145,16 +147,29 @@ export const CompactCollapsedView: React.FC<CompactCollapsedViewProps> = ({ info
                         data-compact-left="info"
                     >
                         {cover}
-                        <div className="flex min-w-0 flex-1 flex-col justify-center gap-1.5 px-1">
+                        <div className="flex min-w-0 flex-1 flex-col justify-center gap-1 px-1">
                             {info.label && (
                                 <span className="h-[10px] text-[9px] font-semibold uppercase leading-[10px] tracking-[0.14em] opacity-60 select-none" style={{ color: primaryColor }}>
                                     {info.label}
                                 </span>
                             )}
-                            <div className="flex min-w-0 items-baseline gap-1.5 select-none" style={{ color: primaryColor }}>
-                                <span className="max-w-[70%] shrink-0 truncate text-[13px] font-semibold leading-4">{info.title}</span>
-                                {info.artist && <span className="min-w-0 truncate text-xs leading-4 opacity-60">{info.artist}</span>}
+                            <div
+                                className="truncate text-[13px] font-semibold leading-4 select-none"
+                                style={{ color: primaryColor }}
+                                data-compact-title
+                            >
+                                {info.title}
                             </div>
+                            {info.subtitle && (
+                                <div
+                                    className="truncate text-[11px] leading-[13px] opacity-55 select-none"
+                                    style={{ color: primaryColor }}
+                                    title={info.subtitle}
+                                    data-compact-subtitle
+                                >
+                                    {info.subtitle}
+                                </div>
+                            )}
                             {renderProgress('line')}
                         </div>
                     </motion.div>

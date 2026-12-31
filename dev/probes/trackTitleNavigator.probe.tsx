@@ -42,6 +42,8 @@ type ProbeProps = {
     initialIndex?: number;
     /** 模拟「接下来播放」预告，徽标应隐藏。 */
     nextUp?: boolean;
+    /** 随机播放：悬停切歌箭头应显示「随机」。 */
+    shuffle?: boolean;
 };
 
 const TrackTitleNavigatorProbe: React.FC<ProbeProps> = ({
@@ -49,6 +51,7 @@ const TrackTitleNavigatorProbe: React.FC<ProbeProps> = ({
     compact = false,
     initialIndex = 1,
     nextUp = false,
+    shuffle = false,
 }) => {
     const [index, setIndex] = useState(initialIndex);
     const timerRef = useRef<number | null>(null);
@@ -72,7 +75,7 @@ const TrackTitleNavigatorProbe: React.FC<ProbeProps> = ({
     return (
         <div className="relative h-screen" data-probe-track={QUEUE[index]} data-probe-index={index}>
             <FloatingPlayerControls
-                playMode="list-loop"
+                playMode={shuffle ? 'shuffle' : 'list-loop'}
                 currentSong={{
                     name: QUEUE[index],
                     // 副标题只读备注字段：带 comment 才有副标题可画（队首/队尾告示必须把它隐去）。
@@ -80,6 +83,7 @@ const TrackTitleNavigatorProbe: React.FC<ProbeProps> = ({
                     artists: [{ name: 'Probe Artist' }],
                     album: { name: 'Probe Album' },
                 }}
+                songLine={{ title: QUEUE[index], artist: 'Probe Artist', album: 'Probe Album' }}
                 currentQuality={QUALITIES[index] ?? null}
                 playerState={PlayerState.PLAYING}
                 nextUp={nextUp ? { title: 'Next Up Song', artist: 'Next Artist', coverUrl: null } : null}
@@ -117,8 +121,8 @@ const TrackTitleNavigatorProbe: React.FC<ProbeProps> = ({
                     onNext: () => scheduleSwitch(1),
                     canPrev: index > 0,
                     canNext: index < QUEUE.length - 1,
-                    prevTitle: QUEUE[index - 1] ?? null,
-                    nextTitle: QUEUE[index + 1] ?? null,
+                    prevTitle: QUEUE[index - 1] ? `${QUEUE[index - 1]} - Probe Artist` : null,
+                    nextTitle: QUEUE[index + 1] ? `${QUEUE[index + 1]} - Probe Artist` : null,
                     prevSubtitle: REMARKS[index - 1] ?? null,
                     nextSubtitle: REMARKS[index + 1] ?? null,
                     atQueueStart: index === 0,
