@@ -112,6 +112,27 @@ It writes `eq-<tag>-<timestamp>.json` and `-report.md` under
 Run it on a free output device with no other audio probe or player active; it does not change
 system volume and leaves no mpv process behind.
 
+### Preamp P0 and real preamp probe
+
+`hifi-preamp-p0.mjs` reproduces the offline preamp P0 (frequency response, clipping, preamp-only,
+6-channel and DoP guard) and writes `docs/plans/equalizer-preamp-p0-data.json`:
+
+```
+node dev/perf/app/hifi-preamp-p0.mjs
+```
+
+`hifi-preamp-probe.mjs` is the real-device (exclusive WASAPI) preamp probe: 54 actions covering
+preamp adjustments, preset switches, equalizer on/off, seeks and track switches. Run both muted and
+unmuted passes on a free output device:
+
+```
+node dev/perf/app/hifi-preamp-probe.mjs --muted=false --tag=preamp-unmuted
+node dev/perf/app/hifi-preamp-probe.mjs --muted=true --tag=preamp-muted
+```
+
+It writes `preamp-<tag>-<timestamp>.json` and `-report.md` under `.runtime/hifi-probe/verify/` with
+the same `audio.lock` as the equalizer probe.
+
 ### Pre-buried probe for manual listening
 
 For a real listening pass, launch the app with `FOLIA_HIFI_EQ_PROBE` set to a JSONL path:
@@ -143,6 +164,8 @@ automatic check; the actual listening judgment remains a manual gate.
 | --- | --- |
 | `hifi-equalizer-probe.mjs` | audio-only HiFi equalizer probe: unmuted exclusive output, 50+ real EQ actions |
 | `hifi-equalizer-listen-report.mjs` | summarizes `FOLIA_HIFI_EQ_PROBE` JSONL from a manual listening pass |
+| `hifi-preamp-p0.mjs` | offline preamp P0: frequency response, clipping, preamp-only, 6-channel and DoP guard |
+| `hifi-preamp-probe.mjs` | audio-only real preamp probe: 54 actions on exclusive WASAPI, muted or unmuted |
 | `entry.cjs` | the script Electron is started with: it loads the guard, then `electron/main.cjs` |
 | `guard.cjs` | keeps the app inside one folder and off the network, the screen and the speakers; notes what the main process does when |
 | `locks.cjs` | the guard's locks on node's own modules (files, child processes, sockets, DNS, UDP, listening): `guard.cjs` puts them on the main thread, `guardWorker.cjs` on every worker thread |
