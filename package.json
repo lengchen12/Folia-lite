@@ -8,7 +8,7 @@
         "email": "houzhongling@users.noreply.github.com"
     },
     "private": true,
-    "version": "0.8.6-20261231",
+    "version": "0.8.6-261231",
     "license": "AGPL-3.0",
     "type": "module",
     "main": "electron/main.cjs",
