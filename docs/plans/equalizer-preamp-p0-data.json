@@ -1,0 +1,397 @@
+{
+  "generatedAt": "2026-12-31T11:18:29.134Z",
+  "script": "dev/perf/app/hifi-preamp-p0.mjs",
+  "mpvPath": "C:\\Program Files\\MPV Player\\mpv.exe",
+  "browserPath": "D:\\Code Env\\Dev\\folia-lite\\.runtime\\pw-browsers\\chromium-1243\\chrome-win64\\chrome.exe",
+  "freqs": [
+    20,
+    31.25,
+    62.5,
+    125,
+    250,
+    500,
+    1000,
+    2000,
+    4000,
+    8000,
+    12000,
+    16000
+  ],
+  "rates": [
+    {
+      "rate": 44100,
+      "presets": {
+        "loudness": {
+          "af": "lavfi=[volume=-12.6dB:precision=double,lowshelf=f=31:g=12:t=s:w=1:precision=f64,equalizer=f=62:t=q:w=1.4:g=7.6:precision=f64,equalizer=f=125:t=q:w=1.4:g=3.9:precision=f64,equalizer=f=250:t=q:w=1.4:g=2.4:precision=f64,equalizer=f=500:t=q:w=1.4:g=0.7:precision=f64,equalizer=f=1000:t=q:w=1.4:g=-0.2:precision=f64,equalizer=f=2000:t=q:w=1.4:g=-0.5:precision=f64,equalizer=f=4000:t=q:w=1.4:g=-0.9:precision=f64,equalizer=f=8000:t=q:w=1.4:g=0.5:precision=f64,highshelf=f=16000:g=12:t=s:w=1:precision=f64]",
+          "preampDb": -12.6,
+          "maxWebDiffDb": 0.0024,
+          "attenuationAt1kDb": -12.6,
+          "webPeak": 0.17590519785881042,
+          "mpvPeak": 0.17590519785881042
+        },
+        "harman": {
+          "af": "lavfi=[volume=-8.9dB:precision=double,lowshelf=f=31:g=8.3:t=s:w=1:precision=f64,equalizer=f=62:t=q:w=1.4:g=5.6:precision=f64,equalizer=f=125:t=q:w=1.4:g=1.1:precision=f64,equalizer=f=250:t=q:w=1.4:g=-0.3:precision=f64]",
+          "preampDb": -8.9,
+          "maxWebDiffDb": 0.0003,
+          "attenuationAt1kDb": -8.9,
+          "webPeak": 0.1801687330007553,
+          "mpvPeak": 0.1801687330007553
+        },
+        "gentle": {
+          "af": "lavfi=[volume=-1.4dB:precision=double,lowshelf=f=31:g=-7.5:t=s:w=1:precision=f64,equalizer=f=62:t=q:w=1.4:g=-4.8:precision=f64,equalizer=f=125:t=q:w=1.4:g=-0.6:precision=f64,equalizer=f=250:t=q:w=1.4:g=0.7:precision=f64,equalizer=f=2000:t=q:w=1.4:g=0.1:precision=f64,equalizer=f=4000:t=q:w=1.4:g=-0.1:precision=f64,equalizer=f=8000:t=q:w=1.4:g=-1.2:precision=f64,highshelf=f=16000:g=0.9:t=s:w=1:precision=f64]",
+          "preampDb": -1.4,
+          "maxWebDiffDb": 0.0083,
+          "attenuationAt1kDb": -1.4,
+          "webPeak": 0.42245495319366455,
+          "mpvPeak": 0.42245498299598694
+        },
+        "live": {
+          "af": "lavfi=[volume=-12.6dB:precision=double,lowshelf=f=31:g=0.2:t=s:w=1:precision=f64,equalizer=f=62:t=q:w=1.4:g=0.4:precision=f64,equalizer=f=125:t=q:w=1.4:g=-0.2:precision=f64,equalizer=f=250:t=q:w=1.4:g=-0.6:precision=f64,equalizer=f=500:t=q:w=1.4:g=0.1:precision=f64,equalizer=f=1000:t=q:w=1.4:g=-0.3:precision=f64,equalizer=f=2000:t=q:w=1.4:g=1.9:precision=f64,equalizer=f=4000:t=q:w=1.4:g=-1.2:precision=f64,equalizer=f=8000:t=q:w=1.4:g=0.9:precision=f64,highshelf=f=16000:g=12:t=s:w=1:precision=f64]",
+          "preampDb": -12.6,
+          "maxWebDiffDb": 0.0052,
+          "attenuationAt1kDb": -12.6,
+          "webPeak": 0.17882393300533295,
+          "mpvPeak": 0.17882394790649414
+        },
+        "classical": {
+          "af": "lavfi=[lowshelf=f=31:g=-8.3:t=s:w=1:precision=f64,equalizer=f=62:t=q:w=1.4:g=-5.6:precision=f64,equalizer=f=125:t=q:w=1.4:g=-1.1:precision=f64,equalizer=f=250:t=q:w=1.4:g=0.3:precision=f64]",
+          "preampDb": 0,
+          "maxWebDiffDb": 0.0054,
+          "attenuationAt1kDb": 0,
+          "webPeak": 0.49803581833839417,
+          "mpvPeak": 0.49803584814071655
+        },
+        "electronic": {
+          "af": "lavfi=[volume=-12.6dB:precision=double,lowshelf=f=31:g=12:t=s:w=1:precision=f64,equalizer=f=62:t=q:w=1.4:g=8.4:precision=f64,equalizer=f=125:t=q:w=1.4:g=1.7:precision=f64,equalizer=f=250:t=q:w=1.4:g=-0.5:precision=f64]",
+          "preampDb": -12.6,
+          "maxWebDiffDb": 0.0027,
+          "attenuationAt1kDb": -12.6,
+          "webPeak": 0.1179022490978241,
+          "mpvPeak": 0.1179022565484047
+        },
+        "all-boost": {
+          "af": "lavfi=[volume=-19dB:precision=double,lowshelf=f=31:g=12:t=s:w=1:precision=f64,equalizer=f=62:t=q:w=1.4:g=12:precision=f64,equalizer=f=125:t=q:w=1.4:g=12:precision=f64,equalizer=f=250:t=q:w=1.4:g=12:precision=f64,equalizer=f=500:t=q:w=1.4:g=12:precision=f64,equalizer=f=1000:t=q:w=1.4:g=12:precision=f64,equalizer=f=2000:t=q:w=1.4:g=12:precision=f64,equalizer=f=4000:t=q:w=1.4:g=12:precision=f64,equalizer=f=8000:t=q:w=1.4:g=12:precision=f64,highshelf=f=16000:g=12:t=s:w=1:precision=f64]",
+          "preampDb": -19,
+          "maxWebDiffDb": 0.0017,
+          "attenuationAt1kDb": -19,
+          "webPeak": 0.19775626063346863,
+          "mpvPeak": 0.19775627553462982
+        },
+        "all-cut": {
+          "af": "lavfi=[lowshelf=f=31:g=-12:t=s:w=1:precision=f64,equalizer=f=62:t=q:w=1.4:g=-12:precision=f64,equalizer=f=125:t=q:w=1.4:g=-12:precision=f64,equalizer=f=250:t=q:w=1.4:g=-12:precision=f64,equalizer=f=500:t=q:w=1.4:g=-12:precision=f64,equalizer=f=1000:t=q:w=1.4:g=-12:precision=f64,equalizer=f=2000:t=q:w=1.4:g=-12:precision=f64,equalizer=f=4000:t=q:w=1.4:g=-12:precision=f64,equalizer=f=8000:t=q:w=1.4:g=-12:precision=f64,highshelf=f=16000:g=-12:t=s:w=1:precision=f64]",
+          "preampDb": 0,
+          "maxWebDiffDb": 0.007,
+          "attenuationAt1kDb": 0,
+          "webPeak": 0.14184361696243286,
+          "mpvPeak": 0.14184360206127167
+        },
+        "preamp-only": {
+          "af": "lavfi=[volume=-3dB:precision=double]",
+          "preampDb": -3,
+          "maxWebDiffDb": 0,
+          "attenuationAt1kDb": -3,
+          "webPeak": 0.3539728820323944,
+          "mpvPeak": 0.3539728820323944
+        }
+      }
+    },
+    {
+      "rate": 48000,
+      "presets": {
+        "loudness": {
+          "af": "lavfi=[volume=-12.6dB:precision=double,lowshelf=f=31:g=12:t=s:w=1:precision=f64,equalizer=f=62:t=q:w=1.4:g=7.6:precision=f64,equalizer=f=125:t=q:w=1.4:g=3.9:precision=f64,equalizer=f=250:t=q:w=1.4:g=2.4:precision=f64,equalizer=f=500:t=q:w=1.4:g=0.7:precision=f64,equalizer=f=1000:t=q:w=1.4:g=-0.2:precision=f64,equalizer=f=2000:t=q:w=1.4:g=-0.5:precision=f64,equalizer=f=4000:t=q:w=1.4:g=-0.9:precision=f64,equalizer=f=8000:t=q:w=1.4:g=0.5:precision=f64,highshelf=f=16000:g=12:t=s:w=1:precision=f64]",
+          "preampDb": -12.6,
+          "maxWebDiffDb": 0.0058,
+          "attenuationAt1kDb": -12.6,
+          "webPeak": 0.19011829793453217,
+          "mpvPeak": 0.19011829793453217
+        },
+        "harman": {
+          "af": "lavfi=[volume=-8.9dB:precision=double,lowshelf=f=31:g=8.3:t=s:w=1:precision=f64,equalizer=f=62:t=q:w=1.4:g=5.6:precision=f64,equalizer=f=125:t=q:w=1.4:g=1.1:precision=f64,equalizer=f=250:t=q:w=1.4:g=-0.3:precision=f64]",
+          "preampDb": -8.9,
+          "maxWebDiffDb": 0.0029,
+          "attenuationAt1kDb": -8.9,
+          "webPeak": 0.18011121451854706,
+          "mpvPeak": 0.18011119961738586
+        },
+        "gentle": {
+          "af": "lavfi=[volume=-1.4dB:precision=double,lowshelf=f=31:g=-7.5:t=s:w=1:precision=f64,equalizer=f=62:t=q:w=1.4:g=-4.8:precision=f64,equalizer=f=125:t=q:w=1.4:g=-0.6:precision=f64,equalizer=f=250:t=q:w=1.4:g=0.7:precision=f64,equalizer=f=2000:t=q:w=1.4:g=0.1:precision=f64,equalizer=f=4000:t=q:w=1.4:g=-0.1:precision=f64,equalizer=f=8000:t=q:w=1.4:g=-1.2:precision=f64,highshelf=f=16000:g=0.9:t=s:w=1:precision=f64]",
+          "preampDb": -1.4,
+          "maxWebDiffDb": 0.0053,
+          "attenuationAt1kDb": -1.4,
+          "webPeak": 0.4255649447441101,
+          "mpvPeak": 0.4255649447441101
+        },
+        "live": {
+          "af": "lavfi=[volume=-12.6dB:precision=double,lowshelf=f=31:g=0.2:t=s:w=1:precision=f64,equalizer=f=62:t=q:w=1.4:g=0.4:precision=f64,equalizer=f=125:t=q:w=1.4:g=-0.2:precision=f64,equalizer=f=250:t=q:w=1.4:g=-0.6:precision=f64,equalizer=f=500:t=q:w=1.4:g=0.1:precision=f64,equalizer=f=1000:t=q:w=1.4:g=-0.3:precision=f64,equalizer=f=2000:t=q:w=1.4:g=1.9:precision=f64,equalizer=f=4000:t=q:w=1.4:g=-1.2:precision=f64,equalizer=f=8000:t=q:w=1.4:g=0.9:precision=f64,highshelf=f=16000:g=12:t=s:w=1:precision=f64]",
+          "preampDb": -12.6,
+          "maxWebDiffDb": 0.0026,
+          "attenuationAt1kDb": -12.6,
+          "webPeak": 0.1931331902742386,
+          "mpvPeak": 0.19313322007656097
+        },
+        "classical": {
+          "af": "lavfi=[lowshelf=f=31:g=-8.3:t=s:w=1:precision=f64,equalizer=f=62:t=q:w=1.4:g=-5.6:precision=f64,equalizer=f=125:t=q:w=1.4:g=-1.1:precision=f64,equalizer=f=250:t=q:w=1.4:g=0.3:precision=f64]",
+          "preampDb": 0,
+          "maxWebDiffDb": 0.0049,
+          "attenuationAt1kDb": 0,
+          "webPeak": 0.4981949031352997,
+          "mpvPeak": 0.4981949031352997
+        },
+        "electronic": {
+          "af": "lavfi=[volume=-12.6dB:precision=double,lowshelf=f=31:g=12:t=s:w=1:precision=f64,equalizer=f=62:t=q:w=1.4:g=8.4:precision=f64,equalizer=f=125:t=q:w=1.4:g=1.7:precision=f64,equalizer=f=250:t=q:w=1.4:g=-0.5:precision=f64]",
+          "preampDb": -12.6,
+          "maxWebDiffDb": 0.006,
+          "attenuationAt1kDb": -12.6,
+          "webPeak": 0.1178460642695427,
+          "mpvPeak": 0.1178460642695427
+        },
+        "all-boost": {
+          "af": "lavfi=[volume=-19dB:precision=double,lowshelf=f=31:g=12:t=s:w=1:precision=f64,equalizer=f=62:t=q:w=1.4:g=12:precision=f64,equalizer=f=125:t=q:w=1.4:g=12:precision=f64,equalizer=f=250:t=q:w=1.4:g=12:precision=f64,equalizer=f=500:t=q:w=1.4:g=12:precision=f64,equalizer=f=1000:t=q:w=1.4:g=12:precision=f64,equalizer=f=2000:t=q:w=1.4:g=12:precision=f64,equalizer=f=4000:t=q:w=1.4:g=12:precision=f64,equalizer=f=8000:t=q:w=1.4:g=12:precision=f64,highshelf=f=16000:g=12:t=s:w=1:precision=f64]",
+          "preampDb": -19,
+          "maxWebDiffDb": 0.0035,
+          "attenuationAt1kDb": -19,
+          "webPeak": 0.20398405194282532,
+          "mpvPeak": 0.20398403704166412
+        },
+        "all-cut": {
+          "af": "lavfi=[lowshelf=f=31:g=-12:t=s:w=1:precision=f64,equalizer=f=62:t=q:w=1.4:g=-12:precision=f64,equalizer=f=125:t=q:w=1.4:g=-12:precision=f64,equalizer=f=250:t=q:w=1.4:g=-12:precision=f64,equalizer=f=500:t=q:w=1.4:g=-12:precision=f64,equalizer=f=1000:t=q:w=1.4:g=-12:precision=f64,equalizer=f=2000:t=q:w=1.4:g=-12:precision=f64,equalizer=f=4000:t=q:w=1.4:g=-12:precision=f64,equalizer=f=8000:t=q:w=1.4:g=-12:precision=f64,highshelf=f=16000:g=-12:t=s:w=1:precision=f64]",
+          "preampDb": 0,
+          "maxWebDiffDb": 0.0102,
+          "attenuationAt1kDb": 0,
+          "webPeak": 0.13751304149627686,
+          "mpvPeak": 0.13751302659511566
+        },
+        "preamp-only": {
+          "af": "lavfi=[volume=-3dB:precision=double]",
+          "preampDb": -3,
+          "maxWebDiffDb": 0,
+          "attenuationAt1kDb": -3,
+          "webPeak": 0.3539728820323944,
+          "mpvPeak": 0.3539728820323944
+        }
+      }
+    },
+    {
+      "rate": 96000,
+      "presets": {
+        "loudness": {
+          "af": "lavfi=[volume=-12.6dB:precision=double,lowshelf=f=31:g=12:t=s:w=1:precision=f64,equalizer=f=62:t=q:w=1.4:g=7.6:precision=f64,equalizer=f=125:t=q:w=1.4:g=3.9:precision=f64,equalizer=f=250:t=q:w=1.4:g=2.4:precision=f64,equalizer=f=500:t=q:w=1.4:g=0.7:precision=f64,equalizer=f=1000:t=q:w=1.4:g=-0.2:precision=f64,equalizer=f=2000:t=q:w=1.4:g=-0.5:precision=f64,equalizer=f=4000:t=q:w=1.4:g=-0.9:precision=f64,equalizer=f=8000:t=q:w=1.4:g=0.5:precision=f64,highshelf=f=16000:g=12:t=s:w=1:precision=f64]",
+          "preampDb": -12.6,
+          "maxWebDiffDb": 0.0079,
+          "attenuationAt1kDb": -12.6,
+          "webPeak": 0.2898041307926178,
+          "mpvPeak": 0.2898041307926178
+        },
+        "harman": {
+          "af": "lavfi=[volume=-8.9dB:precision=double,lowshelf=f=31:g=8.3:t=s:w=1:precision=f64,equalizer=f=62:t=q:w=1.4:g=5.6:precision=f64,equalizer=f=125:t=q:w=1.4:g=1.1:precision=f64,equalizer=f=250:t=q:w=1.4:g=-0.3:precision=f64]",
+          "preampDb": -8.9,
+          "maxWebDiffDb": 0.0041,
+          "attenuationAt1kDb": -8.9,
+          "webPeak": 0.17978604137897491,
+          "mpvPeak": 0.17978604137897491
+        },
+        "gentle": {
+          "af": "lavfi=[volume=-1.4dB:precision=double,lowshelf=f=31:g=-7.5:t=s:w=1:precision=f64,equalizer=f=62:t=q:w=1.4:g=-4.8:precision=f64,equalizer=f=125:t=q:w=1.4:g=-0.6:precision=f64,equalizer=f=250:t=q:w=1.4:g=0.7:precision=f64,equalizer=f=2000:t=q:w=1.4:g=0.1:precision=f64,equalizer=f=4000:t=q:w=1.4:g=-0.1:precision=f64,equalizer=f=8000:t=q:w=1.4:g=-1.2:precision=f64,highshelf=f=16000:g=0.9:t=s:w=1:precision=f64]",
+          "preampDb": -1.4,
+          "maxWebDiffDb": 0.0071,
+          "attenuationAt1kDb": -1.4,
+          "webPeak": 0.4452914595603943,
+          "mpvPeak": 0.4452914595603943
+        },
+        "live": {
+          "af": "lavfi=[volume=-12.6dB:precision=double,lowshelf=f=31:g=0.2:t=s:w=1:precision=f64,equalizer=f=62:t=q:w=1.4:g=0.4:precision=f64,equalizer=f=125:t=q:w=1.4:g=-0.2:precision=f64,equalizer=f=250:t=q:w=1.4:g=-0.6:precision=f64,equalizer=f=500:t=q:w=1.4:g=0.1:precision=f64,equalizer=f=1000:t=q:w=1.4:g=-0.3:precision=f64,equalizer=f=2000:t=q:w=1.4:g=1.9:precision=f64,equalizer=f=4000:t=q:w=1.4:g=-1.2:precision=f64,equalizer=f=8000:t=q:w=1.4:g=0.9:precision=f64,highshelf=f=16000:g=12:t=s:w=1:precision=f64]",
+          "preampDb": -12.6,
+          "maxWebDiffDb": 0.0284,
+          "attenuationAt1kDb": -12.6,
+          "webPeak": 0.2926246225833893,
+          "mpvPeak": 0.2926246225833893
+        },
+        "classical": {
+          "af": "lavfi=[lowshelf=f=31:g=-8.3:t=s:w=1:precision=f64,equalizer=f=62:t=q:w=1.4:g=-5.6:precision=f64,equalizer=f=125:t=q:w=1.4:g=-1.1:precision=f64,equalizer=f=250:t=q:w=1.4:g=0.3:precision=f64]",
+          "preampDb": 0,
+          "maxWebDiffDb": 0.0036,
+          "attenuationAt1kDb": 0,
+          "webPeak": 0.49909594655036926,
+          "mpvPeak": 0.49909594655036926
+        },
+        "electronic": {
+          "af": "lavfi=[volume=-12.6dB:precision=double,lowshelf=f=31:g=12:t=s:w=1:precision=f64,equalizer=f=62:t=q:w=1.4:g=8.4:precision=f64,equalizer=f=125:t=q:w=1.4:g=1.7:precision=f64,equalizer=f=250:t=q:w=1.4:g=-0.5:precision=f64]",
+          "preampDb": -12.6,
+          "maxWebDiffDb": 0.0093,
+          "attenuationAt1kDb": -12.6,
+          "webPeak": 0.11752856522798538,
+          "mpvPeak": 0.11752856522798538
+        },
+        "all-boost": {
+          "af": "lavfi=[volume=-19dB:precision=double,lowshelf=f=31:g=12:t=s:w=1:precision=f64,equalizer=f=62:t=q:w=1.4:g=12:precision=f64,equalizer=f=125:t=q:w=1.4:g=12:precision=f64,equalizer=f=250:t=q:w=1.4:g=12:precision=f64,equalizer=f=500:t=q:w=1.4:g=12:precision=f64,equalizer=f=1000:t=q:w=1.4:g=12:precision=f64,equalizer=f=2000:t=q:w=1.4:g=12:precision=f64,equalizer=f=4000:t=q:w=1.4:g=12:precision=f64,equalizer=f=8000:t=q:w=1.4:g=12:precision=f64,highshelf=f=16000:g=12:t=s:w=1:precision=f64]",
+          "preampDb": -19,
+          "maxWebDiffDb": 0.0095,
+          "attenuationAt1kDb": -19,
+          "webPeak": 0.22262974083423615,
+          "mpvPeak": 0.22262975573539734
+        },
+        "all-cut": {
+          "af": "lavfi=[lowshelf=f=31:g=-12:t=s:w=1:precision=f64,equalizer=f=62:t=q:w=1.4:g=-12:precision=f64,equalizer=f=125:t=q:w=1.4:g=-12:precision=f64,equalizer=f=250:t=q:w=1.4:g=-12:precision=f64,equalizer=f=500:t=q:w=1.4:g=-12:precision=f64,equalizer=f=1000:t=q:w=1.4:g=-12:precision=f64,equalizer=f=2000:t=q:w=1.4:g=-12:precision=f64,equalizer=f=4000:t=q:w=1.4:g=-12:precision=f64,equalizer=f=8000:t=q:w=1.4:g=-12:precision=f64,highshelf=f=16000:g=-12:t=s:w=1:precision=f64]",
+          "preampDb": 0,
+          "maxWebDiffDb": 0.008,
+          "attenuationAt1kDb": 0,
+          "webPeak": 0.12599602341651917,
+          "mpvPeak": 0.12599600851535797
+        },
+        "preamp-only": {
+          "af": "lavfi=[volume=-3dB:precision=double]",
+          "preampDb": -3,
+          "maxWebDiffDb": 0,
+          "attenuationAt1kDb": -3,
+          "webPeak": 0.3539728820323944,
+          "mpvPeak": 0.3539728820323944
+        }
+      }
+    },
+    {
+      "rate": 192000,
+      "presets": {
+        "loudness": {
+          "af": "lavfi=[volume=-12.6dB:precision=double,lowshelf=f=31:g=12:t=s:w=1:precision=f64,equalizer=f=62:t=q:w=1.4:g=7.6:precision=f64,equalizer=f=125:t=q:w=1.4:g=3.9:precision=f64,equalizer=f=250:t=q:w=1.4:g=2.4:precision=f64,equalizer=f=500:t=q:w=1.4:g=0.7:precision=f64,equalizer=f=1000:t=q:w=1.4:g=-0.2:precision=f64,equalizer=f=2000:t=q:w=1.4:g=-0.5:precision=f64,equalizer=f=4000:t=q:w=1.4:g=-0.9:precision=f64,equalizer=f=8000:t=q:w=1.4:g=0.5:precision=f64,highshelf=f=16000:g=12:t=s:w=1:precision=f64]",
+          "preampDb": -12.6,
+          "maxWebDiffDb": 0.098,
+          "attenuationAt1kDb": -12.6,
+          "webPeak": 0.3632236421108246,
+          "mpvPeak": 0.36322370171546936
+        },
+        "harman": {
+          "af": "lavfi=[volume=-8.9dB:precision=double,lowshelf=f=31:g=8.3:t=s:w=1:precision=f64,equalizer=f=62:t=q:w=1.4:g=5.6:precision=f64,equalizer=f=125:t=q:w=1.4:g=1.1:precision=f64,equalizer=f=250:t=q:w=1.4:g=-0.3:precision=f64]",
+          "preampDb": -8.9,
+          "maxWebDiffDb": 0.0523,
+          "attenuationAt1kDb": -8.9,
+          "webPeak": 0.17962348461151123,
+          "mpvPeak": 0.17962348461151123
+        },
+        "gentle": {
+          "af": "lavfi=[volume=-1.4dB:precision=double,lowshelf=f=31:g=-7.5:t=s:w=1:precision=f64,equalizer=f=62:t=q:w=1.4:g=-4.8:precision=f64,equalizer=f=125:t=q:w=1.4:g=-0.6:precision=f64,equalizer=f=250:t=q:w=1.4:g=0.7:precision=f64,equalizer=f=2000:t=q:w=1.4:g=0.1:precision=f64,equalizer=f=4000:t=q:w=1.4:g=-0.1:precision=f64,equalizer=f=8000:t=q:w=1.4:g=-1.2:precision=f64,highshelf=f=16000:g=0.9:t=s:w=1:precision=f64]",
+          "preampDb": -1.4,
+          "maxWebDiffDb": 0.0354,
+          "attenuationAt1kDb": -1.4,
+          "webPeak": 0.4575340449810028,
+          "mpvPeak": 0.4575340449810028
+        },
+        "live": {
+          "af": "lavfi=[volume=-12.6dB:precision=double,lowshelf=f=31:g=0.2:t=s:w=1:precision=f64,equalizer=f=62:t=q:w=1.4:g=0.4:precision=f64,equalizer=f=125:t=q:w=1.4:g=-0.2:precision=f64,equalizer=f=250:t=q:w=1.4:g=-0.6:precision=f64,equalizer=f=500:t=q:w=1.4:g=0.1:precision=f64,equalizer=f=1000:t=q:w=1.4:g=-0.3:precision=f64,equalizer=f=2000:t=q:w=1.4:g=1.9:precision=f64,equalizer=f=4000:t=q:w=1.4:g=-1.2:precision=f64,equalizer=f=8000:t=q:w=1.4:g=0.9:precision=f64,highshelf=f=16000:g=12:t=s:w=1:precision=f64]",
+          "preampDb": -12.6,
+          "maxWebDiffDb": 0.0846,
+          "attenuationAt1kDb": -12.6,
+          "webPeak": 0.3651609718799591,
+          "mpvPeak": 0.3651610016822815
+        },
+        "classical": {
+          "af": "lavfi=[lowshelf=f=31:g=-8.3:t=s:w=1:precision=f64,equalizer=f=62:t=q:w=1.4:g=-5.6:precision=f64,equalizer=f=125:t=q:w=1.4:g=-1.1:precision=f64,equalizer=f=250:t=q:w=1.4:g=0.3:precision=f64]",
+          "preampDb": 0,
+          "maxWebDiffDb": 0.0689,
+          "attenuationAt1kDb": 0,
+          "webPeak": 0.4995476007461548,
+          "mpvPeak": 0.4995476007461548
+        },
+        "electronic": {
+          "af": "lavfi=[volume=-12.6dB:precision=double,lowshelf=f=31:g=12:t=s:w=1:precision=f64,equalizer=f=62:t=q:w=1.4:g=8.4:precision=f64,equalizer=f=125:t=q:w=1.4:g=1.7:precision=f64,equalizer=f=250:t=q:w=1.4:g=-0.5:precision=f64]",
+          "preampDb": -12.6,
+          "maxWebDiffDb": 0.0829,
+          "attenuationAt1kDb": -12.6,
+          "webPeak": 0.11736995726823807,
+          "mpvPeak": 0.11736995726823807
+        },
+        "all-boost": {
+          "af": "lavfi=[volume=-19dB:precision=double,lowshelf=f=31:g=12:t=s:w=1:precision=f64,equalizer=f=62:t=q:w=1.4:g=12:precision=f64,equalizer=f=125:t=q:w=1.4:g=12:precision=f64,equalizer=f=250:t=q:w=1.4:g=12:precision=f64,equalizer=f=500:t=q:w=1.4:g=12:precision=f64,equalizer=f=1000:t=q:w=1.4:g=12:precision=f64,equalizer=f=2000:t=q:w=1.4:g=12:precision=f64,equalizer=f=4000:t=q:w=1.4:g=12:precision=f64,equalizer=f=8000:t=q:w=1.4:g=12:precision=f64,highshelf=f=16000:g=12:t=s:w=1:precision=f64]",
+          "preampDb": -19,
+          "maxWebDiffDb": 0.118,
+          "attenuationAt1kDb": -19,
+          "webPeak": 0.22456076741218567,
+          "mpvPeak": 0.22456078231334686
+        },
+        "all-cut": {
+          "af": "lavfi=[lowshelf=f=31:g=-12:t=s:w=1:precision=f64,equalizer=f=62:t=q:w=1.4:g=-12:precision=f64,equalizer=f=125:t=q:w=1.4:g=-12:precision=f64,equalizer=f=250:t=q:w=1.4:g=-12:precision=f64,equalizer=f=500:t=q:w=1.4:g=-12:precision=f64,equalizer=f=1000:t=q:w=1.4:g=-12:precision=f64,equalizer=f=2000:t=q:w=1.4:g=-12:precision=f64,equalizer=f=4000:t=q:w=1.4:g=-12:precision=f64,equalizer=f=8000:t=q:w=1.4:g=-12:precision=f64,highshelf=f=16000:g=-12:t=s:w=1:precision=f64]",
+          "preampDb": 0,
+          "maxWebDiffDb": 0.1165,
+          "attenuationAt1kDb": 0,
+          "webPeak": 0.1249125674366951,
+          "mpvPeak": 0.1249125525355339
+        },
+        "preamp-only": {
+          "af": "lavfi=[volume=-3dB:precision=double]",
+          "preampDb": -3,
+          "maxWebDiffDb": 0,
+          "attenuationAt1kDb": -3,
+          "webPeak": 0.3539728820323944,
+          "mpvPeak": 0.3539728820323944
+        }
+      }
+    }
+  ],
+  "clipping": {
+    "base": {
+      "peak": 1,
+      "peakDb": 0,
+      "clippedPercent": 0.04166666666666667
+    },
+    "allBoostNoPreamp": {
+      "peak": 6.798013210296631,
+      "peakDb": 16.647640083885676,
+      "clippedPercent": 69.28194444444445
+    },
+    "allBoostPreampMinus19": {
+      "peak": 0.7627496719360352,
+      "peakDb": -2.3523594095721436,
+      "clippedPercent": 0
+    },
+    "webAllBoostPreampMinus19Peak": 0.762762,
+    "webInputFrames": 144000
+  },
+  "preampOnly": {
+    "preset": {
+      "preampDb": -3,
+      "gains": [
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0
+      ]
+    },
+    "basePeak": 1,
+    "outPeak": 0.7079457640647888,
+    "ratioDb": -3
+  },
+  "sixChannel": {
+    "baseChannels": 6,
+    "outChannels": 6,
+    "perChannelRatioDb": [
+      -6,
+      -6,
+      -6,
+      -6,
+      -6,
+      -6
+    ]
+  },
+  "doppler": {
+    "note": "DoP clears af via existing hifiMpvSession tests; not runnable without an exclusive DSD device in P0."
+  },
+  "checks": {
+    "maxWebDiffDb": 0.118,
+    "maxPreampErrorDb": 0,
+    "failedCells": [],
+    "allMpvRendersOk": true,
+    "maxWebDiffLe0_2Db": true,
+    "maxPreampErrorLe0_1Db": true,
+    "fullScaleNoPreampClips": true,
+    "fullScaleAutoPreampHeadroom": true,
+    "preampOnlyMinus3Db": true,
+    "sixChannelPreserved": true,
+    "passed": true
+  }
+}

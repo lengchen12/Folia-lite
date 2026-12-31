@@ -72,7 +72,7 @@
 - 只有**均衡器也为空且效果链也为空**时，`af` 才为空串，逐位直通结论才成立；均衡器或任一支持的 effect 实际生效，信号链结论都不能显示逐位直通。
 - **多声道**：均衡器、高低通、压缩器是数字滤波，P0 要证明 6 声道输入时声道数保持不变；`width` 会强改 2 声道，与 Web 一致但会破坏 HiFi 多声道透传，所以 Phase 1 对非 2 声道直接跳过并告知；绝不静默降混。`width` 的声道判定由渲染端从已有源信息（本地 `audioFormat.channels`、Navidrome `channelCount`）带进 HiFi load 请求，主进程保存到当前曲目条目；拿不到声道数时按不适用处理。
 - **DoP**：沿用均衡器定案——真正走 DoP 的曲目清空**整个** `af`（均衡器 + 效果链），避免 lavfi 失败日志，不自动切 `dsdMode`、不改 `--audio-spdif`；PCM 曲目在 `--audio-spdif=dsd` 下仍照常挂滤镜。DoP 曲目上信号链不宣称效果已处理。
-- **削波**：`punch` 的 makeup 和 EQ 提升都可能削波。v1 不自动加 preamp，沿用「保持与 Web 一致」；P0 记录峰值与 Web 的差异，是否统一加 headroom 以后另议。
+- **削波**：`punch` 的 makeup 和 EQ 提升都可能削波。EQ 侧的静态 preamp 已于 2026-12-31 按 [equalizer-preamp-presets.md](equalizer-preamp-presets.md) 实装（自动或手动，见 [equalizer-preamp-p0.md](equalizer-preamp-p0.md)）；`punch` 的 makeup 不包含在 EQ preamp 内，与 Web 一样可能削波。P0 记录峰值与 Web 的差异，是否另加 punch headroom 以后另议。
 - **状态标签**（UI 显示，不是第二份设置）：
   - `HiFi 支持`：可编辑；总开关打开且非中性时在 HiFi 生效；
   - `仅 Web`：在 Web 正常生效；HiFi 下控件禁用并带说明；值保留；

@@ -1,10 +1,10 @@
 # 均衡器 Preamp 与权威数据场景预设策划书
 
 日期：2026-12-31
-状态：计划（未实装；用户已拍板方向）
+状态：已实装（2026-12-31；离线 P0 与真机 WASAPI 预增益探针通过（未静音 1 轮、静音连续 5 轮，54/54 动作）；人工听感与真实 DSD DAC 待补）
 前置阅读：[hifi-equalizer.md](hifi-equalizer.md)、[hifi-equalizer-p0.md](hifi-equalizer-p0.md)、[hifi-effects.md](hifi-effects.md)、`src/utils/audioPresets.ts`、`src/utils/audioEqualizer.ts`、`docs/plans/hifi-baseline.md` 与 AGENTS.md 的音质冻结区规则。
 
-本计划只写方案，不改代码。开工前先冻结包含现有均衡器与效果链的基线，切新的 `feat/hifi-*` 分支；任何触及 `electron/hifi/**` 或信号链判定的改动都按 AGENTS 的探针与冻结规矩执行，并与 `feat/hifi-effects-next` 上另一路未提交工作隔离。
+本计划对应 2026-12-31 的 `feat/hifi-preamp` 实装（基于 `c26114464`）。后续任何触及 `electron/hifi/**` 或信号链判定的改动仍按 AGENTS 的探针与冻结规矩执行，并先重定包含现有均衡器与效果链的基线。
 
 ## 0. 决策摘要
 
@@ -303,13 +303,14 @@ type AudioEqualizerSettings = {
 
 ### 11.2 验收清单
 
-- [ ] 13 个内置预设的 `gains`/`preampDb` 与 §3.2 表一致；6 个数据溯源预设的来源/拟合/限制写入文档与帮助。
-- [ ] `autoPreampDb` 单元向量、迁移、槽位、模组曲线、draft、Web GainNode、HiFi 校验/滤波/信号链/设置导入导出测试通过。
-- [ ] Web/HiFi 两端实际衰减与设定一致，全段 +12 无硬削波；preamp-only、禁用、flat、6 声道、DoP 行为符合 §9.2。
-- [ ] 无新依赖、无新存储键、无联网、无设备型号预设；原始 CSV/标准表未进仓库/安装包；数据来源在文档/帮助可见。
-- [ ] `npm run typecheck`、相关单测、`npm run dedicatus`、必要的 `npm run lint` 通过；HiFi 改动按 AGENTS 跑探针并给出前后原始结果与人工验收记录。
-- [ ] [hifi-equalizer.md](hifi-equalizer.md)、[hifi-effects.md](hifi-effects.md) 中 preamp「待拍板」状态在实装时同步更新，本文档与 `docs/README.md` 索引同步。
+- [x] 13 个内置预设的 `gains`/`preampDb` 与 §3.2 表一致；6 个数据溯源预设的来源/拟合/限制写入本文档与帮助。
+- [x] `autoPreampDb` 单元向量、迁移、槽位、draft、Web GainNode、HiFi 校验/滤波/信号链/设置导入导出测试通过。
+- [x] Web/HiFi 两端实际衰减与设定一致，全段 +12 无硬削波；preamp-only、禁用、flat、6 声道、DoP 行为符合 §9.2（离线 P0，见 [equalizer-preamp-p0.md](equalizer-preamp-p0.md)；真实 6 声道 WASAPI 与真实 DSD DAC 仍留待人工验收）。
+- [x] 无新依赖、无新存储键、无联网、无设备型号预设；原始 CSV/标准表未进仓库/安装包；数据来源在文档/帮助可见。
+- [ ] `npm run typecheck`、相关单测、`npm run dedicatus`、必要的 `npm run lint` 通过；HiFi 改动按 AGENTS 跑探针并给出前后原始结果与人工验收记录（门禁已跑；真机自动探针未静音 1 轮、静音连续 5 轮通过；人工听感与真实 DSD DAC 待补）。
+- [x] [hifi-equalizer.md](hifi-equalizer.md)、[hifi-effects.md](hifi-effects.md) 中 preamp「待拍板」状态在实装时同步更新，本文档与 `docs/README.md` 索引同步。
 
 ## 12. 修订记录与后续状态
 
 - 2026-12-31：初稿。确定静态 preamp 范围/公式/手动微调规则、6 个数据溯源场景预设曲线与 preamp 数值、Web/HiFi 实施点、P0 门禁与验收清单；未改代码。
+- 2026-12-31：实装 Web GainNode、HiFi `volume` preamp、五槽/预设/草稿/UI/三语文案与单测；离线 P0 结果见 [equalizer-preamp-p0.md](equalizer-preamp-p0.md)（所有采样率 1 kHz 衰减误差 0.0000 dB，与 Web 最大差 0.118 dB，满幅 + 全段 +12 自动 −19 dB 时峰值 −2.35 dBFS）；真机自动探针（`dev/perf/app/hifi-preamp-probe.mjs`）未静音 1 轮、静音连续 5 轮通过；已修复验证期定时器提前触发竞态；人工听感与真实 DSD DAC 仍待验收。

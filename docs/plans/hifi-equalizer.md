@@ -199,8 +199,9 @@ equalizer?: {
 
 ### 3.7 响度、削波与 preamp
 
-- 均衡器增益上限 ±12 dB，提升段在满幅素材上可能削波。v1 不自动加 preamp（保持与 Web 一致，不改变相对响度）。
-- P0 实测：满幅输入 + 全段 +12 dB 时，mpv float 中间峰值 +16.65 dBFS（69.3% 采样超过 1），`s32` 输出硬削波（69.3% 采样顶满）。尚未做 Web 与 HiFi 的削波波形对比，也尚未决定是否统一加 headroom；默认不加 preamp，作为待定项保留。
+- 均衡器增益上限 ±12 dB，提升段在满幅素材上可能削波。最初 v1 不自动加 preamp；**2026-12-31 已按 [equalizer-preamp-presets.md](equalizer-preamp-presets.md) 实装静态 preamp**（Web GainNode 与 HiFi `af` 最前面的 `volume=<dB>:precision=double`），自动值按曲线峰值加 0.5 dB headroom 计算，手动范围 −24…0 dB；旧设置首次加载按 gains 自动补算。
+- 原 P0 对照（无 preamp）：满幅输入 + 全段 +12 dB 时，mpv float 峰值 +16.65 dBFS（69.3% 采样超过 1），`s32` 输出硬削波。实装 preamp 后同一输入自动 −19.0 dB，mpv 峰值 0.762750（−2.352 dBFS / 0% 采样顶满），Web 峰值 0.762758；两端 44.1/48/96/192 kHz 频响差最大 0.118 dB。完整读数见 [equalizer-preamp-p0.md](equalizer-preamp-p0.md)。
+- 发布说明必须说明响度变化：升级后旧均衡器设置首次加载会按曲线自动补上 preamp，相对 flat 最多约 −12.6 dB；不做自动补偿，保留「恢复自动」与手动微调。
 
 ### 3.8 UI 与状态具体改动
 
@@ -286,7 +287,7 @@ equalizer?: {
 剩余门禁（Phase 0 已通过；以下为后续产品/验收确认）：
 
 1. **192 kHz 频响口径（已拍板）**：192 kHz 纳入 0.5 dB 频段中心 / 1.0 dB 全频带硬门禁。链上每段 `precision=f64` 后 44.1/48/96/192 kHz 全部配置误差 0.0000 dB，真实 WASAPI 独占/共享 f64 热更新通过（静音）；f64 的 CPU 开销继续在 Phase 3 探针中观察。
-2. **削波/preamp**：满幅 + 全段 +12 dB 会削波（s32 顶满）。是否保持「v1 不加 preamp」，还是另外设计两端统一的 headroom？（建议：先不加，保持与 Web 一致，后续视需要单独立项。）
+2. **削波/preamp（已落地）**：按「[equalizer-preamp-presets.md](equalizer-preamp-presets.md)」实装两端统一的静态 preamp 与自动 preamp；P0 读数在 [equalizer-preamp-p0.md](equalizer-preamp-p0.md)。剩余仅真机未静音探针/人工听感与真实 DSD DAC 验收，不再保留「是否加 preamp」的待定项。
 3. **Phase 3 未静音验收**：P0 真实 WASAPI 测试全程 `--mute=yes`，尚未有人耳听感与 loopback 证据；必须按 AGENTS 在 `dev/perf/app/` 跑 ≥50 次真实拖动探针并人工试听，失败时按 §3.4 原则暂停/降级，不能用 P0 的日志结论代替。
 
 ## 7. 工作量估算（仅供排期参考）
