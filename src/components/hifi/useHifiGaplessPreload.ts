@@ -125,6 +125,8 @@ export function useHifiGaplessPreload({ handleNextTrack, playSong, loopMode, isF
     const current = useHifiTrackStore(state => state.current);
     const loadState = useHifiTrackStore(state => state.loadState);
     const nextSongKey = useHifiTrackStore(state => state.next?.songKey ?? null);
+    const nextReplayGainMode = useHifiTrackStore(state => state.next?.replayGainMode ?? null);
+    const replayGainMode = usePlaybackStore(state => state.replayGainMode);
     const engineTrackKey = useHifiEngineStore(state => state.engine?.trackKey ?? null);
     const engineStatus = useHifiEngineStore(state => state.engine?.status ?? null);
     // hifiRouteFor 自己读这些 store；订阅它们只是为了在设置、运行时或熔断变了时重新判一次。
@@ -153,8 +155,8 @@ export function useHifiGaplessPreload({ handleNextTrack, playSong, loopMode, isF
 
     // 排着的不是现在该排的那首（或者现在什么都不该排）：撤掉。
     useEffect(() => {
-        if (nextSongKey !== null && nextSongKey !== desiredKey) void clearNextHifiTrack();
-    }, [desiredKey, nextSongKey]);
+        if (nextSongKey !== null && (nextSongKey !== desiredKey || nextReplayGainMode !== replayGainMode)) void clearNextHifiTrack();
+    }, [desiredKey, nextReplayGainMode, nextSongKey, replayGainMode]);
 
     // 该排的那首还没排上：条件持续满 GAPLESS_PRELOAD_DELAY_MS 再读它的源、交给 mpv。中途任何一项变了就重新计时。
     useEffect(() => {
@@ -178,7 +180,7 @@ export function useHifiGaplessPreload({ handleNextTrack, playSong, loopMode, isF
             cancelled = true;
             clearTimeout(timer);
         };
-    }, [desiredKey, nextSongKey, trackKey]);
+    }, [desiredKey, nextSongKey, replayGainMode, trackKey]);
 
     // mpv 接上了预载的那一首（hifiGapless 把它换成了当前曲目），以及 playSong 认领了它。
     useEffect(() => useHifiTrackStore.subscribe((state, previous) => {

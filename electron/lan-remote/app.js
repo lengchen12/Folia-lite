@@ -1482,7 +1482,7 @@
         if (!available) {
             hint = VOCAL_REASON_TEXT[vocal.reason] || '人声分离尚不可用';
         } else if (mode === 'original') {
-            hint = `原始输出 · ${route === 'hifi' ? 'HiFi 独占' : 'Web 引擎'}${route === 'web' ? ' · 均衡器可用' : ''}`;
+            hint = `原始输出 · ${route === 'hifi' ? 'HiFi 独占' : 'Web 引擎'} · 均衡器可用`;
         } else if (phase === 'waiting' || phase === 'separating') {
             hint = `正在分离人声…${progressText}${route === 'hifi' ? '（将切到 Web 引擎）' : ''}`;
         } else if (phase === 'failed') {

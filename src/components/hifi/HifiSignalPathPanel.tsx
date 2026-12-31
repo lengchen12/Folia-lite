@@ -43,6 +43,7 @@ const VALUE_PRESERVING_LOOK = { icon: BadgeInfo, className: 'text-[color:var(--s
 const STATUS_CHIP_CLASS: Record<HifiSignalStageStatus, string> = {
     passthrough: 'bg-[color-mix(in_srgb,var(--st-ok)_14%,transparent)] text-[color:var(--st-ok)]',
     converted: 'bg-[color-mix(in_srgb,var(--st-warn)_14%,transparent)] text-[color:var(--st-warn)]',
+    partial: 'bg-[color-mix(in_srgb,var(--st-accent)_14%,transparent)] text-[color:var(--st-accent)]',
     bypassed: 'bg-[var(--st-fill)] text-[color:var(--st-t2)]',
     unknown: 'bg-[var(--st-fill)] text-[color:var(--st-t3)]',
 };
@@ -50,6 +51,7 @@ const STATUS_CHIP_CLASS: Record<HifiSignalStageStatus, string> = {
 const STATUS_DOT_CLASS: Record<HifiSignalStageStatus, string> = {
     passthrough: 'bg-[var(--st-ok)]',
     converted: 'bg-[var(--st-warn)]',
+    partial: 'bg-[var(--st-accent)]',
     bypassed: 'bg-[var(--st-t3)]',
     unknown: 'bg-[var(--st-line2)]',
 };
@@ -136,7 +138,15 @@ const HifiSignalPathPanel: React.FC = () => {
 
     const look = path ? (isValuePreservingPath(path) ? VALUE_PRESERVING_LOOK : VERDICT_LOOK[path.verdict]) : null;
     const deviceLabel = path && audioDeviceLabel && path.output.device === audioDevice ? audioDeviceLabel : null;
-    const equalizerHandled = path?.verdict === 'native-processed';
+    const native = path?.nativeProcessing
+        ?? (path?.verdict === 'native-processed' ? { audioGain: false, equalizer: true, effects: false } : null);
+    const nativeHandled = Boolean(native && (native.audioGain || native.equalizer || native.effects));
+    const bypassedItems = (path?.bypassedEffects ?? [])
+        .map(id => t(`audioWorkspace.equalizerEffect.${id}`))
+        .join('、');
+    const footerParts = [t(isHifiRoute ? (nativeHandled ? 'hifi.signal.equalizerNote' : 'hifi.signal.bypassedNote') : 'hifi.web.note')];
+    if (isHifiRoute && bypassedItems) footerParts.push(t('hifi.signal.effectsBypassed', { items: bypassedItems }));
+    if (isHifiRoute && path?.widthSkipped) footerParts.push(t('hifi.signal.widthSkippedNote'));
 
     // 一直画同一个 Sheet，关上时它还能带着最后的内容退场。
     return (
@@ -146,7 +156,7 @@ const HifiSignalPathPanel: React.FC = () => {
             size="m"
             title={t(isHifiRoute ? 'hifi.signal.title' : 'hifi.web.title')}
             subtitle={(isHifiRoute ? songName : webSongName) ?? undefined}
-            footerNote={t(isHifiRoute ? (equalizerHandled ? 'hifi.signal.equalizerNote' : 'hifi.signal.bypassedNote') : 'hifi.web.note')}
+            footerNote={footerParts.join(' ')}
         >
             {!isHifiRoute && <WebAudioSignalPath />}
             {path && look && (

@@ -86,6 +86,8 @@ const engineState = (trackKey: string): HifiEngineState => ({
     audioDevice: 'wasapi/{d10}',
     exclusive: true,
     spdif: null,
+    nativeProcessing: { audioGain: false, equalizer: false, effects: false },
+    appliedAf: '',
     volume: 100,
     track: { codec: 'flac', codecDesc: null, decoder: 'flac', demuxSamplerate: 96000, demuxChannelCount: 2, demuxBitrate: null, formatName: 'flac' },
     next: null,
@@ -221,6 +223,12 @@ describe('the HiFi player surfaces', () => {
                 audioEqualizerModCurveSuspended: false,
             }));
             playOnHifi();
+            act(() => {
+                const engine = useHifiEngineStore.getState().engine!;
+                useHifiEngineStore.setState({
+                    engine: { ...engine, nativeProcessing: { audioGain: false, equalizer: true, effects: false }, appliedAf: 'lavfi=[equalizer=f=31:t=q:w=1.4:g=3]' },
+                });
+            });
             draw(React.createElement(HifiBadge));
             const badge = place.querySelector('button')!;
             expect(badge.getAttribute('data-hifi-verdict')).toBe('native-processed');
@@ -435,10 +443,55 @@ describe('the HiFi player surfaces', () => {
                 }));
             });
             playOnHifi();
+            act(() => {
+                const engine = useHifiEngineStore.getState().engine!;
+                useHifiEngineStore.setState({
+                    engine: { ...engine, nativeProcessing: { audioGain: false, equalizer: true, effects: false }, appliedAf: 'lavfi=[equalizer=f=31:t=q:w=1.4:g=3]' },
+                });
+            });
             draw(React.createElement(AudioEqualizerDialog, { isDaylight: false }));
-            expect(place.querySelector('[role="note"]')!.textContent).toContain(i18n.t('hifi.player.bypassNoticeTitleActive'));
-            expect(place.querySelector('[role="note"]')!.textContent).toContain(i18n.t('hifi.player.bypassNoticeBodyActive'));
+            expect(place.querySelector('[role="note"]')!.textContent).toContain(i18n.t('hifi.player.bypassNoticeTitleList', {
+                items: i18n.t('hifi.player.bypassNoticeItemEqualizer'),
+            }));
+            expect(place.querySelector('[role="note"]')!.textContent).toContain(i18n.t('hifi.player.bypassNoticeBodyEqualizer'));
             expect(place.querySelector('[role="note"]')!.textContent).not.toContain(i18n.t('hifi.player.bypassNoticeTitle'));
+        });
+
+        it('names only the native stages that are actually processing', () => {
+            playOnHifi();
+            act(() => {
+                const engine = useHifiEngineStore.getState().engine!;
+                useHifiEngineStore.setState({
+                    engine: { ...engine, nativeProcessing: { audioGain: true, equalizer: false, effects: true }, appliedAf: 'lavfi=[volume=0.5]' },
+                });
+            });
+            draw(React.createElement(AudioEqualizerDialog, { isDaylight: false }));
+            const note = place.querySelector('[role="note"]')!.textContent ?? '';
+            expect(note).toContain(i18n.t('hifi.player.bypassNoticeTitleList', {
+                items: [
+                    i18n.t('hifi.player.bypassNoticeItemAudioGain'),
+                    i18n.t('hifi.player.bypassNoticeItemEffects'),
+                ].join(i18n.t('hifi.player.bypassNoticeListSeparator')),
+            }));
+            expect(note).toContain(i18n.t('hifi.player.bypassNoticeBodyEffects'));
+            expect(note).not.toContain(i18n.t('hifi.player.bypassNoticeItemEqualizer'));
+            expect(note).not.toContain(i18n.t('hifi.player.bypassNoticeBodyEqualizer'));
+        });
+
+        it('does not claim the equalizer is active when only effects run', () => {
+            playOnHifi();
+            act(() => {
+                const engine = useHifiEngineStore.getState().engine!;
+                useHifiEngineStore.setState({
+                    engine: { ...engine, nativeProcessing: { audioGain: false, equalizer: false, effects: true }, appliedAf: 'lavfi=[stereotools=width=1.2]' },
+                });
+            });
+            draw(React.createElement(AudioEqualizerDialog, { isDaylight: false }));
+            const note = place.querySelector('[role="note"]')!.textContent ?? '';
+            expect(note).toContain(i18n.t('hifi.player.bypassNoticeTitleList', {
+                items: i18n.t('hifi.player.bypassNoticeItemEffects'),
+            }));
+            expect(note).not.toContain(i18n.t('hifi.player.bypassNoticeItemEqualizer'));
         });
 
         it('does not claim the equalizer is active on a DoP DSD track, where mpv clears af', () => {
@@ -465,7 +518,9 @@ describe('the HiFi player surfaces', () => {
             draw(React.createElement(AudioEqualizerDialog, { isDaylight: false }));
             const note = place.querySelector('[role="note"]')!.textContent;
             expect(note).toContain(i18n.t('hifi.player.bypassNoticeTitle'));
-            expect(note).not.toContain(i18n.t('hifi.player.bypassNoticeTitleActive'));
+            expect(note).not.toContain(i18n.t('hifi.player.bypassNoticeTitleList', {
+                items: i18n.t('hifi.player.bypassNoticeItemEqualizer'),
+            }));
         });
 
         it('has no notice and nothing out of reach on the web route', () => {
@@ -477,17 +532,77 @@ describe('the HiFi player surfaces', () => {
     });
 
     describe('the ReplayGain row', () => {
-        const row = () => React.createElement(ReplayGainControl, { values: { trackGain: -6.2 }, mode: 'track', onChangeMode: vi.fn() });
+        const row = (
+            values: { trackGain?: number; albumGain?: number } = { trackGain: -6.2 },
+            mode: 'off' | 'auto' | 'track' | 'album' = 'track',
+        ) => React.createElement(ReplayGainControl, { values, mode, onChangeMode: vi.fn() });
 
-        it('says it is bypassed on HiFi, beside the measured gain', () => {
+        it('shows the fixed gain applied by HiFi, beside the measured gain', () => {
             playOnHifi();
+            act(() => {
+                const engine = useHifiEngineStore.getState().engine!;
+                useHifiEngineStore.setState({ engine: { ...engine, audioGainDb: -6.2 } });
+            });
             draw(row());
-            expect(place.textContent).toContain(`${i18n.t('hifi.player.replayGainBypassed')} · ${i18n.t('localMusic.replayGainTrack')} -6.2 dB`);
+            expect(place.textContent).toContain(`${i18n.t('hifi.player.audioGainApplied', { gain: '-6.2 dB' })} · ${i18n.t('localMusic.replayGainTrack')} -6.2 dB`);
+        });
+
+        it('shows pending until the engine reports a gain for the play', () => {
+            playOnHifi();
+            act(() => {
+                const engine = useHifiEngineStore.getState().engine!;
+                useHifiEngineStore.setState({ engine: { ...engine, trackKey: 'local:2#other' } });
+            });
+            draw(row());
+            expect(place.textContent).toContain(i18n.t('hifi.player.audioGainPending'));
+            expect(place.textContent).not.toContain(i18n.t('hifi.player.audioGainApplied', { gain: '-6.2 dB' }));
+        });
+
+        it('shows the applied 0.0 dB when the song has no ReplayGain tags', () => {
+            playOnHifi();
+            draw(row({}, 'auto'));
+            expect(place.textContent).toContain(i18n.t('hifi.player.audioGainApplied', { gain: '0.0 dB' }));
+            expect(place.textContent).not.toContain(i18n.t('hifi.player.audioGainPending'));
+        });
+
+        it('shows unavailable for a fixed mode without tags once the engine reports', () => {
+            playOnHifi();
+            draw(row({}, 'track'));
+            expect(place.textContent).toContain(i18n.t('localMusic.replayGainUnavailable'));
+            expect(place.textContent).not.toContain(i18n.t('hifi.player.audioGainPending'));
+        });
+
+        it('shows off without waiting for the engine', () => {
+            playOnHifi();
+            draw(row({ trackGain: -6.2 }, 'off'));
+            expect(place.textContent).toContain(i18n.t('hifi.player.audioGainOff'));
+            expect(place.textContent).not.toContain(i18n.t('hifi.player.audioGainPending'));
+        });
+
+        it('says fixed gain is bypassed in DoP instead of applied or pending', () => {
+            playOnHifi();
+            act(() => {
+                useHifiSettingsStore.setState({ dsdMode: 'dop' });
+                useHifiTrackStore.setState({ sourceSpec: { ...spec, isDsd: true, bitDepth: 1, dsdRate: 2822400 } });
+                const engine = useHifiEngineStore.getState().engine!;
+                useHifiEngineStore.setState({
+                    engine: {
+                        ...engine,
+                        spdif: 'dsd',
+                        audioParams: params('s32', 176400),
+                        audioOutParams: params('s32', 176400),
+                        audioGainDb: -6.2,
+                    },
+                });
+            });
+            draw(row());
+            expect(place.textContent).toContain(i18n.t('hifi.player.audioGainBypassedDop'));
+            expect(place.textContent).not.toContain(i18n.t('hifi.player.audioGainApplied', { gain: '-6.2 dB' }));
         });
 
         it('shows only the measured gain on the web route', () => {
             draw(row());
-            expect(place.textContent).not.toContain(i18n.t('hifi.player.replayGainBypassed'));
+            expect(place.textContent).not.toContain(i18n.t('hifi.player.audioGainApplied', { gain: '-6.2 dB' }));
         });
     });
 });

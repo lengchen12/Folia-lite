@@ -1,4 +1,4 @@
-import type { HifiDsdMode, HifiEngineState, HifiMpvAudioParams, HifiOutputProbe, HifiSignalConversion, HifiSignalFormat, HifiSignalPath, HifiSignalStage, HifiSignalStageStatus, HifiSignalVerdict, HifiSourceSpec } from '../../types/hifi';
+import type { HifiDsdMode, HifiEngineState, HifiMpvAudioParams, HifiNativeProcessing, HifiOutputProbe, HifiSignalConversion, HifiSignalFormat, HifiSignalPath, HifiSignalStage, HifiSignalStageStatus, HifiSignalVerdict, HifiSourceSpec } from '../../types/hifi';
 import { isPipewireOutputDriver } from './hifiEngineRules';
 import { buildSystemFindings } from './signalPathSystem';
 
@@ -19,6 +19,8 @@ export type SignalPathEngineState = Pick<
     | 'fallbackReason'
     | 'fallbackScope'
     | 'spdif'
+    | 'nativeProcessing'
+    | 'audioGainDb'
     | 'volume'
     | 'track'
 >;
@@ -32,6 +34,12 @@ export type SignalPathSettings = {
     equalizerActive?: boolean;
     /** Phase 1 原生效果链是否有支持项在 mpv 滤镜链里处理（总开关开、至少一项非中性，且不是 DoP 曲目）。 */
     effectsActive?: boolean;
+    /** 主进程实际生效的原生处理摘要；给出时优先于上面的本地布尔（不再自己猜）。 */
+    nativeProcessing?: HifiNativeProcessing;
+    /** 当前被绕过的仅 Web 效果 id。 */
+    bypassedEffects?: string[];
+    /** 宽度效果是否因曲目不是双声道而被跳过。 */
+    widthSkipped?: boolean;
 };
 
 type SampleFormatKind = 'int' | 'float' | 'spdif' | 'other';
@@ -173,6 +181,10 @@ const isSharedOutput = (ao: string | null, device: string | null, exclusive: boo
  * 链路上显示的是听的人调的应用音量，即 (v/100)³·100，取整。
  */
 const appVolumePercent = (mpvVolume: number) => Math.round(((mpvVolume / 100) ** 3) * 100);
+const formatGainDb = (db: number) => {
+    const rounded = Math.abs(db) < 0.05 ? 0 : Math.round(db * 10) / 10;
+    return `${rounded > 0 ? '+' : ''}${rounded.toFixed(1)} dB`;
+};
 
 const outputDetail = (ao: string | null, device: string | null): string | null => {
     if (!ao) return device;
@@ -259,8 +271,24 @@ export const buildSignalPath = (
         format: null,
         detail: volumeApplied ? `${appVolumePercent(mpvState.volume)}%` : null,
     };
+    // 音频增益（ReplayGain）：主进程报告的实际 af 里挂了 volume=<增益>。DoP 不走软件增益。
+    const gainFromState = typeof mpvState.audioGainDb === 'number'
+        && Number.isFinite(mpvState.audioGainDb)
+        && Math.abs(mpvState.audioGainDb) > 0.0005;
+    const audioGainApplied = (settings.nativeProcessing ? settings.nativeProcessing.audioGain : gainFromState) && !dop;
+    const audioGainStage: HifiSignalStage | null = audioGainApplied
+        ? {
+            id: 'audioGain',
+            status: 'converted',
+            conversions: ['audioGain'],
+            format: null,
+            detail: typeof mpvState.audioGainDb === 'number' && Number.isFinite(mpvState.audioGainDb)
+                ? formatGainDb(mpvState.audioGainDb)
+                : null,
+        }
+        : null;
     // DoP 是 DSD 比特流直通，mpv 不会（也不能）给它挂 lavfi 均衡器；主进程会把 af 清空。
-    const equalizerApplied = settings.equalizerActive === true && !dop;
+    const equalizerApplied = (settings.nativeProcessing ? settings.nativeProcessing.equalizer : settings.equalizerActive === true) && !dop;
     const equalizerStage: HifiSignalStage | null = equalizerApplied
         ? {
             id: 'equalizer',
@@ -270,11 +298,12 @@ export const buildSignalPath = (
             detail: null,
         }
         : null;
-    const effectsApplied = settings.effectsActive === true && !dop;
+    const effectsApplied = (settings.nativeProcessing ? settings.nativeProcessing.effects : settings.effectsActive === true) && !dop;
+    const effectsPartial = effectsApplied && ((settings.bypassedEffects?.length ?? 0) > 0 || settings.widthSkipped === true);
     const effectsStage: HifiSignalStage | null = effectsApplied
         ? {
             id: 'effects',
-            status: 'converted',
+            status: effectsPartial ? 'partial' : 'converted',
             conversions: ['effects'],
             format: null,
             detail: null,
@@ -308,6 +337,7 @@ export const buildSignalPath = (
     const mpvConversions = [
         ...decodeConversions,
         ...processConversions,
+        ...(audioGainStage ? ['audioGain' as const] : []),
         ...(equalizerStage ? ['equalizer' as const] : []),
         ...(effectsStage ? ['effects' as const] : []),
         ...outputConversions,
@@ -317,10 +347,10 @@ export const buildSignalPath = (
         // 没有实际输出格式，或者没有解码格式可比，就判断不了。
         if (!out || (!input && !dop)) return 'unknown';
         if (dop) return 'dop';
-        if (equalizerStage || effectsStage) {
-            // 均衡器 / 原生效果链只改自己的那几步；仍被系统混音、或还叠了别的 mpv 转换时，不能挂「原生独占 + 处理」的高档。
+        if (audioGainStage || equalizerStage || effectsStage) {
+            // 音频增益 / 均衡器 / 原生效果链只改自己的那几步；仍被系统混音、或还叠了别的 mpv 转换时，不能挂「原生独占 + 处理」的高档。
             if (shared || (system && !system.ratePasses)) return 'shared-mixer';
-            if (mpvConversions.some(conversion => conversion !== 'equalizer' && conversion !== 'effects' && conversion !== 'shared-mixer' && conversion !== 'volume')) {
+            if (mpvConversions.some(conversion => conversion !== 'audioGain' && conversion !== 'equalizer' && conversion !== 'effects' && conversion !== 'shared-mixer' && conversion !== 'volume')) {
                 return 'converted';
             }
             return 'native-processed';
@@ -338,6 +368,7 @@ export const buildSignalPath = (
         transportStage,
         decodeStage,
         processStage,
+        ...(audioGainStage ? [audioGainStage] : []),
         ...(equalizerStage ? [equalizerStage] : []),
         ...(effectsStage ? [effectsStage] : []),
         outputStage,
@@ -358,5 +389,13 @@ export const buildSignalPath = (
             fallbackScope: mpvState.fallbackScope,
         },
         system: system?.report ?? null,
+        ...(settings.nativeProcessing
+            ? { nativeProcessing: { audioGain: audioGainApplied, equalizer: equalizerApplied, effects: effectsApplied } }
+            : {}),
+        ...(audioGainStage
+            ? { audioGainDb: mpvState.audioGainDb ?? null }
+            : {}),
+        ...(settings.bypassedEffects ? { bypassedEffects: settings.bypassedEffects } : {}),
+        ...(settings.widthSkipped !== undefined ? { widthSkipped: settings.widthSkipped } : {}),
     };
 };

@@ -1,4 +1,4 @@
-import type { HifiAudioServiceResult, HifiClockUpdate, HifiDevice, HifiEffectsConfig, HifiEngineConfig, HifiEngineState, HifiEqualizerConfig, HifiErrorCode, HifiErrorEvent, HifiLoadRequest, HifiLoadResult, HifiOutputProbe, HifiRuntimeStatus } from '../../types/hifi';
+import type { HifiAudioGainConfig, HifiAudioServiceResult, HifiClockUpdate, HifiDevice, HifiEffectsConfig, HifiEngineConfig, HifiEngineState, HifiEqualizerConfig, HifiErrorCode, HifiErrorEvent, HifiLoadRequest, HifiLoadResult, HifiOutputProbe, HifiRuntimeStatus } from '../../types/hifi';
 import type { HifiEngineStore } from './hifiEngineStore';
 import type { HifiSourceResponder } from './hifiSourceResponder';
 
@@ -135,6 +135,16 @@ const isSameEngineEffects = (
         && a.punch === b.punch;
 };
 
+const isSameEngineAudioGain = (
+    a: HifiAudioGainConfig | null | undefined,
+    b: HifiAudioGainConfig | null | undefined,
+) => {
+    if (!a || !b) {
+        return !a && !b;
+    }
+    return a.enabled === b.enabled && a.gainDb === b.gainDb;
+};
+
 /** 两份配置对主进程是否一样；不开软件音量时 mpv 固定 100，音量不同也算一样。静音总要比：它不看软件音量开没开。 */
 export const isSameEngineConfig = (a: HifiEngineConfig, b: HifiEngineConfig) => {
     const keys = new Set([...Object.keys(a), ...Object.keys(b)] as Array<keyof HifiEngineConfig>);
@@ -143,7 +153,9 @@ export const isSameEngineConfig = (a: HifiEngineConfig, b: HifiEngineConfig) => 
             ? isSameEngineEqualizer(a.equalizer, b.equalizer)
             : key === 'effects'
                 ? isSameEngineEffects(a.effects, b.effects)
-                : Object.is(a[key], b[key]) || (key === 'volume' && !a.softwareVolume && !b.softwareVolume)
+                : key === 'audioGain'
+                    ? isSameEngineAudioGain(a.audioGain, b.audioGain)
+                    : Object.is(a[key], b[key]) || (key === 'volume' && !a.softwareVolume && !b.softwareVolume)
     ));
 };
 

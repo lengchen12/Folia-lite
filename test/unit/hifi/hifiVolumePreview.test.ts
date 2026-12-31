@@ -20,7 +20,7 @@ describe('App handlePreviewVolume on the HiFi route', () => {
     it('configures mpv with the previewed volume and the mute, only with software volume on the HiFi route', () => {
         expect(preview).toMatch(/const hifiSettings = useHifiSettingsStore\.getState\(\);/);
         expect(preview).toMatch(/if \(isHifiRoute\(\) && hifiSettings\.softwareVolume\) \{/);
-        expect(preview).toMatch(/hifiEngine\.configure\(selectHifiEngineConfig\(hifiSettings, nextVolume, isMuted, \{[\s\S]*?enabled: heardAudioEqualizer\.enabled,[\s\S]*?gains: \[\.\.\.heardAudioEqualizer\.gains\],[\s\S]*?\}, toHifiEffectsConfig\(heardAudioEqualizer\.enabled, heardAudioEqualizer\.effects\)\)\)/);
+        expect(preview).toMatch(/hifiEngine\.configure\(selectHifiEngineConfig\(hifiSettings, nextVolume, isMuted, \{[\s\S]*?enabled: heardAudioEqualizer\.enabled,[\s\S]*?gains: \[\.\.\.heardAudioEqualizer\.gains\],[\s\S]*?\}, toHifiEffectsConfig\(heardAudioEqualizer\.enabled, heardAudioEqualizer\.effects\), audioGain\)\)/);
         // The Web engine's gain still follows the drag.
         expect(preview).toMatch(/syncOutputGain\(nextVolume, 0\.015\);/);
     });

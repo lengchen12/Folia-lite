@@ -499,6 +499,38 @@ describe('buildSignalPath', () => {
         expect(both.stages.map(stage => stage.id)).toEqual(['source', 'transport', 'decode', 'process', 'equalizer', 'effects', 'output']);
     });
 
+    it('shows fixed audio gain before the equalizer and reports native processing', () => {
+        const withGain = {
+            ...settings,
+            nativeProcessing: { audioGain: true, equalizer: true, effects: false },
+        };
+        const path = buildSignalPath(
+            pcmSpec(24, 96000),
+            engine({
+                audioParams: params('s32', 96000),
+                audioOutParams: params('s32', 96000),
+                audioGainDb: -6,
+            }),
+            withGain,
+        );
+        expect(path.verdict).toBe('native-processed');
+        expect(path.conversions).toEqual(['audioGain', 'equalizer']);
+        expect(path.stages.map(stage => stage.id)).toEqual(['source', 'transport', 'decode', 'process', 'audioGain', 'equalizer', 'output']);
+        expect(path.stages[4]).toEqual({
+            id: 'audioGain', status: 'converted', conversions: ['audioGain'], format: null, detail: '-6.0 dB',
+        });
+        expect(path.nativeProcessing).toEqual({ audioGain: true, equalizer: true, effects: false });
+        expect(path.audioGainDb).toBe(-6);
+
+        const dop = buildSignalPath(
+            dsdSpec,
+            engine({ spdif: 'dsd', audioParams: params('s32', 176400), audioOutParams: params('s32', 176400), audioGainDb: -6 }),
+            { ...withGain, dsdMode: 'dop' },
+        );
+        expect(dop.verdict).toBe('dop');
+        expect(dop.stages.map(stage => stage.id)).not.toContain('audioGain');
+    });
+
     it('does not show effects on DoP DSD output and lets shared/converted tiers win', () => {
         const path = buildSignalPath(
             dsdSpec,

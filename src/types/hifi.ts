@@ -100,6 +100,19 @@ export type HifiEffectsConfig = {
     punch: number;
 };
 
+/** 音频增益（ReplayGain）：独立于均衡器与效果链的固定增益。 */
+export type HifiAudioGainConfig = {
+    enabled: boolean;
+    gainDb: number;
+};
+
+/** 主进程按真正下发成功的 af 串报出的原生处理状态；不是渲染端的设置意图。 */
+export type HifiNativeProcessing = {
+    audioGain: boolean;
+    equalizer: boolean;
+    effects: boolean;
+};
+
 /** 渲染端设置推给主进程的那部分；主进程只在内存里保存，变化时对运行中的 mpv 直接 set_property。 */
 export type HifiEngineConfig = {
     /** 手动指定的 mpv 路径，null 表示自动检测。 */
@@ -123,6 +136,8 @@ export type HifiEngineConfig = {
     equalizer?: HifiEqualizerConfig | null;
     /** 原生效果链（Phase 1）；不提供时按无效果链处理。 */
     effects?: HifiEffectsConfig | null;
+    /** 音频增益（ReplayGain 固定增益）；不提供时按关闭处理。 */
+    audioGain?: HifiAudioGainConfig | null;
 };
 
 export type HifiSourceRequest =
@@ -158,6 +173,8 @@ export type HifiLoadRequest = {
     startSec: number;
     paused: boolean;
     loopFile: boolean;
+    /** 这一首的音频增益（固定增益）；主进程在该曲 loadfile 前应用。 */
+    audioGain?: HifiAudioGainConfig | null;
     /** 当前曲目源声道数；未知时不传，宽度效果按「当前曲目不适用」跳过。 */
     channels?: number;
 };
@@ -282,6 +299,12 @@ export type HifiEngineState = {
     seekRebuilds?: HifiSeekRebuildTrace[];
     /** mpv 的 audio-spdif，DoP 时为 'dsd'。 */
     spdif: string | null;
+    /** 主进程实际生效的原生滤镜（依据 applied.af）。 */
+    nativeProcessing?: HifiNativeProcessing;
+    /** 主进程实际生效的音频增益（dB），未生效时为 null。 */
+    audioGainDb?: number | null;
+    /** 主进程当前真正挂在 mpv 上的 af 串（只读诊断，空串表示直通）。 */
+    appliedAf?: string;
     volume: number;
     track: HifiMpvTrackInfo | null;
     /** 已用 loadfile append 预载、等着无缝接上的下一首。 */
@@ -348,9 +371,9 @@ export type HifiSourceSpec = {
 export type HifiSignalVerdict = 'bit-perfect' | 'native-processed' | 'dop' | 'rate-passthrough' | 'converted' | 'shared-mixer' | 'unknown';
 
 /** system：mpv 之后、声卡之前的系统音频服务（目前只有 Linux 的 PipeWire）。 */
-export type HifiSignalStageId = 'source' | 'transport' | 'decode' | 'process' | 'equalizer' | 'effects' | 'output' | 'system';
+export type HifiSignalStageId = 'source' | 'transport' | 'decode' | 'process' | 'audioGain' | 'equalizer' | 'effects' | 'output' | 'system';
 
-export type HifiSignalStageStatus = 'passthrough' | 'converted' | 'bypassed' | 'unknown';
+export type HifiSignalStageStatus = 'passthrough' | 'converted' | 'partial' | 'bypassed' | 'unknown';
 
 /**
  * filter：PipeWire 里 mpv 和声卡之间的滤波链（均衡器、remap、loopback 这些虚拟节点）。volume：process 一级是 mpv 的软件音量，
@@ -358,7 +381,7 @@ export type HifiSignalStageStatus = 'passthrough' | 'converted' | 'bypassed' | '
  * 只有超过 0 dBFS 的被截顶；数据格式变了，仍不算比特完美。to-float：转成浮点而数值不变（有效位数不超过尾数的整数转 float /
  * double、float 转 double）。别的采样格式变化（float 转 s24 / s16、double 转整数、32 bit 整数转 float、缩窄位宽）是 format。
  */
-export type HifiSignalConversion = 'resample' | 'format' | 'float-to-int' | 'to-float' | 'channels' | 'dsd-to-pcm' | 'dop' | 'volume' | 'equalizer' | 'effects' | 'shared-mixer' | 'filter';
+export type HifiSignalConversion = 'resample' | 'format' | 'float-to-int' | 'to-float' | 'channels' | 'dsd-to-pcm' | 'dop' | 'volume' | 'audioGain' | 'equalizer' | 'effects' | 'shared-mixer' | 'filter';
 
 export type HifiSignalFormat = {
     sampleRate: number | null;
@@ -394,6 +417,14 @@ export type HifiSignalPath = {
     };
     /** 有 PipeWire 探测结果时，逐项列出 PipeWire 这一段对不对得上；没有探测（非 Linux、没有 pw-dump、找不到流）为 null。 */
     system: HifiSystemReport | null;
+    /** 主进程报回的真实原生处理状态（仅当调用方提供时存在）。 */
+    nativeProcessing?: HifiNativeProcessing;
+    /** 主进程实际生效的音频增益（dB）。 */
+    audioGainDb?: number | null;
+    /** 当前因仅 Web 支持而被绕过的非中性效果 id（仅当调用方提供时存在）。 */
+    bypassedEffects?: string[];
+    /** 宽度效果因当前曲目不是双声道而被跳过。 */
+    widthSkipped?: boolean;
 };
 
 export type HifiPipewireVolume = {

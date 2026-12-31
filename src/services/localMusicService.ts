@@ -2626,14 +2626,18 @@ export async function requestLocalLibraryReadAccess(): Promise<boolean> {
  * imported before we stored them have none. Reads the header once, writes it onto the record and
  * announces the change; returns null when the file cannot be reached (moved, or permission refused).
  */
-export async function ensureLocalSongAudioFormat(songId: string): Promise<LocalSongAudioFormat | null> {
+export async function ensureLocalSongAudioFormat(
+    songId: string,
+    options: { requestPermission?: boolean } = {},
+): Promise<LocalSongAudioFormat | null> {
     const song = await getLocalSong(songId);
     if (!song) return null;
 
     const stored = song.audioFormat;
     if (stored) return stored;
 
-    const file = (await getFileFromLocalSong(song)) ?? (await readFileFromPersistedDirectory(song));
+    const file = (await getFileFromLocalSong(song))
+        ?? (options.requestPermission ? await readFileFromPersistedDirectory(song) : null);
     if (!file) return null;
 
     try {

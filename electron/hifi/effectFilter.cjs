@@ -4,6 +4,7 @@
 // 纯函数：校验配置、按实测映射生成 mpv lavfi 串，不碰进程。
 
 const { buildEqualizerAf } = require('./equalizerFilter.cjs');
+const { buildAudioGainAf } = require('./audioGainFilter.cjs');
 
 const EFFECTS_EPSILON = 0.0005;
 const EFFECTS_RANGES = Object.freeze({
@@ -160,9 +161,13 @@ const innerLavfi = af => (
     typeof af === 'string' && af.startsWith('lavfi=[') && af.endsWith(']') ? af.slice(7, -1) : ''
 );
 
-/** 均衡器 + 效果链合成单个 lavfi af 串；两者都空时返回 ''（绝不发 lavfi=[]）。 */
-const buildNativeAf = (equalizer, effects, channels) => {
-    const segments = [innerLavfi(buildEqualizerAf(equalizer)), innerLavfi(buildEffectsAf(effects, channels))].filter(Boolean);
+/** 音频增益 → 均衡器 → 效果链合成单个 lavfi af 串；都空时返回 ''（绝不发 lavfi=[]）。 */
+const buildNativeAf = (equalizer, effects, channels, audioGain = null) => {
+    const segments = [
+        buildAudioGainAf(audioGain),
+        innerLavfi(buildEqualizerAf(equalizer)),
+        innerLavfi(buildEffectsAf(effects, channels)),
+    ].filter(Boolean);
     return segments.length === 0 ? '' : `lavfi=[${segments.join(',')}]`;
 };
 

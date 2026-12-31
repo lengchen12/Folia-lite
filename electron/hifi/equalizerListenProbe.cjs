@@ -55,6 +55,8 @@ const methodLine = (name, args) => {
             at: Date.now(),
             name,
             equalizer: config.equalizer ?? null,
+            effects: config.effects ?? null,
+            channels: numberOrNull(config.channels),
             exclusive: config.exclusive === true,
             dsdMode: config.dsdMode ?? null,
             softwareVolume: config.softwareVolume === true,
@@ -65,7 +67,7 @@ const methodLine = (name, args) => {
     }
     if (name === 'load') {
         const entry = args[0] && typeof args[0] === 'object' ? args[0] : {};
-        return { type: 'call', at: Date.now(), name, trackKey: entry.trackKey ?? null, songKey: entry.songKey ?? null, paused: entry.paused === true, loopFile: entry.loopFile === true, startSec: numberOrNull(entry.startSec) };
+        return { type: 'call', at: Date.now(), name, trackKey: entry.trackKey ?? null, songKey: entry.songKey ?? null, channels: numberOrNull(entry.channels), paused: entry.paused === true, loopFile: entry.loopFile === true, startSec: numberOrNull(entry.startSec) };
     }
     if (name === 'seek') return { type: 'call', at: Date.now(), name, positionSec: numberOrNull(args[0]) };
     if (name === 'pause' || name === 'play') return { type: 'call', at: Date.now(), name, paused: args[0] === true };

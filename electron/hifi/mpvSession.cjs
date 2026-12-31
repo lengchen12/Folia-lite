@@ -9,6 +9,7 @@ const { createMpvIpcClient, connectNamedPipe } = require('./mpvIpcClient.cjs');
 const { createHifiLogs } = require('./hifiLog.cjs');
 const { validateEqualizerConfig } = require('./equalizerFilter.cjs');
 const { validateEffectsConfig, buildNativeAf } = require('./effectFilter.cjs');
+const { validateAudioGainConfig } = require('./audioGainFilter.cjs');
 
 // mpv 会话的状态机：按需拉起 mpv，经 JSON IPC 下发载入和走带，把事件和属性变化归成 HifiEngineState 和节流后的时钟。
 
@@ -118,6 +119,8 @@ const DEFAULT_CONFIG = Object.freeze({
     equalizer: null,
     // 原生效果链（Phase 1）：null 表示未启用。
     effects: null,
+    // 音频增益（ReplayGain 固定增益）：null 表示未启用。
+    audioGain: null,
 });
 
 const numberOrNull = value => (typeof value === 'number' && Number.isFinite(value) ? value : null);
@@ -261,9 +264,33 @@ const normalizeConfig = (config, previous) => {
                 : source.effects === null
                     ? null
                     : (validateEffectsConfig(source.effects) ?? (previous.effects ?? null)),
+        audioGain:
+            source.audioGain === undefined
+                ? (previous.audioGain ?? null)
+                : source.audioGain === null
+                    ? null
+                    : (validateAudioGainConfig(source.audioGain) ?? (previous.audioGain ?? null)),
         volume,
         muted: source.muted === true,
     };
+};
+
+/** 从主进程真正下发成功的 af 串推出原生处理摘要：不猜设置意图，只报 mpv 滤镜链里实际有什么。 */
+const processingFromAf = af => ({
+    audioGain: typeof af === 'string' && /(?:^|\[|,)volume=/.test(af),
+    equalizer: typeof af === 'string'
+        && (af.includes('lowshelf=') || af.includes('equalizer=') || af.includes('highshelf=')),
+    effects: typeof af === 'string'
+        && (af.includes('highpass=') || af.includes('lowpass=') || af.includes('pan=') || af.includes('stereotools=') || af.includes('acompressor=')),
+});
+
+const audioGainDbFromAf = af => {
+    if (typeof af !== 'string') return null;
+    const match = /(?:^|\[|,)volume=([0-9.eE+-]+)/.exec(af);
+    if (!match) return null;
+    const linear = Number(match[1]);
+    if (!Number.isFinite(linear) || linear <= 0) return null;
+    return Math.round(20 * Math.log10(linear) * 100) / 100;
 };
 
 // 关掉软件音量时 mpv 固定 100：音量交给 DAC / 功放，数据不过乘法。
@@ -440,8 +467,9 @@ let endpointVolumePercent = null;
         // DoP goes back on only after the exclusive stream exists, so a DSD stream can never reach a shared mixer.
         const spdif = spdifFor(config, true);
         if (spdif !== applied.spdif) {
-            applied = { ...applied, spdif };
-            await runCommand(record, ['set_property', 'audio-spdif', spdif]);
+            if (await runCommand(record, ['set_property', 'audio-spdif', spdif])) {
+                applied = { ...applied, spdif };
+            }
         }
         await syncEqualizerAf(record);
     };
@@ -547,6 +575,9 @@ let endpointVolumePercent = null;
             // 兼容一版：老调用方读 exclusiveEstablished，语义收窄成「实际输出模式已确认为独占」。
             exclusiveEstablished: outputMode === 'exclusive',
             spdif: applied.spdif || null,
+            nativeProcessing: processingFromAf(applied.af),
+            audioGainDb: audioGainDbFromAf(applied.af),
+            appliedAf: applied.af,
             volume: mpv.volume ?? applied.volume,
             track,
             next: next ? { trackKey: next.trackKey, songKey: next.songKey } : null,
@@ -712,27 +743,35 @@ let endpointVolumePercent = null;
     const runCommand = async (record, args) => {
         try {
             await send(record, args);
+            return true;
         } catch (error) {
             // 退出（或崩溃后收尾）时进程先死、IPC 才关，在途命令必然以 MPV_CRASHED 失败。
             // 这不是故障：记了只会给用户一串看不懂的堆栈，跳过。
-            if (record?.intentional) return;
+            if (record?.intentional) return false;
             logWarn(`[HiFi] mpv ${args[0]} ${args[1] ?? ''} failed`.trimEnd(), error);
+            return false;
         }
     };
 
     /** 指定曲目/输出下的目标 af：DoP 直通的 DSD 源清空；PCM 源与解码 PCM 的 DSD 照常挂均衡器与效果链。 */
-    const afFor = (configValue, spdif, entry = current) =>
-        spdif === 'dsd' && entry?.dsdSource === true
+    const afFor = (configValue, spdif, entry = current, useEntryGain = false) => {
+        const gain = useEntryGain && entry?.audioGain !== null && entry?.audioGain !== undefined
+            ? entry.audioGain
+            : configValue.audioGain;
+        return spdif === 'dsd' && entry?.dsdSource === true
             ? ''
-            : buildNativeAf(configValue.equalizer, configValue.effects, entry?.channels);
+            : buildNativeAf(configValue.equalizer, configValue.effects, entry?.channels, gain);
+    };
 
     /** 只同步 af；不碰输出属性，也不触发 ao-reload / arm。 */
-    const syncEqualizerAf = async record => {
+    const syncEqualizerAf = async (record, useEntryGain = false) => {
         if (!record) return;
-        const af = afFor(config, applied.spdif);
+        const af = afFor(config, applied.spdif, current, useEntryGain);
         if (af === applied.af) return;
-        applied = { ...applied, af };
-        await runCommand(record, ['set_property', 'af', af]);
+        // 只有 mpv 确认 set_property 成功后才记下，失败时保留旧值，下次还能重试。
+        if (await runCommand(record, ['set_property', 'af', af])) {
+            applied = { ...applied, af };
+        }
     };
 
     const getProperty = (record, name) => send(record, ['get_property', name]).catch(() => null);
@@ -1327,7 +1366,8 @@ let endpointVolumePercent = null;
             mpv.duration = null;
             logInfo(`[HiFi] gapless switch to ${entry.trackKey}`);
             gaplessGeneration = generation;
-            if (proc) void syncEqualizerAf(proc);
+            // 预载时按预载项的音频增益排好了 af；接上时也按它同步，别被当前这首的增益覆盖。
+            if (proc) void syncEqualizerAf(proc, true);
         }
         entry.started = true;
         mpv.timePos = null;
@@ -1835,6 +1875,7 @@ let endpointVolumePercent = null;
         dsdSource: /\.(dsf|dff)$/i.test(request.source.fileName ?? '')
             || /dsd/i.test(request.source.mimeType ?? ''),
         channels: typeof request.channels === 'number' ? request.channels : null,
+        audioGain: request.audioGain === null || request.audioGain === undefined ? null : request.audioGain,
         startSec: typeof request.startSec === 'number' && request.startSec > 0 ? request.startSec : 0,
         ownerId,
         token: null,
@@ -1898,7 +1939,7 @@ let endpointVolumePercent = null;
         // 这一路还没出声：先把音量摆到眼下输出该有的值（独占乘回端点音量），免得开声时响度就不对。
         await syncOutputVolume(record);
         // 首音前把均衡器对齐到当前曲目的正确值（DoP 的 DSD 源不挂 lavfi）。
-        await syncEqualizerAf(record);
+        await syncEqualizerAf(record, true);
         if (pending !== attempt || proc !== record) return;
         await sendLoadfile(record, attempt.entry, url, 'replace', attempt.entry.startSec);
         // 上一首退到共享只是「那一刻没撑住」，新歌必须把它要回来。但 loadfile 之后 mpv 还在收尾旧流：
@@ -2328,7 +2369,7 @@ let endpointVolumePercent = null;
         const entry = createEntry({ ...request, startSec: 0 }, ownerId);
         // 预载项要换 af（PCM↔DSD 在 DoP 下）时接不上设置的时机：让渲染端走普通 load，在 loadfile 前换好。
         // 均衡器没开、af 都是空串时照常预载，不改变原有的 DSD 无缝行为。
-        if (afFor(config, applied.spdif, entry) !== applied.af) return false;
+        if (afFor(config, applied.spdif, entry, true) !== applied.af) return false;
         try {
             await bridge.start();
         } catch (error) {
@@ -2506,7 +2547,6 @@ let endpointVolumePercent = null;
         if (target.volume !== applied.volume) commands.push(['set_property', 'volume', target.volume]);
         if (target.mute !== applied.mute) commands.push(['set_property', 'mute', target.mute]);
         const exclusiveChanged = target.exclusive !== applied.exclusive;
-        applied = target;
         if (exclusiveChanged) {
             // 显式改了独占意图：旧的落地证据不再作数，等新流重新推属性/AO 日志。
             // 用户把独占要回来时，上一次降级的原因也一并撤掉（新的尝试要重新判）。
@@ -2514,7 +2554,21 @@ let endpointVolumePercent = null;
             audioExclusiveProperty = null;
             if (target.exclusive) clearOutputFallback();
         }
-        await Promise.all(commands.map(command => runCommand(record, command)));
+        // 逐项确认成功再写回 applied：af 等命令失败时保留旧值，界面不会把未生效的滤镜当成已处理。
+        const next = { ...applied };
+        for (const command of commands) {
+            if (!(await runCommand(record, command))) continue;
+            const field = command[1];
+            if (field === 'audio-device') next.audioDevice = target.audioDevice;
+            else if (field === 'audio-exclusive') next.exclusive = target.exclusive;
+            else if (field === 'audio-spdif') next.spdif = target.spdif;
+            else if (field === 'af') next.af = target.af;
+            else if (field === 'volume') next.volume = target.volume;
+            else if (field === 'mute') next.mute = target.mute;
+        }
+        // requestedDevice 只反映刚核对过的设备请求（与设备是否切换成功无关）。
+        next.requestedDevice = target.requestedDevice;
+        applied = next;
     };
 
     // 设置里的设备当时不在设备表里（比如 DAC 还没插上）、留在了 auto：载入前再核对一次，插上了就换过去。

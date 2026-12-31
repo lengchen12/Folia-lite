@@ -9,6 +9,12 @@ import type { HifiApi } from '@/services/hifi/hifiEngine';
 // 以及接管上一个窗口的那一首时撤掉它排着的下一首。
 
 vi.mock('@/stores/useAudioSettingsStore', () => ({ useAudioSettingsStore: { getState: () => ({ loopMode: 'off' }) } }));
+const localMusic = vi.hoisted(() => ({
+    ensureLocalSongAudioFormat: vi.fn(async (): Promise<{ channels?: number } | null> => null),
+}));
+vi.mock('@/services/localMusicService', () => ({
+    ensureLocalSongAudioFormat: localMusic.ensureLocalSongAudioFormat,
+}));
 vi.mock('@/services/hifi/sourceSpec', async importOriginal => ({
     ...(await importOriginal<typeof import('@/services/hifi/sourceSpec')>()),
     readLocalSourceSpec: vi.fn(async () => null),
@@ -126,6 +132,8 @@ let shims: Array<{ reset: () => void }> = [];
 
 const setup = async () => {
     vi.resetModules();
+    localMusic.ensureLocalSongAudioFormat.mockReset();
+    localMusic.ensureLocalSongAudioFormat.mockResolvedValue(null);
     const sourceSpec = await import('@/services/hifi/sourceSpec');
     const [playback, engineModule, shimModule, playbackStore] = await Promise.all([
         import('@/services/hifi/hifiPlayback'),
@@ -222,6 +230,18 @@ describe('preloadNextHifiTrack', () => {
         // The same song again is already queued: no second request.
         expect(await playback.preloadNextHifiTrack({ song: playbackSong('b'), source: sourceFor('b') })).toBe(true);
         expect(api.preloadNext).toHaveBeenCalledTimes(1);
+    });
+
+    it('fills missing source channels from audioFormat before preloading a legacy song', async () => {
+        const { playback, api, track, startPlaying } = await setup();
+        await startPlaying('a');
+        localMusic.ensureLocalSongAudioFormat.mockResolvedValueOnce({ channels: 2 });
+
+        expect(await playback.preloadNextHifiTrack({ song: playbackSong('legacy'), source: sourceFor('legacy') })).toBe(true);
+
+        expect(localMusic.ensureLocalSongAudioFormat).toHaveBeenCalledWith('legacy', { requestPermission: false });
+        expect(api.preloadNext).toHaveBeenCalledWith(expect.objectContaining({ songKey: 'local:legacy', channels: 2 }));
+        expect(track().next?.sourceChannels).toBe(2);
     });
 
     it('queues nothing while the current track is not ready, off the HiFi route, or for the song that is playing', async () => {

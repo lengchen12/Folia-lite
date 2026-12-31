@@ -60,6 +60,8 @@ export type AudioEqualizerDraft = {
     sourceChannels: number | null;
     /** HiFi 原生效果链里至少有一项支持的效果正在生效。 */
     effectsActive: boolean;
+    /** HiFi 音频增益（ReplayGain 固定增益）实际生效。 */
+    audioGainActive: boolean;
     /** HiFi 下某个效果是否只读（仅 Web 的效果、或当前声道不适用的宽度）。 */
     effectReadOnly: (id: AudioEffectId) => boolean;
     /** 该效果在 HiFi 下只读的原因；可编辑或非 HiFi 路线返回 null。 */
@@ -109,19 +111,20 @@ export const useAudioEqualizerDraft = (active: boolean): AudioEqualizerDraft => 
     const readOnly = curveHeard || isExternalRoute;
     const effectsReadOnly = curveHeard || isExternalRoute;
     const sourceChannels = useHifiTrackStore(state => state.current?.sourceChannels ?? null);
-    // DoP 直通曲目由 mpv 清空 af：设置里开着均衡器也不算正在处理，提示文案不能误称生效。
-    const equalizerActive = heard.enabled
-        && heard.gains.some(gain => Math.abs(gain) > 0.05)
-        && signalPath?.verdict !== 'dop';
-    const effectsActive = isHifiRoute
-        && heard.enabled
-        && signalPath?.verdict !== 'dop'
+    // HiFi 下只看主进程真实生效的 af 状态（DoP 清空 af、set_property 失败时不会误报已处理）；Web 下按设置计算。
+    const nativeProcessing = signalPath?.nativeProcessing;
+    const equalizerConfigured = heard.enabled
+        && heard.gains.some(gain => Math.abs(gain) > 0.05);
+    const effectsConfigured = heard.enabled
         && (
             heard.effects.highpass > 20.0005
             || heard.effects.lowpass < 19999.9995
             || Math.abs(heard.effects.width - 1) > 0.0005 && sourceChannels === 2
             || heard.effects.punch > 0.0005
         );
+    const equalizerActive = isHifiRoute ? nativeProcessing?.equalizer === true : equalizerConfigured;
+    const effectsActive = isHifiRoute ? nativeProcessing?.effects === true : effectsConfigured;
+    const audioGainActive = isHifiRoute ? nativeProcessing?.audioGain === true : false;
     const effectReadOnly = useCallback((id: AudioEffectId) => {
         if (effectsReadOnly) return true;
         if (!isHifiRoute) return false;
@@ -244,6 +247,7 @@ export const useAudioEqualizerDraft = (active: boolean): AudioEqualizerDraft => 
         effectsReadOnly,
         sourceChannels,
         effectsActive,
+        audioGainActive,
         effectReadOnly,
         effectHint,
         equalizerActive,

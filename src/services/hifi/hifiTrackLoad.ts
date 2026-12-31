@@ -9,6 +9,8 @@ import { applyHifiEngineState } from './hifiTrackDriver';
 import { hifiPlaybackClock, isCurrentHifiAttempt, showHifiTrack, useHifiTrackStore, type HifiTrack } from './hifiTrackStore';
 import { navidromeSourceSpec, readLocalSourceSpec } from './sourceSpec';
 import { localPathSourceFor } from './hifiLocalPath';
+import { ensureLocalSongAudioFormat } from '../localMusicService';
+import { resolveHifiAudioGain } from './hifiReplayGain';
 
 // src/services/hifi/hifiTrackLoad.ts
 // 一首 HiFi 曲目怎么交给主进程载入：拼载入请求、从哪里开始（结尾附近从头）、刚离开 Web 引擎时 DEVICE_BUSY 的重试、
@@ -140,15 +142,38 @@ const waitMs = (ms: number) => new Promise<void>((resolve) => {
  */
 export const runHifiLoad = async (job: HifiLoadJob, startSec: number): Promise<BeginHifiTrackOutcome> => {
     const { attempt, track, source } = job;
-    const request = (): HifiLoadRequest => ({
-        trackKey: track.trackKey,
-        songKey: track.songKey,
-        source: toSourceRequest(source, track.localSourceKey),
-        startSec,
-        paused: true,
-        loopFile: isLoopOne(),
-        ...(hifiSourceChannels(source) !== undefined ? { channels: hifiSourceChannels(source) } : {}),
-    });
+    // 旧曲库记录可能还没回填 audioFormat：载入前按需读一次文件头，否则宽度效果会被误判为「当前曲目不适用」。
+    let channels = hifiSourceChannels(source);
+    if (channels === undefined && source.kind === 'local') {
+        const audioFormat = await ensureLocalSongAudioFormat(source.localSong.id, { requestPermission: false });
+        if (!isCurrentHifiAttempt(attempt)) return 'superseded';
+        const resolved = audioFormat?.channels;
+        if (typeof resolved === 'number' && Number.isInteger(resolved) && resolved >= 1 && resolved <= 32) {
+            channels = resolved;
+            track.sourceChannels = resolved;
+            const current = useHifiTrackStore.getState().current;
+            if (current?.trackKey === track.trackKey) {
+                useHifiTrackStore.setState({ current: { ...current, sourceChannels: resolved } });
+            }
+        }
+    }
+    const request = (): HifiLoadRequest => {
+        const audioGain = resolveHifiAudioGain(
+            track.song,
+            source.kind === 'local' ? source.localSong : undefined,
+            usePlaybackStore.getState().replayGainMode,
+        );
+        return {
+            trackKey: track.trackKey,
+            songKey: track.songKey,
+            source: toSourceRequest(source, track.localSourceKey),
+            startSec,
+            paused: true,
+            loopFile: isLoopOne(),
+            ...(channels !== undefined ? { channels } : {}),
+            ...(audioGain ? { audioGain } : {}),
+        };
+    };
     let result = await hifiEngine.load(request());
     let retriesLeft = Date.now() - webEngineLeftAt <= WEB_HANDOVER_WINDOW_MS ? BUSY_RETRY_COUNT : 0;
     while (retriesLeft > 0 && isDeviceBusy(result) && isCurrentHifiAttempt(attempt)) {

@@ -1,11 +1,14 @@
 import type { SongResult } from '../../types';
 import type { HifiEngineState } from '../../types/hifi';
 import { getPlaybackSongKey } from '../../utils/appPlaybackGuards';
+import { usePlaybackStore } from '../../stores/usePlaybackStore';
+import { ensureLocalSongAudioFormat } from '../localMusicService';
 import { hifiEngine } from './hifiEngine';
 import { isHifiRoute } from './hifiRouteGuard';
 import { createSourceKey } from './hifiSourceResponder';
 import { hifiSourceChannels, loadSourceSpec, retireHifiSourceKey, toSourceRequest, type HifiTrackSource } from './hifiTrackLoad';
 import { nextHifiAttempt, showHifiTrack, useHifiTrackStore, type HifiNextTrack } from './hifiTrackStore';
+import { resolveHifiAudioGain } from './hifiReplayGain';
 
 // src/services/hifi/hifiGapless.ts
 // 无缝接播：队列里的下一首也走 HiFi 时，用 loadfile append 交给 mpv 预载，下一首变了就撤掉；mpv 接上它时把它换成当前曲目
@@ -26,7 +29,7 @@ let clearing: HifiNextTrack | null = null;
 // 主进程不肯排的那一对（当前曲目 > 下一首）：同一对不再问，这一首放完时照常载入下一首。
 let refusedPair: string | null = null;
 
-const pairOf = (afterTrackKey: string, songKey: string) => `${afterTrackKey}>${songKey}`;
+const pairOf = (afterTrackKey: string, songKey: string, replayGainMode: string) => `${afterTrackKey}>${songKey}@${replayGainMode}`;
 
 /** 这一首后面还能不能排：还在 HiFi 路线上、仍是同一首、已经载入好、不是刚接上还没被 playSong 认领的那首。 */
 const canQueueAfter = (afterTrackKey: string) => {
@@ -59,12 +62,24 @@ const runClear = async () => {
 const runPreload = async (song: SongResult, source: HifiTrackSource, afterTrackKey: string | null): Promise<boolean> => {
     if (afterTrackKey === null || !canQueueAfter(afterTrackKey)) return false;
     const songKey = getPlaybackSongKey(song);
+    const replayGainMode = usePlaybackStore.getState().replayGainMode;
     const { current, next } = useHifiTrackStore.getState();
     if (!current || songKey === current.songKey) return false;
-    if (next?.songKey === songKey) return true;
-    if (refusedPair === pairOf(afterTrackKey, songKey)) return false;
+    if (next?.songKey === songKey && next.replayGainMode === replayGainMode) return true;
+    if (refusedPair === pairOf(afterTrackKey, songKey, replayGainMode)) return false;
     if (next) await runClear();
     if (!canQueueAfter(afterTrackKey)) return false;
+
+    // 旧曲库记录可能还没有 audioFormat：预载前也按需回填一次，避免这里把宽度当成不适用。
+    let channels = hifiSourceChannels(source);
+    if (channels === undefined && source.kind === 'local') {
+        const audioFormat = await ensureLocalSongAudioFormat(source.localSong.id, { requestPermission: false });
+        if (!canQueueAfter(afterTrackKey)) return false;
+        const resolved = audioFormat?.channels;
+        if (typeof resolved === 'number' && Number.isInteger(resolved) && resolved >= 1 && resolved <= 32) {
+            channels = resolved;
+        }
+    }
 
     const trackKey = `${songKey}#${createSourceKey().slice(0, 12)}`;
     const localSourceKey = source.kind === 'local' ? createSourceKey() : null;
@@ -77,11 +92,17 @@ const runPreload = async (song: SongResult, source: HifiTrackSource, afterTrackK
         song,
         localSourceKey,
         stillWanted: current.stillWanted,
-        sourceChannels: hifiSourceChannels(source) ?? null,
+        sourceChannels: channels ?? null,
         source,
+        replayGainMode,
     };
     // 先记下再问主进程：回话到之前 mpv 就可能已经接上了它。
     useHifiTrackStore.setState({ next: slot });
+    const audioGain = resolveHifiAudioGain(
+        song,
+        source.kind === 'local' ? source.localSong : undefined,
+        replayGainMode,
+    );
     const accepted = await hifiEngine.preloadNext({
         trackKey,
         songKey,
@@ -89,7 +110,8 @@ const runPreload = async (song: SongResult, source: HifiTrackSource, afterTrackK
         startSec: 0,
         paused: false,
         loopFile: false,
-        ...(hifiSourceChannels(source) !== undefined ? { channels: hifiSourceChannels(source) } : {}),
+        ...(channels !== undefined ? { channels } : {}),
+        ...(audioGain ? { audioGain } : {}),
     });
     const after = useHifiTrackStore.getState();
     if (after.current?.trackKey === trackKey) return true;
@@ -100,7 +122,7 @@ const runPreload = async (song: SongResult, source: HifiTrackSource, afterTrackK
     // 回话路上被拿掉了（新的载入、离开了路线）：主进程那边随之丢了它，文件由拿掉它的那一方撤。
     if (after.next?.trackKey !== trackKey) return false;
     useHifiTrackStore.setState({ next: null });
-    refusedPair = pairOf(afterTrackKey, songKey);
+    refusedPair = pairOf(afterTrackKey, songKey, replayGainMode);
     forgetSourceOf(slot);
     console.info('[HiFi] mpv did not queue the next song, it loads when this one ends', { trackKey, after: afterTrackKey });
     return false;
@@ -140,7 +162,7 @@ export const promoteHifiNextIfStarted = (state: HifiEngineState): boolean => {
     const slot = next?.trackKey === state.trackKey ? next : clearing?.trackKey === state.trackKey ? clearing : null;
     if (!slot || !current || current.trackKey === slot.trackKey) return false;
     const attempt = nextHifiAttempt();
-    const { source, ...track } = slot;
+    const { source, replayGainMode: _replayGainMode, ...track } = slot;
     showHifiTrack(
         { ...track, promotedByGapless: true },
         { positionSec: state.positionSec, paused: state.paused, durationSec: state.durationSec },

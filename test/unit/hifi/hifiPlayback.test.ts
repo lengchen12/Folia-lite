@@ -3,6 +3,7 @@ import type { LocalSong, SongResult } from '@/types';
 import type { HifiClockUpdate, HifiEngineState, HifiErrorEvent, HifiLoadRequest, HifiLoadResult, HifiReadRequest, HifiRuntimeStatus, HifiSourceSpec } from '@/types/hifi';
 import type { NavidromeSong } from '@/types/navidrome';
 import type { HifiApi } from '@/services/hifi/hifiEngine';
+import type * as LocalMusicService from '@/services/localMusicService';
 
 // test/unit/hifi/hifiPlayback.test.ts
 // HiFi 路线的数据流：路由判定、起播的请求形状（本地 / Navidrome）、被顶替的起播不写 store、失败和取消、接管窗口重建前
@@ -11,7 +12,12 @@ import type { HifiApi } from '@/services/hifi/hifiEngine';
 // 这个窗口没接管的那一首什么时候停掉。
 
 const audio = vi.hoisted(() => ({ state: { loopMode: 'off' as 'off' | 'all' | 'one' } }));
+const localMusic = vi.hoisted(() => ({ ensureLocalSongAudioFormat: vi.fn() }));
 vi.mock('@/stores/useAudioSettingsStore', () => ({ useAudioSettingsStore: { getState: () => audio.state } }));
+vi.mock('@/services/localMusicService', async (importOriginal) => ({
+    ...(await importOriginal<typeof LocalMusicService>()),
+    ensureLocalSongAudioFormat: localMusic.ensureLocalSongAudioFormat,
+}));
 vi.mock('@/services/hifi/sourceSpec', async (importOriginal) => ({
     ...(await importOriginal<typeof import('@/services/hifi/sourceSpec')>()),
     readLocalSourceSpec: vi.fn(),
@@ -56,7 +62,13 @@ const runtimeStatus = (overrides: Partial<HifiRuntimeStatus> = {}): HifiRuntimeS
     ...overrides,
 });
 
-const localSong = { id: 'song-1', fileName: 'song.flac', filePath: 'Music/song.flac', mimeType: 'audio/flac' } as LocalSong;
+const localSong = {
+    id: 'song-1',
+    fileName: 'song.flac',
+    filePath: 'Music/song.flac',
+    mimeType: 'audio/flac',
+    audioFormat: { channels: 2 },
+} as LocalSong;
 const localPlaybackSong = (id = 'song-1') => ({ id, name: id, sourceRef: { kind: 'local', mediaId: id } }) as unknown as SongResult;
 const localSource = (bytes = [1, 2, 3, 4, 5]) => ({
     kind: 'local' as const,
@@ -166,6 +178,7 @@ const setup = async ({ install = true } = {}) => {
     const readSpec = sourceSpec.readLocalSourceSpec as Mock<typeof sourceSpec.readLocalSourceSpec>;
     readSpec.mockImplementation(async () => specOf({ origin: 'local', codec: 'FLAC' }));
     if (install) playback.installHifiPlayback();
+    localMusic.ensureLocalSongAudioFormat.mockReset();
     shims.push(shimModule.hifiMediaShim);
     return {
         ...fake,
@@ -317,6 +330,7 @@ describe('beginHifiTrack', () => {
             startSec: 12.5,
             paused: true,
             loopFile: false,
+            channels: 2,
         });
         expect(engine.responder.has(current.localSourceKey!)).toBe(true);
         expect(readSpec).toHaveBeenCalledWith(source.file, 'song.flac');
@@ -433,6 +447,26 @@ describe('beginHifiTrack', () => {
         api.getSnapshot.mockResolvedValueOnce(engineState({ ...running, songKey: 'local:song-1', status: 'idle', seq: 10 }));
         expect(await playback.beginHifiTrack({ song: localPlaybackSong(), source: localSource(), startSec: 0, adoptRunning: true })).toBe('ready');
         expect(api.load).toHaveBeenCalledTimes(2);
+    });
+
+    it('drops a load superseded while reading a legacy song audio format', async () => {
+        const { playback, api, track } = await setup();
+        const pending = deferred<{ channels: number } | null>();
+        localMusic.ensureLocalSongAudioFormat.mockReturnValueOnce(pending.promise);
+        const legacySource = { ...localSource(), localSong: { ...localSong, audioFormat: undefined } };
+
+        const first = playback.beginHifiTrack({ song: localPlaybackSong('legacy'), source: legacySource, startSec: 0 });
+        await flush();
+        expect(localMusic.ensureLocalSongAudioFormat).toHaveBeenCalledWith(localSong.id, { requestPermission: false });
+        expect(api.load).not.toHaveBeenCalled();
+
+        const second = playback.beginHifiTrack({ song: localPlaybackSong('b'), source: localSource(), startSec: 0 });
+        expect(await second).toBe('ready');
+        pending.resolve({ channels: 2 });
+        expect(await first).toBe('superseded');
+        expect(api.load).toHaveBeenCalledTimes(1);
+        expect(api.load.mock.calls[0][0].songKey).toBe('local:b');
+        expect(track().current?.songKey).toBe('local:b');
     });
 });
 

@@ -95,6 +95,7 @@ import { useHifiMediaSessionKeepAlive } from './components/hifi/useHifiMediaSess
 import { isHifiRoute, useHifiTrackStore } from './services/hifi/hifiPlayback';
 import { useStemMixer } from './services/stemMixer/useStemMixer';
 import { hifiEngine } from './services/hifi/hifiEngine';
+import { localSongForHifiSong, resolveHifiAudioGain } from './services/hifi/hifiReplayGain';
 import { selectHifiEngineConfig, useHifiSettingsStore } from './stores/useHifiSettingsStore';
 import { useElectronDisplaySleepBlocker } from './hooks/useElectronDisplaySleepBlocker';
 import { useBackgroundLyricHold } from './components/app/backgroundThrottling/useBackgroundLyricHold';
@@ -547,6 +548,7 @@ export default function App() {
         gainNodeRef,
     });
 
+    const localSongsRef = useRef<readonly LocalSong[]>([]);
     const handlePreviewVolume = useCallback((val: number) => {
         pendingVolumePreviewRef.current = val;
 
@@ -562,10 +564,16 @@ export default function App() {
                 // On HiFi with software volume the drag is heard from mpv; the engine skips a config it already has.
                 const hifiSettings = useHifiSettingsStore.getState();
                 if (isHifiRoute() && hifiSettings.softwareVolume) {
+                    const hifiSong = useHifiTrackStore.getState().current?.song ?? null;
+                    const audioGain = resolveHifiAudioGain(
+                        hifiSong,
+                        localSongForHifiSong(hifiSong, localSongsRef.current),
+                        usePlaybackStore.getState().replayGainMode,
+                    );
                     void hifiEngine.configure(selectHifiEngineConfig(hifiSettings, nextVolume, isMuted, {
                         enabled: heardAudioEqualizer.enabled,
                         gains: [...heardAudioEqualizer.gains],
-                    }, toHifiEffectsConfig(heardAudioEqualizer.enabled, heardAudioEqualizer.effects)));
+                    }, toHifiEffectsConfig(heardAudioEqualizer.enabled, heardAudioEqualizer.effects), audioGain));
                 }
             }
         });
@@ -752,6 +760,7 @@ export default function App() {
         handleToggleCurrentSongPureMusicMark,
         handleLike,
     } = player;
+    localSongsRef.current = localSongs;
 
     useSessionRestoreController({
         userId: user?.id,
@@ -1065,7 +1074,7 @@ export default function App() {
         pauseDuringTransition: handlePauseDuringTransition,
         isTransitionAudible: automix.isTransitionAudible,
     });
-    useHifiPlaybackBridge({ handleNextTrack, playSong: playSongLegacy, shouldAutoPlayRef: shouldAutoPlay, isLyricsLoading, effectiveLoopMode, isFmMode });
+    useHifiPlaybackBridge({ handleNextTrack, playSong: playSongLegacy, shouldAutoPlayRef: shouldAutoPlay, isLyricsLoading, effectiveLoopMode, isFmMode, localSongs });
     usePlayHistoryRecorder({
         audioRef,
         currentSong,

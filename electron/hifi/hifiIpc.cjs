@@ -10,6 +10,7 @@ const { resolveLocalPathUrl } = require('./localPathSource.cjs');
 const { createHifiLogs } = require('./hifiLog.cjs');
 const { validateEqualizerConfig } = require('./equalizerFilter.cjs');
 const { validateEffectsConfig } = require('./effectFilter.cjs');
+const { validateAudioGainConfig } = require('./audioGainFilter.cjs');
 
 // HiFi 的 IPC 层：只认主窗口的调用并校验每个载荷，把状态推回主窗口，替来源桥向持有 File 的渲染进程要字节。
 
@@ -109,9 +110,28 @@ const validateLoadRequest = request => {
         if (typeof request.channels !== 'number' || !Number.isInteger(request.channels) || request.channels < 1 || request.channels > 32) return null;
         channels = request.channels;
     }
+    let audioGain;
+    if (request.audioGain !== undefined) {
+        if (request.audioGain === null) {
+            audioGain = null;
+        } else {
+            const validated = validateAudioGainConfig(request.audioGain);
+            if (!validated) return null;
+            audioGain = validated;
+        }
+    }
     const source = validateSource(request.source);
     if (!source) return null;
-    return { trackKey, songKey, source, startSec, paused, loopFile, ...(channels !== undefined ? { channels } : {}) };
+    return {
+        trackKey,
+        songKey,
+        source,
+        startSec,
+        paused,
+        loopFile,
+        ...(channels !== undefined ? { channels } : {}),
+        ...(audioGain !== undefined ? { audioGain } : {}),
+    };
 };
 
 /**
@@ -155,6 +175,16 @@ const validateEngineConfig = config => {
             effects = validated;
         }
     }
+    let audioGain;
+    if (config.audioGain !== undefined) {
+        if (config.audioGain === null) {
+            audioGain = null;
+        } else {
+            const validated = validateAudioGainConfig(config.audioGain);
+            // 音频增益是逐曲的伴随项：非法值不拒整包配置，省略字段让会话沿用上一份。
+            if (validated) audioGain = validated;
+        }
+    }
     return {
         mpvPath: mpvPath !== null && mpvPath.trim() !== '' ? mpvPath : null,
         audioDevice,
@@ -169,6 +199,7 @@ const validateEngineConfig = config => {
         ...(typeof config.streamSilence === 'boolean' ? { streamSilence: config.streamSilence } : {}),
         ...(equalizer !== undefined ? { equalizer } : {}),
         ...(effects !== undefined ? { effects } : {}),
+        ...(audioGain !== undefined ? { audioGain } : {}),
     };
 };
 

@@ -17,10 +17,21 @@ const {
     normalizeEffectsConfig: (value: unknown, previous?: unknown) => Record<string, unknown>;
     isEffectsActive: (effects: unknown, channels?: number) => boolean;
     buildEffectsAf: (effects: unknown, channels?: number) => string;
-    buildNativeAf: (equalizer: unknown, effects: unknown, channels?: number) => string;
+    buildNativeAf: (equalizer: unknown, effects: unknown, channels?: number, audioGain?: unknown) => string;
 };
 const { buildEqualizerAf } = require('../../../electron/hifi/equalizerFilter.cjs') as {
     buildEqualizerAf: (equalizer: unknown) => string;
+};
+const {
+    validateAudioGainConfig,
+    normalizeAudioGainConfig,
+    isAudioGainActive,
+    buildAudioGainAf,
+} = require('../../../electron/hifi/audioGainFilter.cjs') as {
+    validateAudioGainConfig: (value: unknown) => { enabled: boolean; gainDb: number } | null;
+    normalizeAudioGainConfig: (value: unknown, previous?: unknown) => { enabled: boolean; gainDb: number };
+    isAudioGainActive: (value: unknown) => boolean;
+    buildAudioGainAf: (value: unknown) => string;
 };
 
 const neutral = { enabled: true, highpass: 20, lowpass: 20000, width: 1, punch: 0 };
@@ -165,5 +176,37 @@ describe('buildNativeAf', () => {
             .toBe(effectsAf);
         expect(buildNativeAf(eq, { ...neutral, highpass: 80 }, 2))
             .toBe(`lavfi=[${eqAf.slice(7, -1)},${effectsAf.slice(7, -1)}]`);
+    });
+
+    it('puts audio gain first and omits it when off or silent', () => {
+        const gain = { enabled: true, gainDb: -6 };
+        expect(buildNativeAf(eq, neutral, 2, gain))
+            .toBe(`lavfi=[volume=0.501187233627,${buildEqualizerAf(eq).slice(7)}`);
+        expect(buildNativeAf(null, neutral, 2, { enabled: true, gainDb: 0 })).toBe('');
+        expect(buildNativeAf(null, neutral, 2, { enabled: false, gainDb: -6 })).toBe('');
+    });
+});
+
+describe('audio gain filter', () => {
+    it('validates range and enabled, copies only known fields', () => {
+        expect(validateAudioGainConfig({ enabled: true, gainDb: -60, extra: 1 })).toEqual({ enabled: true, gainDb: -60 });
+        expect(validateAudioGainConfig({ enabled: true, gainDb: 24 })).toEqual({ enabled: true, gainDb: 24 });
+        for (const bad of [null, {}, { enabled: true, gainDb: -60.01 }, { enabled: true, gainDb: 24.01 }, { enabled: true, gainDb: Number.NaN }, { enabled: 'yes', gainDb: 0 }]) {
+            expect(validateAudioGainConfig(bad), JSON.stringify(bad)).toBeNull();
+        }
+    });
+
+    it('normalizes invalid or missing values to the previous gain, then to neutral off', () => {
+        expect(normalizeAudioGainConfig(undefined, { enabled: true, gainDb: -3 })).toEqual({ enabled: true, gainDb: -3 });
+        expect(normalizeAudioGainConfig({ enabled: true, gainDb: 999 }, { enabled: true, gainDb: -3 })).toEqual({ enabled: true, gainDb: -3 });
+        expect(normalizeAudioGainConfig(null, null)).toEqual({ enabled: false, gainDb: 0 });
+    });
+
+    it('builds volume with 12 decimal precision and treats inaudible gains as inactive', () => {
+        expect(buildAudioGainAf({ enabled: true, gainDb: 6 })).toBe('volume=1.995262314969');
+        expect(buildAudioGainAf({ enabled: true, gainDb: 0 })).toBe('');
+        expect(buildAudioGainAf({ enabled: false, gainDb: -6 })).toBe('');
+        expect(isAudioGainActive({ enabled: true, gainDb: 0.0004 })).toBe(false);
+        expect(isAudioGainActive({ enabled: true, gainDb: 0.001 })).toBe(true);
     });
 });

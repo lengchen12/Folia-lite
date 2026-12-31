@@ -229,7 +229,7 @@ beforeEach(() => {
     vi.spyOn(console, 'warn').mockImplementation(() => {});
     useHifiSettingsStore.setState({ enabled: true, navidrome: true });
     usePlaybackStore.setState({
-        playerState: PlayerState.IDLE, isLoadingToPlay: false, duration: 0, currentSong: null, isFmMode: false, playQueue: [A, B, C],
+        playerState: PlayerState.IDLE, isLoadingToPlay: false, duration: 0, currentSong: null, isFmMode: false, playQueue: [A, B, C], replayGainMode: 'off',
     });
     api.load.mockImplementation(okLoad);
     api.preloadNext.mockImplementation(async () => true);
@@ -538,5 +538,26 @@ describe('useHifiGaplessPreload', () => {
         await advance(0);
         expect(useHifiTrackStore.getState().next).toBeNull();
         expect(api.stop).toHaveBeenCalled();
+    });
+
+    it('drops a queued song when the ReplayGain mode changes, then preloads it with the new gain', async () => {
+        mount();
+        await playOnHifi(A);
+        await advance(GAPLESS_PRELOAD_DELAY_MS);
+        const queued = useHifiTrackStore.getState().next!;
+        expect(queued.songKey).toBe('local:b');
+        expect(queued.replayGainMode).toBe('off');
+        const preloads = api.preloadNext.mock.calls.length;
+
+        act(() => usePlaybackStore.setState({ replayGainMode: 'track' }));
+        await advance(0);
+        expect(api.clearNext).toHaveBeenCalled();
+        expect(useHifiTrackStore.getState().next).toBeNull();
+
+        await advance(GAPLESS_PRELOAD_DELAY_MS);
+        expect(api.preloadNext.mock.calls.length).toBe(preloads + 1);
+        const reloaded = useHifiTrackStore.getState().next!;
+        expect(reloaded.songKey).toBe('local:b');
+        expect(reloaded.replayGainMode).toBe('track');
     });
 });

@@ -3306,6 +3306,31 @@ describe('mpv session: equalizer', () => {
         expect(afCommands(harness)).toEqual([['set_property', 'af', EQ_AF]]);
     });
 
+    it('reports applied processing from the af mpv accepted, and keeps the old af when a live update fails', async () => {
+        const harness = createHarness({ platform: 'darwin' });
+        await harness.session.configure(eqConfig({ equalizer: { enabled: false, gains: new Array(10).fill(0) } }));
+        await loadAndStart(harness, localRequest('local:a#1'), 1);
+        expect(harness.session.getSnapshot()).toMatchObject({
+            appliedAf: '',
+            nativeProcessing: { audioGain: false, equalizer: false, effects: false },
+        });
+
+        const mpv = harness.mpv();
+        mpv.failing.add('set_property');
+        await harness.session.configure(eqConfig({ equalizer: { enabled: true, gains: EQ_GAINS } }));
+        expect(harness.session.getSnapshot()).toMatchObject({
+            appliedAf: '',
+            nativeProcessing: { audioGain: false, equalizer: false, effects: false },
+        });
+
+        mpv.failing.delete('set_property');
+        await harness.session.configure(eqConfig({ equalizer: { enabled: true, gains: EQ_GAINS } }));
+        expect(harness.session.getSnapshot()).toMatchObject({
+            appliedAf: EQ_AF,
+            nativeProcessing: { audioGain: false, equalizer: true, effects: false },
+        });
+    });
+
     it('a live equalizer change sends only af: no audio-exclusive, audio-spdif or ao-reload', async () => {
         const harness = createHarness({ platform: 'darwin' });
         await harness.session.configure(eqConfig({ equalizer: { enabled: false, gains: new Array(10).fill(0) } }));
@@ -3534,5 +3559,89 @@ describe('mpv session: native effects', () => {
         expect(await harness.session.preloadNext(localRequest('local:b#2', { channels: 2 }))).toBe(false);
         expect(harness.mpv().commands('loadfile')).toHaveLength(2);
         expect(await harness.session.preloadNext(localRequest('local:b#6', { channels: 6 }))).toBe(true);
+    });
+});
+
+describe('mpv session: audio gain (ReplayGain)', () => {
+    const GAIN_AF = 'lavfi=[volume=0.501187233627]';
+    const gainConfig = (overrides: Record<string, unknown> = {}) => ({
+        mpvPath: null,
+        audioDevice: 'auto',
+        exclusive: true,
+        dsdMode: 'pcm' as const,
+        softwareVolume: false,
+        volume: 100,
+        muted: false,
+        ...overrides,
+    });
+    const afCommands = (harness: Harness) =>
+        harness.mpv().commands('set_property').filter(command => command[1] === 'af');
+    const withGain = (base: ReturnType<typeof localRequest>, gainDb: number) => ({
+        ...base,
+        audioGain: { enabled: true, gainDb },
+    });
+
+    it('orders gain before equalizer and effects and reports it from the accepted af', async () => {
+        const harness = createHarness({ platform: 'darwin' });
+        await harness.session.configure(gainConfig({
+            audioGain: { enabled: true, gainDb: -6 },
+            equalizer: { enabled: true, gains: [3, 0, 0, 0, 0, 0, 0, 0, 0, 0] },
+            effects: { enabled: true, highpass: 100, lowpass: 20000, width: 1, punch: 0 },
+        }));
+        await loadAndStart(harness, localRequest('local:a#1', { channels: 2 }), 1);
+        expect(afCommands(harness).at(-1)?.[2]).toBe(
+            'lavfi=[volume=0.501187233627,lowshelf=f=31:g=3:t=s:w=1:precision=f64,highpass=f=100:t=q:w=1.083926914:precision=f64]',
+        );
+        expect(harness.session.getSnapshot()).toMatchObject({
+            nativeProcessing: { audioGain: true, equalizer: true, effects: true },
+            audioGainDb: -6,
+        });
+    });
+
+    it('keeps the previous gain when a config field is invalid and never restarts output for a live gain change', async () => {
+        const harness = createHarness({ platform: 'darwin' });
+        await harness.session.configure(gainConfig({ audioGain: { enabled: true, gainDb: -6 } }));
+        await loadAndStart(harness, localRequest('local:a#1', { channels: 2 }), 1);
+        const mpv = harness.mpv();
+        const before = {
+            exclusive: mpv.commands('set_property').filter(command => command[1] === 'audio-exclusive').length,
+            spdif: mpv.commands('set_property').filter(command => command[1] === 'audio-spdif').length,
+            reload: mpv.commands('ao-reload').length,
+        };
+        await harness.session.configure(gainConfig({ audioGain: { enabled: true, gainDb: 999 } }));
+        expect(afCommands(harness)).toEqual([['set_property', 'af', GAIN_AF]]);
+        await harness.session.configure(gainConfig({ audioGain: { enabled: true, gainDb: 0 } }));
+        expect(afCommands(harness).at(-1)).toEqual(['set_property', 'af', '']);
+        expect(mpv.commands('set_property').filter(command => command[1] === 'audio-exclusive')).toHaveLength(before.exclusive);
+        expect(mpv.commands('set_property').filter(command => command[1] === 'audio-spdif')).toHaveLength(before.spdif);
+        expect(mpv.commands('ao-reload')).toHaveLength(before.reload);
+    });
+
+    it('clears gain with the rest of af for a DoP DSD track but keeps it for PCM decoding', async () => {
+        const harness = createHarness({ platform: 'darwin' });
+        await harness.session.configure(gainConfig({ dsdMode: 'dop', audioGain: { enabled: true, gainDb: -6 } }));
+        await loadAndStart(harness, localRequest('local:a#1', { channels: 2 }), 1);
+        const before = afCommands(harness).length;
+        await loadAndStart(harness, localRequest('local:dsd#2', {
+            channels: 2,
+            source: { kind: 'local', sourceKey: 'key-dsd', size: 1000, mimeType: 'audio/dsd', fileName: 'song.dsf' },
+        }), 2);
+        expect(afCommands(harness).slice(before)).toEqual([['set_property', 'af', '']]);
+        const pcmMode = createHarness({ platform: 'darwin' });
+        await pcmMode.session.configure(gainConfig({ dsdMode: 'pcm', audioGain: { enabled: true, gainDb: -6 } }));
+        await loadAndStart(pcmMode, localRequest('local:dsd#1', {
+            channels: 2,
+            source: { kind: 'local', sourceKey: 'key-dsd', size: 1000, mimeType: 'audio/dsd', fileName: 'song.dsf' },
+        }), 1);
+        expect(afCommands(pcmMode).at(-1)).toEqual(['set_property', 'af', GAIN_AF]);
+    });
+
+    it('refuses gapless preload when the next track needs a different gain and accepts the same one', async () => {
+        const harness = createHarness({ platform: 'darwin' });
+        await harness.session.configure(gainConfig({ audioGain: { enabled: true, gainDb: -6 } }));
+        await loadAndStart(harness, localRequest('local:a#1', { channels: 2 }), 1);
+        expect(await harness.session.preloadNext(withGain(localRequest('local:b#2', { channels: 2 }), -3))).toBe(false);
+        expect(harness.mpv().commands('loadfile')).toHaveLength(1);
+        expect(await harness.session.preloadNext(withGain(localRequest('local:b#2', { channels: 2 }), -6))).toBe(true);
     });
 });

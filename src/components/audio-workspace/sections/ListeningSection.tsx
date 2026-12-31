@@ -52,6 +52,7 @@ const ListeningSection: React.FC<{ active: boolean }> = ({ active }) => {
                     onSwitchToWeb={() => setHifiEnabled(false)}
                     equalizerActive={eq.equalizerActive}
                     effectsActive={eq.effectsActive}
+                    audioGainActive={eq.audioGainActive}
                 />
             )}
             {eq.isExternalRoute && <ExternalPlayerNotice className="mb-0" />}

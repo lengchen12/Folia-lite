@@ -104,6 +104,7 @@ const AudioEqualizerDialog: React.FC<AudioEqualizerDialogProps> = ({ isDaylight 
                     onSwitchToWeb={() => setHifiEnabled(false)}
                     equalizerActive={eq.equalizerActive}
                     effectsActive={eq.effectsActive}
+                    audioGainActive={eq.audioGainActive}
                 />
                 <ExternalPlayerNotice />
                 <ModCurveNotice />

@@ -1,5 +1,5 @@
 import { create } from 'zustand';
-import type { SongResult } from '../../types';
+import type { ReplayGainMode, SongResult } from '../../types';
 import type { HifiErrorCode, HifiSourceSpec } from '../../types/hifi';
 import { createHifiClock, type HifiClockSync } from './hifiClock';
 import { hifiMediaShim } from './hifiMediaShim';
@@ -33,8 +33,8 @@ export type HifiTrack = {
     sourceChannels?: number | null;
 };
 
-/** 用 loadfile append 交给 mpv 预载、等着无缝接上的下一首，带着它的源（接上时读源格式要用）。 */
-export type HifiNextTrack = HifiTrack & { source: HifiTrackSource };
+/** 用 loadfile append 交给 mpv 预载、等着无缝接上的下一首，带着它的源（接上时读源格式要用）与计算增益时的 ReplayGain 模式。 */
+export type HifiNextTrack = HifiTrack & { source: HifiTrackSource; replayGainMode: ReplayGainMode };
 
 /**
  * deferred：恢复时没有播放意图，先不载入、不开输出设备；曲目照样显示，位置和时长取自恢复的数据。第一次播放、跳转或自动播放时

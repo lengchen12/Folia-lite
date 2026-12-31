@@ -3,6 +3,7 @@ import type { MutableRefObject } from 'react';
 import { useTranslation } from 'react-i18next';
 import type { TFunction } from 'i18next';
 import { PlayerState } from '../../types';
+import type { LocalSong } from '../../types';
 import type { StageLoopMode } from '../../types';
 import type { NextTrackOptions } from '../../types/appPlayback';
 import type { HifiErrorCode, HifiPlaybackStatus } from '../../types/hifi';
@@ -15,6 +16,7 @@ import { setStatusMessage } from '../../stores/useStatusMessageStore';
 import { hifiEngine, useHifiEngineStore } from '../../services/hifi/hifiEngine';
 import { stemMixerExplicitlyOn } from '../../services/stemMixer/stemMixerEngine';
 import { createOutputRecoveryCoordinator, type OutputRecoveryCoordinator } from '../../services/hifi/outputRecovery';
+import { localSongForHifiSong, resolveHifiAudioGain } from '../../services/hifi/hifiReplayGain';
 import {
     hifiPlaybackClock,
     hifiTransport,
@@ -55,6 +57,7 @@ type UseHifiPlaybackBridgeParams = {
     isLyricsLoading: boolean;
     effectiveLoopMode: StageLoopMode;
     isFmMode: boolean;
+    localSongs?: readonly LocalSong[];
 };
 
 // 熔断的提示整个会话只弹一次：之后的歌都走 Web 引擎，不会再有 HiFi 的失败。
@@ -97,6 +100,7 @@ export function useHifiPlaybackBridge({
     isLyricsLoading,
     effectiveLoopMode,
     isFmMode,
+    localSongs,
 }: UseHifiPlaybackBridgeParams) {
     // Read here rather than passed in: store fields or i18n.
     const { t } = useTranslation();
@@ -104,6 +108,8 @@ export function useHifiPlaybackBridge({
     const trackKey = useHifiTrackStore(state => state.current?.trackKey ?? null);
     const loadState = useHifiTrackStore(state => state.loadState);
     const promotedByGapless = useHifiTrackStore(state => state.current?.promotedByGapless === true);
+    const currentHifiSong = useHifiTrackStore(state => state.current?.song ?? null);
+    const replayGainMode = usePlaybackStore(state => state.replayGainMode);
     const volume = useAudioSettingsStore(state => state.volume);
     const isMuted = useAudioSettingsStore(state => state.isMuted);
     const audioEqualizerSettings = useAudioSettingsStore(state => state.audioEqualizerSettings);
@@ -112,6 +118,14 @@ export function useHifiPlaybackBridge({
     const heardEqualizer = useMemo(
         () => resolveHeardAudioEqualizerSettings(audioEqualizerSettings, audioEqualizerModCurve, audioEqualizerModCurveSuspended),
         [audioEqualizerSettings, audioEqualizerModCurve, audioEqualizerModCurveSuspended],
+    );
+    const currentLocalSong = useMemo(
+        () => localSongForHifiSong(currentHifiSong, localSongs),
+        [currentHifiSong, localSongs],
+    );
+    const audioGain = useMemo(
+        () => resolveHifiAudioGain(currentHifiSong, currentLocalSong, replayGainMode),
+        [currentHifiSong, currentLocalSong, replayGainMode],
     );
     const mpvPath = useHifiSettingsStore(state => state.mpvPath);
     const audioDevice = useHifiSettingsStore(state => state.audioDevice);
@@ -229,7 +243,7 @@ export function useHifiPlaybackBridge({
         const config = selectHifiEngineConfig(settings, volume, isMuted, {
             enabled: heardEqualizer.enabled,
             gains: [...heardEqualizer.gains],
-        }, toHifiEffectsConfig(heardEqualizer.enabled, heardEqualizer.effects));
+        }, toHifiEffectsConfig(heardEqualizer.enabled, heardEqualizer.effects), audioGain);
         // 开发期把真正下发的开关打出来：这个字段在链路里被漏过三次（normalizeConfig、spawn 常量、本文件的
         // 手写子集），没有这行日志就只能靠猜主进程有没有收到。
         if (import.meta.env.DEV) {
@@ -240,7 +254,7 @@ export function useHifiPlaybackBridge({
             });
         }
         void hifiEngine.configure(config);
-    }, [audioDevice, dsdMode, exclusive, heardEqualizer, isMuted, mpvPath, seekRebuild, softwareVolume, streamSilence, volume]);
+    }, [audioDevice, audioGain, dsdMode, exclusive, heardEqualizer, isMuted, mpvPath, seekRebuild, softwareVolume, streamSilence, volume]);
 
     // 换到 HiFi 的那一首随载入带上了 loop-file；这里只管在 HiFi 上改了循环（含进出私人 FM），以及接管时对齐一次。
     useEffect(() => {

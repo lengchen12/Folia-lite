@@ -629,6 +629,7 @@ describe('isSameEngineConfig with the equalizer', () => {
         muted: false,
     };
     const withEq = (equalizer: { enabled: boolean; gains: number[] } | null | undefined) => ({ ...baseConfig, equalizer });
+    const withGain = (audioGain: { enabled: boolean; gainDb: number } | null | undefined) => ({ ...baseConfig, audioGain });
 
     it('treats missing and null equalizer as the same', () => {
         expect(isSameEngineConfig(baseConfig, withEq(null))).toBe(true);
@@ -652,5 +653,23 @@ describe('isSameEngineConfig with the equalizer', () => {
         expect(isSameEngineConfig(withEq(null), { ...withEq(null), volume: 42 })).toBe(true);
         expect(isSameEngineConfig(withEq(null), { ...withEq(null), muted: true })).toBe(false);
         expect(isSameEngineConfig(withEq(null), { ...withEq(null), exclusive: false })).toBe(false);
+    });
+
+    it('treats missing and null audio gain as the same and compares it by value', () => {
+        expect(isSameEngineConfig(baseConfig, withGain(null))).toBe(true);
+        expect(isSameEngineConfig(withGain(undefined), withGain(null))).toBe(true);
+        expect(isSameEngineConfig(
+            withGain({ enabled: true, gainDb: -6 }),
+            withGain({ enabled: true, gainDb: -6 }),
+        )).toBe(true);
+        expect(isSameEngineConfig(
+            withGain({ enabled: true, gainDb: -6 }),
+            withGain({ enabled: false, gainDb: -6 }),
+        )).toBe(false);
+        expect(isSameEngineConfig(
+            withGain({ enabled: true, gainDb: -6 }),
+            withGain({ enabled: true, gainDb: -3 }),
+        )).toBe(false);
+        expect(isSameEngineConfig(baseConfig, withGain({ enabled: true, gainDb: 0 }))).toBe(false);
     });
 });

@@ -27,6 +27,7 @@ const STAGE_KEY: Record<HifiSignalStageId, string> = {
     transport: 'transport',
     decode: 'decode',
     process: 'process',
+    audioGain: 'audioGain',
     equalizer: 'equalizer',
     effects: 'effects',
     output: 'output',
@@ -36,6 +37,7 @@ const STAGE_KEY: Record<HifiSignalStageId, string> = {
 const STATUS_KEY: Record<HifiSignalStageStatus, string> = {
     passthrough: 'passthrough',
     converted: 'converted',
+    partial: 'partial',
     bypassed: 'bypassed',
     unknown: 'unknown',
 };
@@ -328,6 +330,12 @@ export const describeConversion = (
             return t('hifi.signal.conversion.dsdToPcm');
         case 'dop':
             return t('hifi.signal.conversion.dop');
+        case 'audioGain': {
+            const gain = findStage(path, 'audioGain')?.detail ?? null;
+            return gain
+                ? t('hifi.signal.conversion.audioGain', { gain })
+                : t('hifi.signal.conversion.audioGainPlain');
+        }
         case 'equalizer':
             return t('hifi.signal.conversion.equalizer');
         case 'effects':
@@ -375,6 +383,15 @@ export const describeStage = (
         return t(origin === 'navidrome' ? 'hifi.signal.transportNavidrome' : 'hifi.signal.transportLocal');
     }
     if (stage.id === 'process' && stage.status === 'bypassed') return t('hifi.signal.processBypassed');
+    if (stage.id === 'effects' && stage.status === 'partial') {
+        const items = (path.bypassedEffects ?? [])
+            .map(id => t(`audioWorkspace.equalizerEffect.${id}`))
+            .join('、');
+        if (items && path.widthSkipped) return `${t('hifi.signal.widthSkippedNote')} ${t('hifi.signal.effectsPartial', { items })}`;
+        if (items) return t('hifi.signal.effectsPartial', { items });
+        if (path.widthSkipped) return t('hifi.signal.widthSkippedNote');
+        return t('hifi.signal.effectsPartialPlain');
+    }
     if (stage.id === 'output' && stage.status !== 'unknown') {
         // 只看这一级实际有没有经过系统混音器，不看独占开关。
         // 有 PipeWire 那一级时，混音器的事写在那一级里，这一级不再标改动，但输出照样是共享的。

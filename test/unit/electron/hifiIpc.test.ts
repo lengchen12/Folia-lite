@@ -481,6 +481,28 @@ describe('hifi ipc: payload validation', () => {
         expect(validateEngineConfig(validConfig())).not.toHaveProperty('effects');
     });
 
+    it('validates audio gain and omits an invalid field so the session keeps the previous gain', () => {
+        const gain = { enabled: true, gainDb: -7.5 };
+        expect(validateEngineConfig(validConfig({ audioGain: gain })))
+            .toEqual(validConfig({ audioGain: gain }));
+        expect(validateEngineConfig(validConfig({ audioGain: { enabled: false, gainDb: 24 } })))
+            .toEqual(validConfig({ audioGain: { enabled: false, gainDb: 24 } }));
+        expect(validateEngineConfig(validConfig({ audioGain: null })))
+            .toEqual(validConfig({ audioGain: null }));
+        for (const bad of [
+            { enabled: true, gainDb: -60.01 },
+            { enabled: true, gainDb: 24.01 },
+            { enabled: true, gainDb: Number.NaN },
+            { enabled: 'yes', gainDb: 1 },
+            {},
+        ]) {
+            const validated = validateEngineConfig(validConfig({ audioGain: bad }));
+            expect(validated, JSON.stringify(bad)).not.toBeNull();
+            expect(validated).not.toHaveProperty('audioGain');
+        }
+        expect(validateEngineConfig(validConfig())).not.toHaveProperty('audioGain');
+    });
+
     it('a device name mpv would never list becomes auto before it reaches the session; the rest of the config still applies', async () => {
         // ALSA 的 file 插件把 | 开头的文件名交给 shell 执行：主窗口里被注入的脚本不能借设备名跑命令。
         const hostile = 'alsa/file:|touch /tmp/x,raw';

@@ -1,5 +1,5 @@
 import { create } from 'zustand';
-import type { HifiDsdMode, HifiEffectsConfig, HifiEngineConfig, HifiEqualizerConfig } from '../types/hifi';
+import type { HifiAudioGainConfig, HifiDsdMode, HifiEffectsConfig, HifiEngineConfig, HifiEqualizerConfig } from '../types/hifi';
 import { getStoredBoolean, getStoredString, removeStoredKey, setStoredBoolean, setStoredString } from './storagePrimitives';
 
 // src/stores/useHifiSettingsStore.ts
@@ -156,6 +156,7 @@ export const selectHifiEngineConfig = (
     muted: boolean,
     equalizer?: HifiEqualizerConfig | null,
     effects?: HifiEffectsConfig | null,
+    audioGain?: HifiAudioGainConfig | null,
 ): HifiEngineConfig => {
     const config: HifiEngineConfig = {
         mpvPath: state.mpvPath.trim() ? state.mpvPath : null,
@@ -179,6 +180,9 @@ export const selectHifiEngineConfig = (
             width: effects.width,
             punch: effects.punch,
         };
+    }
+    if (audioGain !== undefined) {
+        config.audioGain = audioGain === null ? null : { enabled: audioGain.enabled, gainDb: audioGain.gainDb };
     }
     return config;
 };

@@ -7,6 +7,7 @@ import { useAudioSettingsStore } from '../../stores/useAudioSettingsStore';
 import { useHifiSettingsStore } from '../../stores/useHifiSettingsStore';
 import { usePlaybackStore } from '../../stores/usePlaybackStore';
 import { resolveHeardAudioEqualizerSettings } from '../../utils/audioEqualizerModCurve';
+import { AUDIO_EFFECT_CONTROLS, HIFI_SUPPORTED_AUDIO_EFFECT_IDS } from '../../utils/audioEffects';
 
 // src/components/hifi/useHifiSignalPath.ts
 // 播放界面读 HiFi 信号链路的 hook：现在是不是 HiFi 路线，当前曲目载入了没有，以及它从源文件到声卡的每一级。
@@ -41,20 +42,25 @@ export const useHifiSignalPath = (): HifiSignalPath | null => {
         if (!isHifiRoute) return null;
         const engineForTrack = !deferred && engine && trackKey !== null && engine.trackKey === trackKey ? engine : null;
         const heardEqualizer = resolveHeardAudioEqualizerSettings(equalizerSettings, equalizerCurve, equalizerCurveSuspended);
-        const equalizerActive = heardEqualizer.enabled && heardEqualizer.gains.some(gain => Math.abs(gain) > 0.05);
-        const effectsActive = heardEqualizer.enabled && (
-            heardEqualizer.effects.highpass > 20.0005
-            || heardEqualizer.effects.lowpass < 19999.9995
-            || (Math.abs(heardEqualizer.effects.width - 1) > 0.0005 && sourceChannels === 2)
-            || heardEqualizer.effects.punch > 0.0005
-        );
+        // 实际生效只看主进程报回的真实 af 状态；仅 Web 项和不适用的宽度在这里只用于展示说明。
+        const nativeProcessing = engineForTrack?.nativeProcessing ?? { audioGain: false, equalizer: false, effects: false };
+        const bypassedEffects = heardEqualizer.enabled
+            ? AUDIO_EFFECT_CONTROLS
+                .filter(control => !HIFI_SUPPORTED_AUDIO_EFFECT_IDS.includes(control.id)
+                    && Math.abs(heardEqualizer.effects[control.id] - control.neutral) > 0.0005)
+                .map(control => control.id)
+            : [];
+        const widthSkipped = heardEqualizer.enabled
+            && Math.abs(heardEqualizer.effects.width - 1) > 0.0005
+            && sourceChannels !== 2;
         return buildSignalPath(sourceSpec, engineForTrack, {
             exclusive,
             dsdMode,
             softwareVolume,
             volume,
-            equalizerActive,
-            effectsActive,
+            nativeProcessing,
+            bypassedEffects,
+            widthSkipped,
         }, null);
     }, [isHifiRoute, trackKey, sourceChannels, sourceSpec, deferred, engine, exclusive, dsdMode, softwareVolume, volume, equalizerSettings, equalizerCurve, equalizerCurveSuspended]);
 };
