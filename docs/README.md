@@ -71,7 +71,8 @@
 | [plans/release-notes-0.8.4-261224.md](plans/release-notes-0.8.4-261224.md) | 0.8.4-261224 发布说明：歌曲匹配优化（重复检测/合并/文件核对）、歌词原文译文与手动指定语言、HiFi 短暂提示音容错、数据缓存清理与界面紧凑整理；门禁与注意事项 | 历史 |
 | [plans/release-notes-0.8.6-261229.md](plans/release-notes-0.8.6-261229.md) | 0.8.6-261229 发布说明：歌词工作台与 AMLL 在线歌词源、批量导出侧车、FIA 歌词编辑器、上游 0.8.6 同步、歌词时间轴校正、重复歌曲整组合并与自动认领、元数据高评分低质量筛选；门禁与注意事项 | 历史 |
 | [plans/release-notes-0.8.6-261230.md](plans/release-notes-0.8.6-261230.md) | 0.8.6-261230 发布说明：年度回顾永久留档与任意年份回看、生涯汇总、AI 文案独立刷新与生涯作用域、跨年口径统一；修复与注意事项 | 历史 |
-| [plans/release-notes-0.8.6-261231.md](plans/release-notes-0.8.6-261231.md) | 0.8.6-261231 累计发布说明（0.8.4-261223 之后）：悬浮播放条、歌词工作台与翻译链路、年度回顾/生涯汇总、HiFi 均衡器/原生效果链/固定增益；门禁与注意事项 | 当前 |
+| [plans/release-notes-0.8.6-270101.md](plans/release-notes-0.8.6-270101.md) | 0.8.6-270101 累计发布说明（0.8.4-261223 之后）：悬浮播放条、歌词工作台与翻译链路、年度回顾/生涯汇总、HiFi 均衡器/原生效果链/固定增益、均衡器静态 preamp 与数据溯源场景预设、验证期定时器竞态修复；门禁与注意事项 | 当前 |
+| [plans/release-notes-0.8.6-261231.md](plans/release-notes-0.8.6-261231.md) | 0.8.6-261231 累计发布说明（0.8.4-261223 之后）：悬浮播放条、歌词工作台与翻译链路、年度回顾/生涯汇总、HiFi 均衡器/原生效果链/固定增益；门禁与注意事项 | 历史（发布已撤回） |
 | [plans/release-notes-0.8.2.md](plans/release-notes-0.8.2.md) | 0.8.2 发布说明：0.1.0 以来的歌词重构、曲目档案与「匹配旧歌曲」、探索墙与年度盘点、版本号与上游 0.8.2 的关系、已知限制 | 历史 |
 | [component-tests.md](component-tests.md) | Playwright 组件回归：组件 218/218；`test/ui` 93 过 + 5 隔离 | 现行 |
 | [client-logging.md](client-logging.md) | 日志规范（`[模块名]` 前缀、脱敏） | 现行 |
@@ -97,7 +98,8 @@
 | [plans/hifi-effects-p0.md](plans/hifi-effects-p0.md) | HiFi 原生效果链 Phase 0 实验报告：高/低通频响、宽度矩阵、压缩器静态/时间常数/响度拟合与最终映射、6 声道/DoP 证据，以及音频增益（ReplayGain 固定增益）数值与真机 `af` 热更新补测（2026-12-31） | 现行 |
 | [plans/hifi-effects-next.md](plans/hifi-effects-next.md) | HiFi 效果链下一步任务书：Phase 1 收尾（P0 剩余测量与真机探针、真实 af 状态、部分效果与绕过提示、场景声线短期修复、正确性 bug）与独立伴随项「音频增益（ReplayGain）」（2026-12-31） | 计划 |
 | [plans/hifi-scene-sound.md](plans/hifi-scene-sound.md) | 场景声线与 HiFi：影厅声线目前仅在 Web 生效的链路取证、短期如实显示与切 Web 引导、长期复用 Steam Audio IR 进 mpv 卷积的方案与 P0 门禁、与「空间混响」的互斥规则（2026-12-30） | 计划 |
-| [plans/equalizer-preamp-presets.md](plans/equalizer-preamp-presets.md) | 均衡器静态 preamp 与权威数据场景预设策划：自动 preamp 公式与手动微调、Web/HiFi 两端实现、6 个数据溯源十段曲线与 preamp 数值、迁移/验收/P0（2026-12-31） | 计划 |
+| [plans/equalizer-preamp-presets.md](plans/equalizer-preamp-presets.md) | 均衡器静态 preamp 与权威数据场景预设策划：自动 preamp 公式与手动微调、Web/HiFi 两端实现、6 个数据溯源十段曲线与 preamp 数值、迁移/验收/P0（2026-12-31） | 现行 |
+| [plans/equalizer-preamp-p0.md](plans/equalizer-preamp-p0.md) | 均衡器静态 preamp Phase 0 实验报告：lavfi `volume=…dB:precision=double` 可行性、44.1/48/96/192 kHz 衰减与 Web 频响差、满幅 + 全段 +12 自动 preamp 的削波余量、6 声道/DoP 与尚未完成的真机听感验收（2026-12-31） | 现行 |
 | [plans/hifi-stream-silence-report.md](plans/hifi-stream-silence-report.md) | **实验报告（程序侧）**：A/B/C/D 四臂对照与两条 soak 的原始读数——设备重开 / 掉共享 / under-run / `keptAlive` / 恢复耗时；结论「`--audio-stream-silence=yes` + 不重建输出必须成对」，残余「刚拖完立刻暂停偶发掉共享」，以及用户自行试播的方法 | 现行 |
 | [plans/hifi-night-verify-report.md](plans/hifi-night-verify-report.md) | **通宵验证报告（程序侧）**：M3-16 回归矩阵七场景 300 次、M3-21 阶段建模与 190 次前后对比、M3-17 六种格式素材、M3-19 DSD/DoP 五项判据、M3-20 bit-perfect 三层验证；含「证明了什么 / 没证明什么」与明天的人工验收清单 | 现行 |
 | [plans/hifi-stream-silence.md](plans/hifi-stream-silence.md) | **实验分支（feat/hifi-stream-silence）**：用 `--audio-stream-silence=yes` 让独占流在 seek / 暂停期间保持运行、seek 后不再 `ao-reload` 拆设备；四组对照数据、四处接线、回退开关 `streamSilence` | 现行 |
