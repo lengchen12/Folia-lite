@@ -153,6 +153,11 @@ const {
   ROMANIZE_SCHEMA_NAME,
   buildRomanizeSourcePrompt,
   buildRomanizeSystemPrompt,
+  SPLIT_BILINGUAL_GEMINI_SCHEMA,
+  SPLIT_BILINGUAL_JSON_SCHEMA,
+  SPLIT_BILINGUAL_SCHEMA_NAME,
+  buildBilingualSplitSourcePrompt,
+  buildBilingualSplitSystemPrompt,
 } = require('../shared/lyricsTextPrompt.cjs');
 const { AI_PROMPT_LANGUAGE_TOKEN, overriddenPrompt, promptOverridesOf } = require('../shared/aiPromptOverrides.cjs');
 // Every custom scheme must be registered in this one call: each
@@ -6645,6 +6650,44 @@ ipcMain.handle('translate-lyrics', firstParty('translate-lyrics', async (event, 
   } catch (e) {
     const message = e instanceof Error ? e.message : String(e);
     console.error('[translate-lyrics] failed:', message);
+    throw new Error(message, { cause: e });
+  }
+}));
+
+// Separates existing original lyrics and translations in mixed lines. The model only splits text
+// that is already there; it must never translate or invent words.
+ipcMain.handle('split-bilingual-lyrics', firstParty('split-bilingual-lyrics', async (event, payload) => {
+  const sourceLines = payload && Array.isArray(payload.lines)
+    ? payload.lines.map((line) => String(line == null ? '' : line))
+    : [];
+  if (sourceLines.length === 0) {
+    throw new Error('No lyric lines to separate');
+  }
+  const targetLanguage = payload && typeof payload.language === 'string' && payload.language.trim()
+    ? payload.language.trim()
+    : 'zh';
+
+  const useSystemProxy = store.get('USE_SYSTEM_PROXY_FOR_AI') || false;
+  const customFetch = (url, options) => fetchWithOptionalSystemProxy(url, options, useSystemProxy);
+  const provider = store.get('AI_PROVIDER') || 'gemini';
+  console.log(`[split-bilingual-lyrics] ${sourceLines.length} lines into ${targetLanguage} via ${provider}${useSystemProxy ? ' (system proxy)' : ''}`);
+
+  try {
+    return await runAiJsonCompletion({
+      store: aiCredentials.settingsView,
+      usageMeter: aiUsageMeter,
+      task: 'translate',
+      systemPrompt: buildBilingualSplitSystemPrompt(targetLanguage),
+      sourcePrompt: buildBilingualSplitSourcePrompt(sourceLines),
+      schema: SPLIT_BILINGUAL_JSON_SCHEMA,
+      schemaName: SPLIT_BILINGUAL_SCHEMA_NAME,
+      geminiSchema: SPLIT_BILINGUAL_GEMINI_SCHEMA,
+      customFetch,
+      answerTokens: TEXT_MAX_OUTPUT_TOKENS,
+    });
+  } catch (e) {
+    const message = e instanceof Error ? e.message : String(e);
+    console.error('[split-bilingual-lyrics] failed:', message);
     throw new Error(message, { cause: e });
   }
 }));

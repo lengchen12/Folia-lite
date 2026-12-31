@@ -24,6 +24,7 @@ import {
 } from '../../utils/lyrics/foliaLyricDocument';
 import type { LyricsDraft, LyricsDraftSource } from './lyricsDraftModel';
 import type { SongResult } from '../../types';
+import { splitBilingualDraftWithAi, type BilingualAiSplitResult } from './lyricsBilingualSplit';
 
 // src/services/lyrics/lyricsDraftActions.ts
 // 草稿的「接受」与列表查询。D1 的两处面板行在拿到 SongResult 时直接回填；工作台只有 songId，
@@ -354,6 +355,22 @@ export const recognizeTranslationInDraft = async (
         ambiguous: plan.ambiguous,
         translated: rows.filter(row => row.translation.trim()).length,
     };
+};
+
+/**
+ * 第 2 步的 AI 兜底：本地按文字体系拆不出来的混合行（例如日文汉字歌词后紧跟中文译文），
+ * 让模型在已有文本里把原文和译文分开。只拆已有文字，不改写、不翻译、不写曲库。
+ */
+export const splitTranslationWithAi = async (
+    songId: string,
+    source: LyricsTranslateSource,
+    target: BilingualTarget,
+): Promise<BilingualAiSplitResult> => {
+    const draft = await openTranslationDraft(songId, source, target);
+    if (!draft) {
+        return { ok: false, failure: 'write-failed' };
+    }
+    return splitBilingualDraftWithAi(draft, target);
 };
 
 /**

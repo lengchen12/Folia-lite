@@ -932,6 +932,7 @@ declare global {
       lookupLyrics?: (payload: { title?: string | null; artist?: string | null; durationMs?: number | null }) => Promise<unknown>;
       translateLyrics?: (payload: { lines: string[]; language: string; context?: TranslateLyricsContext }) => Promise<unknown>;
       romanizeLyrics?: (payload: { lines: string[] }) => Promise<unknown>;
+      splitBilingualLyrics?: (payload: { lines: string[]; language: string }) => Promise<unknown>;
     /** The built-in system prompt of each AI task, and the token an override may use for the target language. */
     getAiPromptDefaults?: () => Promise<{ languageToken: string; prompts: Record<string, string> }>;
     /** The local token ledger: today/week/month/year totals, per-task averages, and the daily limit. */

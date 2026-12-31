@@ -114,3 +114,45 @@ describe('parseTranslateResponse', () => {
         expect(parsed).toEqual({ ok: true, translations: ['a', '', 'c'] });
     });
 });
+
+describe('bilingual split prompt', () => {
+    it('keeps the prompt and schema identical in both module formats', () => {
+        expect(cjs.buildBilingualSplitSystemPrompt('zh')).toBe(esm.buildBilingualSplitSystemPrompt('zh'));
+        expect(cjs.buildBilingualSplitSystemPrompt('ru')).toBe(esm.buildBilingualSplitSystemPrompt('ru'));
+        expect(cjs.buildBilingualSplitSourcePrompt(LINES)).toBe(esm.buildBilingualSplitSourcePrompt(LINES));
+        expect(cjs.SPLIT_BILINGUAL_JSON_SCHEMA).toEqual(esm.SPLIT_BILINGUAL_JSON_SCHEMA);
+        expect(cjs.SPLIT_BILINGUAL_GEMINI_SCHEMA).toEqual(esm.SPLIT_BILINGUAL_GEMINI_SCHEMA);
+    });
+
+    it('tells the model not to judge the source language by script alone', () => {
+        const prompt = esm.buildBilingualSplitSystemPrompt('zh');
+        expect(prompt).toContain('Chinese');
+        expect(prompt).toContain('information lines');
+        expect(prompt).toContain('kind');
+        expect(prompt).toContain('not by script alone');
+        expect(prompt).toContain('Japanese lyrics contain kanji and kana');
+        expect(prompt).toContain('Never translate, rewrite, invent');
+        expect(esm.buildBilingualSplitSourcePrompt(LINES)).toContain('all 3 rows of this song');
+    });
+
+    it('parses split rows and rejects a shifted count', () => {
+        expect(esm.parseBilingualSplitResponse({
+            rows: [
+                { kind: 'lyric', source: '水面に散った 琥珀の枯れ葉を', translation: '若能抵达你身边' },
+                { kind: 'info', source: '作词：某人', translation: '' },
+            ],
+        }, ['水面に散った 琥珀の枯れ葉を若能抵达你身边', '作词：某人'])).toEqual({
+            ok: true,
+            rows: [
+                { kind: 'lyric', source: '水面に散った 琥珀の枯れ葉を', translation: '若能抵达你身边' },
+                { kind: 'info', source: '作词：某人', translation: '' },
+            ],
+        });
+        expect(esm.parseBilingualSplitResponse({ rows: [{ kind: 'lyric', source: 'a', translation: 'b' }] }, ['a', 'b']))
+            .toEqual({ ok: false, failure: 'unusable' });
+        expect(esm.parseBilingualSplitResponse({ rows: [{ source: 'a', translation: 'b' }] }, ['a']))
+            .toEqual({ ok: false, failure: 'unusable' });
+        expect(esm.parseBilingualSplitResponse('not json', ['a']))
+            .toEqual({ ok: false, failure: 'unusable' });
+    });
+});

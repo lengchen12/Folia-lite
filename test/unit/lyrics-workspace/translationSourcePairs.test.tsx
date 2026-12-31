@@ -25,6 +25,8 @@ const { state, actions } = vi.hoisted(() => ({
         restoreAll: vi.fn(),
         writeLibrary: vi.fn(),
         recognize: vi.fn(),
+        aiSplit: vi.fn(),
+        reimport: vi.fn(),
         getLocalSong: vi.fn(),
     },
 }));
@@ -58,7 +60,8 @@ vi.mock('@/services/lyrics/lyricsDraftActions', () => ({
     loadCurrentTranslationLines: actions.loadTranslation,
     openTranslationDraft: actions.openDraft,
     recognizeTranslationInDraft: actions.recognize,
-    reimportTranslationDraft: vi.fn(),
+    splitTranslationWithAi: actions.aiSplit,
+    reimportTranslationDraft: actions.reimport,
     restoreTranslationRow: actions.restore,
     swapTranslationDraft: actions.swap,
     restoreAllTranslationRows: actions.restoreAll,
@@ -107,6 +110,7 @@ const cells = (selector: string) =>
 
 beforeEach(() => {
     (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
+    state.song = { id: 'song-1', title: '不然你要我怎样' };
     actions.openDraft.mockReset().mockResolvedValue({ fia: FIA });
     // 还原之后草稿是「一句合回去的正文 + 这一句记进 restored」；视图必须带着 restored 重排，
     // 否则同一句会被就地再拆一次，界面看起来「点了没反应」（用户 2026-12-11 第 2 条）。
@@ -127,6 +131,8 @@ beforeEach(() => {
     });
     actions.writeLibrary.mockReset().mockResolvedValue({ lines: 3, translated: 1 });
     actions.recognize.mockReset();
+    actions.aiSplit.mockReset();
+    actions.reimport.mockReset().mockResolvedValue({ draft: { fia: FIA, restored: [] } });
 });
 
 afterEach(async () => {
@@ -237,5 +243,153 @@ describe('翻译第二步：一行一对', () => {
         // 写库后草稿已删：再读一次（openDraft 会被重新调用），提示用第 4 步同一句完成文案。
         expect(actions.openDraft).toHaveBeenCalledTimes(2);
         expect(container?.textContent).toContain('lyricsTranslation.previewWriteDone');
+    });
+
+    it('AI 识别原文与译文：拆开后左右两栏显示原文和已有译文', async () => {
+        const splitFia = JSON.stringify({
+            format: 'folia-lyricdata',
+            version: 1,
+            lyrics: {
+                lines: [{
+                    fullText: '水面に散った 琥珀の枯れ葉を',
+                    translation: '若能抵达你身边',
+                    startTime: 1,
+                    endTime: 4,
+                    words: [],
+                }],
+            },
+        });
+        actions.aiSplit.mockResolvedValue({
+            ok: true,
+            splits: 1,
+            lines: 1,
+            draft: { fia: splitFia, restored: [] },
+        });
+        await mount();
+        const ai = container?.querySelector('[data-lyrics-workspace-button="translation-ai-split"]') as HTMLButtonElement | null;
+        expect(ai).not.toBeNull();
+        expect(ai?.textContent).toContain('lyricsTranslation.aiSplit');
+        await act(async () => {
+            ai?.click();
+        });
+        await act(async () => {
+            await Promise.resolve();
+            await Promise.resolve();
+        });
+        expect(actions.aiSplit).toHaveBeenCalledWith('song-1', 'system', 'zh');
+        expect(cells('[data-translation-plain-source]')).toEqual(['水面に散った 琥珀の枯れ葉を']);
+        expect(cells('[data-translation-plain-target]')).toEqual(['若能抵达你身边']);
+        expect(container?.querySelector('[data-translation-recognize-note]')?.textContent).toContain('lyricsTranslation.aiSplitDone');
+    });
+
+    it('切歌后丢弃上一首的 AI 分行结果', async () => {
+        const staleFia = JSON.stringify({
+            format: 'folia-lyricdata',
+            version: 1,
+            lyrics: {
+                lines: [{
+                    fullText: '旧歌原文',
+                    translation: '旧歌译文',
+                    startTime: 1,
+                    endTime: 4,
+                    words: [],
+                }],
+            },
+        });
+        let resolveSplit: (value: unknown) => void = () => {};
+        actions.aiSplit.mockReturnValue(new Promise(resolve => {
+            resolveSplit = resolve;
+        }));
+        actions.openDraft.mockImplementation(async (songId: string) => ({
+            fia: songId === 'song-2' ? fiaOf(['新歌唯一一句']) : FIA,
+            restored: [],
+        }));
+        await mount();
+        const ai = container?.querySelector('[data-lyrics-workspace-button="translation-ai-split"]') as HTMLButtonElement | null;
+        expect(ai).not.toBeNull();
+        await act(async () => {
+            ai?.click();
+        });
+        state.song = { id: 'song-2', title: '新歌' };
+        await act(async () => {
+            root?.render(<TranslationSourceSection />);
+            await Promise.resolve();
+            await Promise.resolve();
+            await Promise.resolve();
+        });
+        expect(cells('[data-translation-plain-source]')).toEqual(['新歌唯一一句']);
+        await act(async () => {
+            resolveSplit({ ok: true, splits: 1, lines: 1, draft: { fia: staleFia, restored: [] } });
+            await Promise.resolve();
+            await Promise.resolve();
+        });
+        expect(cells('[data-translation-plain-source]')).toEqual(['新歌唯一一句']);
+        expect(container?.querySelector('[data-translation-recognize-note]')?.textContent ?? '')
+            .not.toContain('lyricsTranslation.aiSplitDone');
+    });
+
+    it('切歌后丢弃上一首的还原结果', async () => {
+        let resolveRestore: (value: unknown) => void = () => {};
+        actions.restore.mockReturnValue(new Promise(resolve => {
+            resolveRestore = resolve;
+        }));
+        actions.openDraft.mockImplementation(async (songId: string) => ({
+            fia: songId === 'song-2' ? fiaOf(['新歌唯一一句']) : FIA,
+            restored: [],
+        }));
+        await mount();
+        const restore = container?.querySelector('[data-translation-restore="0"]') as HTMLButtonElement | null;
+        expect(restore).not.toBeNull();
+        await act(async () => {
+            restore?.click();
+        });
+        state.song = { id: 'song-2', title: '新歌' };
+        await act(async () => {
+            root?.render(<TranslationSourceSection />);
+            await Promise.resolve();
+            await Promise.resolve();
+            await Promise.resolve();
+        });
+        expect(cells('[data-translation-plain-source]')).toEqual(['新歌唯一一句']);
+        await act(async () => {
+            resolveRestore({ fia: fiaOf(['旧歌还原结果']), restored: [] });
+            await Promise.resolve();
+            await Promise.resolve();
+        });
+        expect(cells('[data-translation-plain-source]')).toEqual(['新歌唯一一句']);
+        expect(container?.textContent ?? '').not.toContain('lyricsTranslation.restoreDone');
+    });
+
+    it('换源等待中切歌，新歌正常载入且旧结果不覆盖', async () => {
+        let resolveReimport: (value: unknown) => void = () => {};
+        actions.reimport.mockReturnValue(new Promise(resolve => {
+            resolveReimport = resolve;
+        }));
+        actions.openDraft.mockImplementation(async (songId: string) => ({
+            fia: songId === 'song-2' ? fiaOf(['新歌唯一一句']) : FIA,
+            restored: [],
+        }));
+        await mount();
+        const sidecar = container?.querySelector('[data-translation-source-tab="sidecar"]') as HTMLButtonElement | null;
+        expect(sidecar).not.toBeNull();
+        await act(async () => {
+            sidecar?.click();
+        });
+        state.song = { id: 'song-2', title: '新歌' };
+        await act(async () => {
+            root?.render(<TranslationSourceSection />);
+            await Promise.resolve();
+            await Promise.resolve();
+            await Promise.resolve();
+        });
+        expect(cells('[data-translation-plain-source]')).toEqual(['新歌唯一一句']);
+        await act(async () => {
+            resolveReimport({ draft: { fia: fiaOf(['旧歌换源结果']), restored: [] } });
+            await Promise.resolve();
+            await Promise.resolve();
+        });
+        expect(cells('[data-translation-plain-source]')).toEqual(['新歌唯一一句']);
+        const recognize = container?.querySelector('[data-lyrics-workspace-button="translation-recognize"]') as HTMLButtonElement | null;
+        expect(recognize?.disabled).toBe(false);
     });
 });

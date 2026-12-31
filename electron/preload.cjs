@@ -241,6 +241,7 @@ contextBridge.exposeInMainWorld('electron', {
     lookupLyrics: (payload) => ipcRenderer.invoke('lookup-lyrics', payload),
     translateLyrics: (payload) => ipcRenderer.invoke('translate-lyrics', payload),
     romanizeLyrics: (payload) => ipcRenderer.invoke('romanize-lyrics', payload),
+    splitBilingualLyrics: (payload) => ipcRenderer.invoke('split-bilingual-lyrics', payload),
   // The built-in instructions of every AI task, for the settings page's prompt editor.
   getAiPromptDefaults: () => ipcRenderer.invoke('ai-prompt-defaults'),
   getAiUsageSummary: () => ipcRenderer.invoke('ai-usage-summary'),

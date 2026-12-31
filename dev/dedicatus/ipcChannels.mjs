@@ -100,6 +100,7 @@ export const IPC_CHANNELS = {
     'lookup-lyrics': { level: 'first-party', why: '用用户的 AI 额度找回歌词文本（firstParty）' },
     'translate-lyrics': { level: 'first-party', why: '用用户的 AI 额度翻译歌词（firstParty）' },
     'romanize-lyrics': { level: 'first-party', why: '用用户的 AI 额度给歌词加注音（firstParty）' },
+    'split-bilingual-lyrics': { level: 'first-party', why: '用用户的 AI 额度把行内已有的原文和译文分开（firstParty）' },
     'ai-prompt-defaults': { level: 'first-party', why: '读内置提示词文本，供设置页展示（firstParty）' },
     'ai-usage-summary': { level: 'first-party', why: '读本机 token 台账的日/周/月/年汇总与每日限额（firstParty，只读本地文件）' },
     'ai-usage-set-limit': { level: 'first-party', why: '写每日 token 限额到 electron-store（firstParty，0..1e9 整数）' },

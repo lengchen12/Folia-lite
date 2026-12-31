@@ -1,6 +1,6 @@
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import { ArrowLeftRight, Languages, Loader2, Undo2 } from 'lucide-react';
+import { ArrowLeftRight, Languages, Loader2, Sparkles, Undo2 } from 'lucide-react';
 import { useLyricsWorkspaceStore } from '../../../stores/useLyricsWorkspaceStore';
 import { getLocalSong } from '../../../services/db';
 import {
@@ -11,6 +11,7 @@ import {
     reimportTranslationDraft,
     restoreAllTranslationRows,
     restoreTranslationRow,
+    splitTranslationWithAi,
     swapTranslationDraft,
     writeTranslationToLibrary,
 } from '../../../services/lyrics/lyricsDraftActions';
@@ -60,6 +61,7 @@ const TranslationSourceSection: React.FC = () => {
     const [rows, setRows] = useState<PairRow[]>([]);
     const [card, setCard] = useState<SongCardInfo | null>(null);
     const [busy, setBusy] = useState(false);
+    const [aiBusy, setAiBusy] = useState(false);
     const [note, setNote] = useState<string | null>(null);
     const [failure, setFailure] = useState<string | null>(null);
     const [restoring, setRestoring] = useState<number | null>(null);
@@ -69,8 +71,8 @@ const TranslationSourceSection: React.FC = () => {
     /** 当前歌：换源请求回来时若已经换歌，结果要丢掉。 */
     const songIdRef = React.useRef<string | null>(songId);
     songIdRef.current = songId;
-    /** 换源进行中：这段时间里 effect 不许用旧草稿覆盖列表（P2-1 的竞态）。 */
-    const switchingRef = React.useRef(false);
+    /** 换源进行中：只压住同一首歌的 effect，换歌后要让新歌正常载入（P2-1 的竞态）。 */
+    const switchingRef = React.useRef<string | null>(null);
     /** 换源的请求序号：连点两次时，只有最后一次的结果能落地。 */
     const switchToken = React.useRef(0);
 
@@ -89,7 +91,7 @@ const TranslationSourceSection: React.FC = () => {
         // 换源的那一刻由 switchSource 自己负责：它要先把新来源的草稿重导出来。
         // 这个 effect 同时还在跑（source 变了会再触发一次），若在这里按旧草稿 setRows，
         // 结果就是「页签是新的、列表还是旧来源」——2026-12-11 审计 P2-1 的竞态。
-        if (switchingRef.current) return;
+        if (switchingRef.current === songId) return;
         // 换来源会让这个 effect 再跑一次（旧提示不该在这一下被抹掉），所以只在换歌时清提示。
         if (lastSongRef.current !== songId) {
             lastSongRef.current = songId;
@@ -195,7 +197,7 @@ const TranslationSourceSection: React.FC = () => {
     // 换来源：草稿已经建好时按新来源重导一份（旧草稿里改过的译文会被覆盖，提示里会说明）。
     // 页签立刻切过去，但列表等重导结果回来再换：先换列表会把旧来源的内容显示在新页签下。
     const switchSource = useCallback(async (candidate: LyricsTranslateSource) => {
-        if (!songId || candidate === source) return;
+        if (!songId || candidate === source || busy || aiBusy) return;
         if (status !== 'ready') {
             setSource(candidate);
             return;
@@ -203,7 +205,7 @@ const TranslationSourceSection: React.FC = () => {
         const previous = source;
         const switchedSong = songId;
         const token = ++switchToken.current;
-        switchingRef.current = true;
+        switchingRef.current = songId;
         setSource(candidate);
         setBusy(true);
         setNote(null);
@@ -211,10 +213,13 @@ const TranslationSourceSection: React.FC = () => {
         const result = await reimportTranslationDraft(songId, candidate, target).catch(() => null);
         // 期间又点了一次别的来源、或者换了歌：这次的结果已经过时，丢掉。
         if (token !== switchToken.current || songIdRef.current !== switchedSong) {
-            if (token === switchToken.current) switchingRef.current = false;
+            if (token === switchToken.current) {
+                switchingRef.current = null;
+                setBusy(false);
+            }
             return;
         }
-        switchingRef.current = false;
+        switchingRef.current = null;
         setBusy(false);
         if (!result) {
             setSource(previous);
@@ -224,16 +229,18 @@ const TranslationSourceSection: React.FC = () => {
         setRows(rowsOfDraft(result.draft.fia, result.draft.restored));
         setFromDraft(true);
         setNote(t('lyricsTranslation.sourceSwitched'));
-    }, [rowsOfDraft, songId, source, status, t, target]);
+    }, [aiBusy, busy, rowsOfDraft, songId, source, status, t, target]);
 
     // 识别之后只认草稿：拆开的中文行已经不在这份正文里，再按来源重读会把它们捞回来。
     const recognize = useCallback(async () => {
-        if (!songId || busy) return;
+        if (!songId || busy || aiBusy) return;
+        const startedSong = songId;
         setBusy(true);
         setNote(null);
         setFailure(null);
         const result = await recognizeTranslationInDraft(songId, source, target).catch(() => null);
         setBusy(false);
+        if (songIdRef.current !== startedSong) return;
         if (!result) {
             setFailure(t('lyricsTranslation.recognizeFailed'));
             return;
@@ -255,34 +262,67 @@ const TranslationSourceSection: React.FC = () => {
                 ? `${t('lyricsTranslation.recognizeDone', { count, lines: result.translated })} ${t('lyricsTranslation.recognizeAmbiguous', { count: result.ambiguous })}`
                 : t('lyricsTranslation.recognizeDone', { count, lines: result.translated }),
         );
-    }, [busy, rowsOfDraft, songId, source, t, target]);
+    }, [aiBusy, busy, rowsOfDraft, songId, source, t, target]);
+
+    // AI 兜底：把本地按文字体系拆不开的混合行交给模型，只拆已有原文/译文。
+    const aiSplit = useCallback(async () => {
+        if (!songId || busy || aiBusy) return;
+        const startedSong = songId;
+        setAiBusy(true);
+        setNote(null);
+        setFailure(null);
+        const result = await splitTranslationWithAi(songId, source, target).catch(() => null);
+        setAiBusy(false);
+        if (songIdRef.current !== startedSong) return;
+        if (!result) {
+            setFailure(t('lyricsTranslation.aiSplitFailed'));
+            return;
+        }
+        if (!result.ok) {
+            if (result.failure === 'api-key-missing') setFailure(t('lyricsTranslation.aiSplitApiKeyMissing'));
+            else if (result.failure === 'unavailable') setFailure(t('lyricsTranslation.aiSplitUnavailable'));
+            else setFailure(t('lyricsTranslation.aiSplitFailed'));
+            return;
+        }
+        setRows(rowsOfDraft(result.draft.fia, result.draft.restored));
+        setFromDraft(true);
+        setNote(
+            result.splits > 0
+                ? t('lyricsTranslation.aiSplitDone', { count: result.splits })
+                : t('lyricsTranslation.aiSplitNone'),
+        );
+    }, [aiBusy, busy, rowsOfDraft, songId, source, t, target]);
 
     // 还原成一行：把这一对的原文和译文合回一句，并把整句记进草稿的 `restored`，以后不再拆。
     // 任何有译文的行都给这个入口——译文可能来自行内双语、跨行配对，也可能只在翻译表里，
     // 而「识别错了」在三种情况下都同样会发生（77f200e1a 起就是这么用的）。
     const restore = useCallback(async (row: PairRow) => {
-        if (!songId || busy || restoring !== null) return;
+        if (!songId || busy || aiBusy || restoring !== null) return;
+        const startedSong = songId;
         setRestoring(row.index);
         setNote(null);
         setFailure(null);
         const next = await restoreTranslationRow(songId, row.index, target, source, row.text, row.translation).catch(() => null);
         setRestoring(null);
+        if (songIdRef.current !== startedSong) return;
         if (!next) {
             setFailure(t('lyricsTranslation.restoreFailed'));
             return;
         }
         setRows(rowsOfDraft(next.fia, next.restored));
         setNote(t('lyricsTranslation.restoreDone'));
-    }, [busy, restoring, rowsOfDraft, songId, source, t, target]);
+    }, [aiBusy, busy, restoring, rowsOfDraft, songId, source, t, target]);
 
     // 整份对调：中文歌被放进双语文件时，原文那一栏其实是译文，对调之后第 3 步改的就是中文。
     const swapAll = useCallback(async () => {
-        if (!songId || busy) return;
+        if (!songId || busy || aiBusy) return;
+        const startedSong = songId;
         setBusy(true);
         setNote(null);
         setFailure(null);
         const next = await swapTranslationDraft(songId, target, source).catch(() => null);
         setBusy(false);
+        if (songIdRef.current !== startedSong) return;
         if (!next) {
             setFailure(t('lyricsTranslation.swapFailed'));
             return;
@@ -290,16 +330,18 @@ const TranslationSourceSection: React.FC = () => {
         setRows(rowsOfDraft(next.fia, next.restored));
         setFromDraft(true);
         setNote(t('lyricsTranslation.swapDone'));
-    }, [busy, rowsOfDraft, songId, source, t, target]);
+    }, [aiBusy, busy, rowsOfDraft, songId, source, t, target]);
 
     // 一键还原：一整页都被认错时逐行点太慢，这里一次把有译文的行全合回正文。
     const restoreAll = useCallback(async () => {
-        if (!songId || busy) return;
+        if (!songId || busy || aiBusy) return;
+        const startedSong = songId;
         setBusy(true);
         setNote(null);
         setFailure(null);
         const next = await restoreAllTranslationRows(songId, target, source).catch(() => null);
         setBusy(false);
+        if (songIdRef.current !== startedSong) return;
         if (!next) {
             setFailure(t('lyricsTranslation.restoreFailed'));
             return;
@@ -307,16 +349,18 @@ const TranslationSourceSection: React.FC = () => {
         setRows(rowsOfDraft(next.fia, next.restored));
         setFromDraft(true);
         setNote(t('lyricsTranslation.restoreAllDone'));
-    }, [busy, rowsOfDraft, songId, source, t, target]);
+    }, [aiBusy, busy, rowsOfDraft, songId, source, t, target]);
 
     // 写入曲库：与第 4 步同一个动作、同一句文案。写完草稿被删，重新按来源读一次（曲库里已是刚写进去的 .fia）。
     const writeLibrary = useCallback(async () => {
-        if (!songId || busy || writing) return;
+        if (!songId || busy || aiBusy || writing) return;
+        const startedSong = songId;
         setWriting(true);
         setNote(null);
         setFailure(null);
         const result = await writeTranslationToLibrary(songId, target, source).catch(() => null);
         setWriting(false);
+        if (songIdRef.current !== startedSong) return;
         if (!result) {
             setFailure(t('lyricsTranslation.previewWriteFailed'));
             return;
@@ -325,9 +369,10 @@ const TranslationSourceSection: React.FC = () => {
             setNote(t('lyricsTranslation.previewWriteNothing'));
             return;
         }
-        await load();
+        await load(() => songIdRef.current !== startedSong);
+        if (songIdRef.current !== startedSong) return;
         setNote(t('lyricsTranslation.previewWriteDone', { lines: result.lines, translated: result.translated }));
-    }, [busy, load, songId, source, t, target, writing]);
+    }, [aiBusy, busy, load, songId, source, t, target, writing]);
 
     const translatedCount = useMemo(() => rows.filter(row => row.translation.trim()).length, [rows]);
 
@@ -385,7 +430,7 @@ const TranslationSourceSection: React.FC = () => {
                 <Btn
                     tone="primary"
                     onClick={() => void recognize()}
-                    disabled={busy || status !== 'ready'}
+                    disabled={busy || aiBusy || status !== 'ready'}
                     testId="translation-recognize"
                 >
                     {busy ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Languages className="h-3.5 w-3.5" />}
@@ -393,8 +438,17 @@ const TranslationSourceSection: React.FC = () => {
                 </Btn>
                 <Btn
                     tone="plain"
+                    onClick={() => void aiSplit()}
+                    disabled={busy || aiBusy || status !== 'ready'}
+                    testId="translation-ai-split"
+                >
+                    {aiBusy ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Sparkles className="h-3.5 w-3.5" />}
+                    {aiBusy ? t('lyricsTranslation.aiSplitRunning') : t('lyricsTranslation.aiSplit')}
+                </Btn>
+                <Btn
+                    tone="plain"
                     onClick={() => void swapAll()}
-                    disabled={busy || status !== 'ready' || translatedCount === 0}
+                    disabled={busy || aiBusy || status !== 'ready' || translatedCount === 0}
                     testId="translation-swap"
                 >
                     <ArrowLeftRight className="h-3.5 w-3.5" />
@@ -403,7 +457,7 @@ const TranslationSourceSection: React.FC = () => {
                 <Btn
                     tone="plain"
                     onClick={() => void restoreAll()}
-                    disabled={busy || restoring !== null || translatedCount === 0}
+                    disabled={busy || aiBusy || restoring !== null || translatedCount === 0}
                     testId="translation-restore-all"
                 >
                     {busy ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Undo2 className="h-3.5 w-3.5" />}
@@ -412,7 +466,7 @@ const TranslationSourceSection: React.FC = () => {
                 <Btn
                     tone="primary"
                     onClick={() => void writeLibrary()}
-                    disabled={busy || writing || status !== 'ready'}
+                    disabled={busy || aiBusy || writing || status !== 'ready'}
                     testId="translation-source-write-library"
                 >
                     {writing ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : null}
@@ -460,7 +514,7 @@ const TranslationSourceSection: React.FC = () => {
                                             <button
                                                 type="button"
                                                 onClick={() => void restore(row)}
-                                                disabled={restoring !== null}
+                                                disabled={restoring !== null || busy || aiBusy}
                                                 title={t('lyricsTranslation.restoreRow')}
                                                 aria-label={t('lyricsTranslation.restoreRow')}
                                                 data-translation-restore={row.index}

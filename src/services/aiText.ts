@@ -187,12 +187,18 @@ type LyricTextBridge = {
   lookupLyrics?: (payload: { title?: string | null; artist?: string | null; durationMs?: number | null }) => Promise<unknown>;
   translateLyrics?: (payload: TranslateLyricsPayload) => Promise<unknown>;
   romanizeLyrics?: (payload: { lines: string[] }) => Promise<unknown>;
+  splitBilingualLyrics?: (payload: { lines: string[]; language: string }) => Promise<unknown>;
 };
 
 const getLyricTextBridge = (): LyricTextBridge | null => {
   if (typeof window === 'undefined') return null;
   const bridge = (window as unknown as { electron?: LyricTextBridge }).electron;
-  return bridge && (typeof bridge.lookupLyrics === 'function' || typeof bridge.translateLyrics === 'function' || typeof bridge.romanizeLyrics === 'function')
+  return bridge && (
+      typeof bridge.lookupLyrics === 'function'
+      || typeof bridge.translateLyrics === 'function'
+      || typeof bridge.romanizeLyrics === 'function'
+      || typeof bridge.splitBilingualLyrics === 'function'
+  )
     ? bridge
     : null;
 };
@@ -251,6 +257,18 @@ export const translateLyricLines = async (
     throw new Error('Lyric translation needs the desktop app');
   }
   return bridge.translateLyrics({ lines, language, ...(context ? { context } : {}) });
+};
+
+/** Whether the model can separate mixed original/translation lines here. Desktop only. */
+export const isBilingualSplitAvailable = (): boolean => Boolean(getLyricTextBridge()?.splitBilingualLyrics);
+
+/** One split request for one run of lines; the caller applies the answer to the draft. */
+export const splitBilingualLyricLines = async (lines: string[], language: string): Promise<unknown> => {
+  const bridge = getLyricTextBridge();
+  if (!bridge?.splitBilingualLyrics) {
+    throw new Error('Lyric bilingual split needs the desktop app');
+  }
+  return bridge.splitBilingualLyrics({ lines, language });
 };
 
 /** Whether model discovery can run here; saved credentials stay in the desktop main process. */

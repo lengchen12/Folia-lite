@@ -360,6 +360,114 @@ const parseRomanizeResponse = (rawAnswer, sourceLines) => {
     return { ok: true, romanizations };
 };
 
+const SPLIT_BILINGUAL_SCHEMA_NAME = 'lyric_bilingual_split';
+
+const SPLIT_BILINGUAL_JSON_SCHEMA = {
+    type: 'object',
+    additionalProperties: false,
+    properties: {
+        rows: {
+            type: 'array',
+            items: {
+                type: 'object',
+                additionalProperties: false,
+                properties: {
+                    kind: { type: 'string', enum: ['lyric', 'info'] },
+                    source: { type: 'string' },
+                    translation: { type: 'string' },
+                },
+                required: ['kind', 'source', 'translation'],
+            },
+        },
+    },
+    required: ['rows'],
+};
+
+const SPLIT_BILINGUAL_GEMINI_SCHEMA = {
+    type: 'OBJECT',
+    properties: {
+        rows: {
+            type: 'ARRAY',
+            items: {
+                type: 'OBJECT',
+                properties: {
+                    kind: { type: 'STRING', enum: ['lyric', 'info'] },
+                    source: { type: 'STRING' },
+                    translation: { type: 'STRING' },
+                },
+                required: ['kind', 'source', 'translation'],
+            },
+        },
+    },
+    required: ['rows'],
+};
+
+const splitTargetName = (targetLanguage) => {
+    const code = typeof targetLanguage === 'string' ? targetLanguage.trim().toLowerCase() : '';
+    const names = {
+        zh: 'Chinese',
+        ja: 'Japanese',
+        ko: 'Korean',
+        en: 'English',
+        id: 'Indonesian',
+        ru: 'Russian',
+    };
+    return names[code] || (targetLanguage || 'the listener language');
+};
+
+const buildBilingualSplitSystemPrompt = (targetLanguage = 'Chinese') => [
+    'You inspect the complete lyric document of one song and separate original song lyrics from translations that are already present in the text.',
+    `The existing translation is expected to be in ${splitTargetName(targetLanguage)}.`,
+    'Each input line is one row of the song document. Some rows are actual sung lyrics; some are non-lyric information lines (credits, titles, notes, labels, copyright lines) that need no translation.',
+    'For every row decide kind: "lyric" for sung lyrics, "info" for a non-lyric information line that needs no translation.',
+    'A lyric row may contain original lyrics only, a translation only, or original lyrics immediately followed by their existing translation (often with no separator). A mixed lyric row is one containing two complete phrases in different languages that say the same thing.',
+    'Separate only text that is already present. Never translate, rewrite, invent, reorder, drop or duplicate words. Copy characters exactly as written. Do not split a lyric row that contains only one language.',
+    'Decide by meaning and language, not by script alone. Japanese lyrics contain kanji and kana; a Chinese-looking phrase inside a Japanese line is not automatically a translation. A line is mixed only when a complete phrase in another language expresses the same meaning as the other part.',
+    'For kind "info": put the entire input line unchanged in source and "" in translation. Never treat an information line as mixed lyrics.',
+    'Return exactly one row per input line, in the same order.',
+    'source: the original lyric text (or the full unchanged information line), or "" when a lyric row contains only a translation.',
+    'translation: the existing translation text, or "" when the lyric row has no translation (and always "" for info rows).',
+    'Remove only the separator spaces between the two parts; keep punctuation inside each part.',
+    'Do not add labels, explanations, quotes or markdown. Answer with JSON only: {"rows":[{"kind":"lyric","source":"...","translation":"..."},{"kind":"info","source":"...","translation":""}]}.',
+].join('\n');
+
+const buildBilingualSplitSourcePrompt = (lines) => [
+    `Inspect all ${lines.length} rows of this song (sung lyrics and information lines). Decide which rows are lyrics and which are information lines that need no translation, then split only the mixed lyric rows that already contain their translation:`,
+    ...lines.map((line, index) => `${index + 1}. ${line}`),
+].join('\n');
+
+/**
+ * Pairs the model's split rows with the lines that were sent. Any count mismatch fails the chunk:
+ * a shifted split would attach a translation to the wrong line.
+ *
+ * @param {unknown} rawAnswer the model's answer (object, JSON string, or fenced JSON)
+ * @param {readonly string[]} sourceLines the lines that were sent
+ * @returns {{ ok: true; rows: Array<{ kind: 'lyric' | 'info'; source: string; translation: string }> } | { ok: false; failure: 'unusable' }}
+ */
+const parseBilingualSplitResponse = (rawAnswer, sourceLines) => {
+    let payload;
+    try {
+        payload = extractTextPayload(rawAnswer);
+    } catch {
+        return { ok: false, failure: 'unusable' };
+    }
+    if (!payload || !Array.isArray(payload.rows) || payload.rows.length !== sourceLines.length) {
+        return { ok: false, failure: 'unusable' };
+    }
+    const rows = [];
+    for (const entry of payload.rows) {
+        if (!entry || typeof entry !== 'object' || (entry.kind !== 'lyric' && entry.kind !== 'info')) {
+            return { ok: false, failure: 'unusable' };
+        }
+        rows.push({
+            kind: entry.kind,
+            source: typeof entry.source === 'string' ? normalizeTextLine(entry.source).slice(0, 800) : '',
+            translation: typeof entry.translation === 'string' ? normalizeTextLine(entry.translation).slice(0, 800) : '',
+        });
+    }
+    return { ok: true, rows };
+};
+
 /**
  * Split lines into request-sized runs. Returned as `[start, end)` index pairs so the caller can put
  * each answer back where it came from without copying the array around.
@@ -403,4 +511,10 @@ export {
     buildRomanizeSystemPrompt,
     buildRomanizeSourcePrompt,
     parseRomanizeResponse,
+    SPLIT_BILINGUAL_SCHEMA_NAME,
+    SPLIT_BILINGUAL_JSON_SCHEMA,
+    SPLIT_BILINGUAL_GEMINI_SCHEMA,
+    buildBilingualSplitSystemPrompt,
+    buildBilingualSplitSourcePrompt,
+    parseBilingualSplitResponse,
 };
